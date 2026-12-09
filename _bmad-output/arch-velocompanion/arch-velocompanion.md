@@ -1,0 +1,741 @@
+---
+title: "Velocompanion — архитектурный хребет инициативы"
+template: arch-spine
+label: "Architecture Spine"
+version: 1.0.0
+status: draft
+created: 2026-12-09
+updated: 2026-12-09
+sources:
+  - _bmad-output/prd-velocompanion/prd-velocompanion.md
+  - docs/product-concept.md
+  - AGENTS.md
+  - _bmad/config.toml
+companions:
+  - adr/ADR-001-modules-and-pure-protocol.md
+  - adr/ADR-002-toolchain-and-wrapper.md
+  - adr/ADR-003-protocol-purity-contract.md
+  - adr/ADR-004-frame-format-and-20-byte-budget.md
+  - adr/ADR-005-versioning-and-unknown-frames.md
+  - adr/ADR-006-link-encryption-and-pin-bound-pairing.md
+  - adr/ADR-007-primary-owns-ride-metrics.md
+  - adr/ADR-008-media-session-bound-to-notification.md
+  - adr/ADR-009-notification-zone-payload.md
+  - adr/ADR-010-energy-and-foreground-services.md
+  - adr/ADR-011-api-floor-and-guarded-paths.md
+  - adr/ADR-012-tethering-is-os-owned.md
+  - adr/ADR-013-map-tiles-over-own-http.md
+  - adr/ADR-014-di-state-and-test-seams.md
+---
+
+# Velocompanion — архитектурный хребет инициативы
+
+Документ уровня инициативы: он задаёт то, что два независимо собранных эпика могли бы сделать несовместимо, и молчит о том, что решает эпик. Читают: Sofia при нарезке историй E01..E06, разработчик E01 (он же кладёт wrapper и модули), затем E02..E06. Входы — [PRD инициативы](../prd-velocompanion/prd-velocompanion.md) (12 решений A-1..A-12, 11 решений OQ-1..OQ-11, 17 инвариантов, 29 требований), [концепция продукта](../../docs/product-concept.md), [правила репозитория](../../AGENTS.md).
+
+Документ отвечает на десять обязательных вопросов инициативы: модули и сборка, кадры, шифрование, GPS, медиасессии, энергия, minSdk, тетеринг, зона уведомлений, сквозные вещи. Каждое неочевидное решение оформлено как `AD-n` с правилом и запретом, полное обоснование — в ADR рядом (`adr/ADR-0nn-*.md`). Решения владельца продукта от 2026-12-09 и правки PRD/AGENTS.md учтены: расхождения сведены в [Contradictions and resolutions](#contradictions-and-resolutions), допущения — в [Assumptions](#assumptions). Три вопроса остаются открытыми и снимаются фактами, а не текстом: поведение BLE-PAN на старых прошивках (F-2), точная матрица инструментов на первой сборке (F-3) и поведение медиа-уведомлений сторонних плееров (F-4). Поэтому статус документа — `draft`, а контракт возврата — `partial`.
+
+## Table of Contents
+
+- [Context and inherited invariants](#context-and-inherited-invariants)
+- [Coupling radar](#coupling-radar)
+- [Design paradigm and boundaries](#design-paradigm-and-boundaries)
+- [Invariants and decisions](#invariants-and-decisions)
+- [Frame catalog v1](#frame-catalog-v1)
+- [Consistency conventions](#consistency-conventions)
+- [Stack](#stack)
+- [Structural seed and operations](#structural-seed-and-operations)
+- [Contract index](#contract-index)
+- [Capability map](#capability-map)
+- [Explicitly deferred decisions](#explicitly-deferred-decisions)
+- [Contradictions and resolutions](#contradictions-and-resolutions)
+- [Assumptions](#assumptions)
+- [Open questions](#open-questions)
+
+## Context and inherited invariants
+
+Наследуется без переоткрытия:
+
+| Что | Где | Как используется здесь |
+|---|---|---|
+| OKR-1 (поездки без ручного переподключения: 80 / 92 / 98 %) | PRD, Objective 1 | AD-10, AD-14: автопереподключение и журнал сессии как единственный источник замера |
+| OKR-2 (p95 от сэмпла до отрисовки: 2000 / 1000 / 500 мс) | PRD | AD-4, AD-7: кадр телеметрии несёт `sampledAt`; AD-5: `time_sync` |
+| OKR-3 (4 / 6 / 8 ч с включённым экраном, профиль «Город», тетеринг включён) | PRD | AD-10, AD-12, AD-13 задают весь энергетический конверт |
+| OKR-4 (старт до первого кадра: 8 / 4 / 2 с) | PRD | AD-6, AD-10: порядок онбординга, `autoConnect`, отсутствие скан-циклов |
+| OKR-5 (p95 команда с руля → применение: 500 / 300 / 150 мс) | PRD | AD-8: путь `tap → GATT write no-response → TransportControls` |
+| OKR-6 (p95 уведомление → показ: 3 / 2 / 1 с) | PRD | AD-9: фильтр на `primary`, один кадр на событие |
+| INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-7, INV-8, INV-9, INV-10, INV-11, INV-12, INV-13, INV-14, INV-15, INV-16, INV-17 | PRD | Каждый `AD-n` ниже проверен против них; нарушений не найдено, две формулировки PRD требуют уточнения — см. [контракт противоречий](#open-questions) |
+| A-1..A-12, OQ-1..OQ-11 | PRD | Считаются решёнными; новое решение не может их отменить молча |
+| `minSdk` 26 / 29, BLE-only, имена primary/companion, без телеметрии, без аудио между устройствами | AGENTS.md | AD-2, AD-10, AD-11, AD-14 |
+
+Общие существительные (Ride session, Device link, Telemetry frame, Ride metric, GPS source, Screen profile, Notification event, Media session, Tethering, Map tile, Pairing record) берутся из PRD дословно; ни один `AD-n` не вводит второго имени для того же понятия.
+
+## Coupling radar
+
+Проход по всем `Saved for this epic` из PRD. Выделены только сквозные сигналы — то, что пересекает больше одного эпика и потому не может быть решено внутри эпика.
+
+| Сигнал из PRD | Сквозной шаблон | Где закрыт |
+|---|---|---|
+| E01: схема `:protocol` v1, 5 типов кадров, ≤20 байт | Формат кадра, версия, реестр типов | AD-4, AD-5, [Frame catalog](#frame-catalog-v1) |
+| E01: PIN в онбординге, ключи не покидают два устройства | Рукопожатие и долговременный Pairing record | AD-6 |
+| E01: foreground service на обоих, исключение из оптимизации батареи | Энергетический конверт и типы сервисов | AD-10 |
+| E01: онбординг разрешений и состояния отказа | Матрица разрешений и деградаций | AD-11, [Consistency conventions](#consistency-conventions) |
+| E02: stale через 3 с, пять профилей, контраст 7:1 | Политика свежести и правило «экран не блокируется» | AD-7, AD-10 |
+| E02/E03: позиция только с `primary`, резерв только в «Минимальном» | Владение метриками и изоляция источников | AD-7 |
+| E03: векторную карту `companion` тянет сам | Шов style-источника, кэш, вес APK, GPU-риск на старом железе | AD-13 |
+| E04: фильтры, свёртывание, пропущенные звонки | Конвейер уведомлений «фильтр → кадр → зона» | AD-9 |
+| E05: одна карточка на активное медиа-уведомление | Селектор сессии без списка | AD-8 |
+| E06: BLE-тетеринг, «приложение только просит» | Владение сетью ОС, детект и деградация | AD-12 |
+| E01..E06: замеры OKR без телеметрии | Локальный журнал сессии | AD-14 |
+| E01..E06: тестирование без двух устройств | Транспортный шов и fake | AD-14 |
+
+## Design paradigm and boundaries
+
+**Парадигма.** Один владелец истины на устройство, однонаправленные кадры, никакой синхронизации состояния. `primary` — источник (поездка, метрики, уведомления, медиасессии); `companion` — рендерер и пульт, который не считает и не хранит ничего, кроме собственного экранного состояния. Общий контракт — единственный модуль, который знают оба, и он не знает ничего. Это не «два приложения с общим API», а «два приложения и словарь между ними»: любое состояние, которое понадобилось обеим сторонам, обязано быть либо в словаре (кадр), либо на одной стороне. Третьего пути нет — иначе появится вторая правда и INV-13/INV-15 развалятся.
+
+Отсюда три границы, которые держат всю конструкцию:
+
+1. **Граница байтов.** `:protocol` — единственное место, где существует кадр. В приложениях нет ни одного `ByteArray` с семантикой кадра: только `Frame` и `FramePayload` из `:protocol`. Характеристика принимает и отдаёт `Frame`, кодирование и раскодирование — в `:protocol`.
+2. **Граница владения.** Метрики поездки, уведомления, медиасессии, сеть — `primary`. Профиль экрана, карта, зона, пульт — `companion`. Связь принадлежит обоим, но состоянием связи владеет `companion` (он клиент), а `primary` лишь отдаёт факт подписки.
+3. **Граница платформы.** Все обращения к API, которых нет на `minSdk`, живут в пакете `platform/` каждого приложения и выходят наружу как возможность (`Capability`) или `Compat`-вызов, а не как `if (SDK_INT >= 33)` в фиче.
+
+| Слой | `:primary` | `:companion` | `:protocol` |
+|---|---|---|---|
+| Платформа | GATT-сервер, `NotificationListenerService`, `MediaSessionManager`, `FusedLocation`/`LocationManager`, `ConnectivityManager`, FGS | GATT-клиент, `LocationManager` (резерв), MapLibre + HTTP за стилем, FGS | нет платформы |
+| Приложение | сессия поездки, расчёт метрик, фильтр уведомлений, медиа-бридж, реконнект | экран, профили, карта, зона, пульт, реконнект | — |
+| Контракт | `Frame`, `FrameCodec`, `Version`, `Crypto` | то же | владелец |
+
+Вероятностных компонентов (LLM, RAG, ML, статистических классификаторов) в системе нет ни в одном эпике: все решения детерминированы, поэтому раздел о границах AI не применим и не заводится. Это осознанно: фильтр уведомлений — это правила пользователя, а не модель.
+
+```mermaid
+flowchart TB
+  subgraph P[":primary (app, minSdk 29)"]
+    GPS[LocationSource]
+    MET[RideSession + Metrics]
+    NOTIF[NotificationBridge]
+    MEDIA[MediaBridge]
+    NET[NetworkProbe]
+    SESS[RideSessionService FGS]
+    GATT[GattServer + LinkSupervisor]
+    JRN[SessionJournal]
+  end
+  subgraph X[":protocol (pure Kotlin JVM)"]
+    FR[Frame + FrameCodec]
+    VER[Version + Negotiation]
+    CR[Crypto primitives]
+  end
+  subgraph C[":companion (app, minSdk 26)"]
+    CLI[GattClient + LinkSupervisor]
+    ST[RideState + ProfileRegistry]
+    MAP[MapScreen + MapStyleSource]
+    ZONE[NotificationZone]
+    REM[MediaRemote]
+    FB[OwnFixSource fallback]
+    CG[CachedTiles]
+  end
+  GPS --> MET --> GATT
+  NOTIF --> GATT
+  MEDIA --> GATT
+  SESS --> MET
+  MET --> JRN
+  NET --> JRN
+  GATT --> FR
+  FR --> VER
+  FR --> CR
+  FR --> CLI
+  CLI --> ST
+  CLI --> ZONE
+  CLI --> REM
+  CLI --> FB
+  ST --> MAP
+  MAP --> CG
+  MAP -->|HTTP, not :protocol| TILES[(tile server)]
+  REM -->|media_command| GATT
+```
+
+Стрелка `MAP → tile server` нарисована намеренно вне `:protocol`: INV-16 запрещает тайлы на проводе, и диаграмма это фиксирует.
+
+## Invariants and decisions
+
+Нумерация `AD-1`..`AD-14` принадлежит этому документу; `ADR-0nn` — файлы-обоснования рядом. Ни один `AD-n` не отменяет решение PRD; где PRD требует уточнения, это сказано в тексте и в [Open questions](#open-questions).
+
+### AD-1 — Three Gradle modules, two apps, one pure-Kotlin contract
+
+- **Binds:** `E01` (создаёт), `E02`..`E06` (живут в нём).
+- **Prevents:** третий модуль «на всякий случай», Android-типы в контракте, второй способ сериализации кадра, зависимость `:primary` ↔ `:companion`.
+- **Rule:** сборка состоит ровно из трёх включаемых модулей: `:primary` — `com.android.application`, `:companion` — `com.android.application`, `:protocol` — `org.jetbrains.kotlin.jvm`. `:primary` и `:companion` не зависят друг от друга и не зависят от `:protocol` через `api`; оба видят его как `implementation`. Любой четвёртый модуль вводится только новым `AD-n`.
+- **Why:** `:protocol` как JVM-модуль компилируется и тестируется без Android SDK и без эмулятора — это единственный способ прогнать кодек и криптографию в обычном `test`, а не в instrumented-тесте на двух телефонах.
+
+Полное обоснование: [ADR-001](adr/ADR-001-modules-and-pure-protocol.md).
+
+### AD-2 — Pinned toolchain, wrapper from the first story
+
+- **Binds:** `E01`.
+- **Prevents:** «у меня собирается, у тебя нет», второй источник версий Kotlin, сборка голым `gradle`, расхождение `minSdk` между приложениями.
+- **Rule:** wrapper Gradle 9.8.1, AGP 9.4.1, Kotlin 2.5.0, плагин Compose 2.5.0, Compose BOM 2026.12.00, JDK 17 (toolchain), SDK Build-Tools 36.0.0, `compileSdk`/`targetSdk` 36, `minSdk` 26 (`:companion`) и 29 (`:primary`). Версии живут только в `gradle/libs.versions.toml`; в `build.gradle.kts` нет ни одной литеральной версии. Сборка идёт только через `gradlew`/`gradlew.bat`.
+- **Why:** Kotlin 2.5.0 полностью поддерживает Gradle 8.14–9.8.1 и AGP 8.8.2–9.4.1 ([таблица совместимости KGP](https://kotlinlang.org/docs/gradle-configure-project.html)); AGP 9.5 требует Gradle ≥ 9.6.0, JDK 17 и поддерживает максимум API 37 ([release notes](https://developer.android.com/build/releases/gradle-plugin)). Тройка 9.8.1 / 9.4.1 / 2.5.0 — единственная, что попадает в «полностью поддерживаемый» прямоугольник всех трёх.
+
+Полное обоснование: [ADR-002](adr/ADR-002-toolchain-and-wrapper.md).
+
+### AD-3 — `:protocol` purity contract
+
+- **Binds:** `all`.
+- **Prevents:** `android.*` в контракте, чтение часов внутри кодека, логирование из кодека, тест, который нельзя запустить без телефона.
+- **Rule:** в `:protocol` запрещены: любые `android.*` и `androidx.*`, файловый и сетевой ввод-вывод, доступ к системе (часы, `Random` без инъекции, `Build`), логирование, `kotlinx.serialization` и любой рефлексивный сериализатор, `suspend`-функции и корутины. Разрешены: `kotlin-stdlib`, `java.nio.ByteBuffer`, `java.security`, `javax.crypto`, `java.util.zip` — всё есть и на JVM, и на Android 26+. Все функции — чистые; время, случайность и байты приходят аргументами и возвращаются значениями.
+- **Why:** контракт, который нельзя случайно «улучшить» платформой, остаётся стабильным между двумя приложениями с разными `minSdk`. Плюс это делает `:protocol:test` единственным местом, где проверяется совместимость версий кадров, без устройств.
+
+Полное обоснование: [ADR-003](adr/ADR-003-protocol-purity-contract.md).
+
+### AD-4 — Frame is a 4-byte header plus a bounded payload; telemetry is exactly 20 bytes
+
+- **Binds:** `E01`, `E02`, `E05`, `E06`.
+- **Prevents:** кадр «на 300 байт, разберёмся на MTU 517», второй формат для телеметрии, рост кадра без решения, зависимость от поднятого MTU.
+- **Rule:** кадр — `[version:1][type:1][seq:1][flags:1][payload:0..N]`, little-endian. `telemetry` и `position` — ровно 20 байт и не зависят от MTU. `media_command`, `ack`, `ride_control`, `hello`, `time_sync` — до 20 байт. Кадры `notification`, `media_metadata`, `icon`, `pair_*` — «bulk»: передаются целиком, если согласованный ATT payload ≥ их длины, иначе фрагментируются по 20 байт с 2-байтным фрагментным заголовком. Ни один кадр не превышает 180 байт.
+- **Why:** R5 ограничивает телеметрию 20 байтами (A-4 — «под MTU по умолчанию», то есть ATT payload 20 при MTU 23). Именно 20 байт, а не «примерно», — это ровно бюджет: 4 заголовка + скорость 2 + дистанция 4 + время 4 + `sampledAt` 4 + заряд 1 + статус 1.
+
+Полное обоснование и раскладки: [ADR-004](adr/ADR-004-frame-format-and-20-byte-budget.md), [Frame catalog v1](#frame-catalog-v1).
+
+### AD-5 — Version lives in every frame; unknown type is ignored, unknown major is negotiated
+
+- **Binds:** `E01`, `all`.
+- **Prevents:** падение на неизвестном кадре, «тихая» смена семантики поля, вторая версия протокола в одном кадре, разные представления о совместимости у двух приложений.
+- **Rule:** `version` — старший ниббл major, младший minor (`0x10` = 1.0). В пределах major 1 разрешено только добавлять новые типы и новые биты в `flags`; переиспользовать байт или менять масштаб поля запрещено. Получатель обязан: неизвестный `type` — отбросить и посчитать; неизвестный старший minor — принять, игнорируя незнакомые биты `flags`; неизвестный major — отбросить кадр и не более одного раза в 5 с отправить `hello` с диапазоном поддерживаемых версий. Если диапазоны не пересекаются, `companion` показывает явное состояние «версии несовместимы» и не блокирует экран поездки (INV-5, INV-9). Кадр без распознанной версии не доходит до бизнес-логики: `FrameCodec.decode` возвращает `UnsupportedVersion`/`UnknownType`, а не бросает исключение в GATT-callback.
+- **Why:** INV-2 требует отбросить кадр без версии; «без версии» и «версия не наша» — один и тот же код решения, поэтому проверка структурная, а не договорная.
+
+Полное обоснование: [ADR-005](adr/ADR-005-versioning-and-unknown-frames.md).
+
+### AD-6 — Encryption is the BLE link, not each frame; the PIN binds the pairing, not the byte stream
+
+- **Binds:** `E01`, `all`.
+- **Prevents:** per-frame AES-GCM, который не влезает в 20 байт; PIN, который «где-то проверяется» без вывода ключа; ключи в SharedPreferences в открытом виде; второй PIN (системный и приложенческий), который пользователь не отличит.
+- **Rule:** конфиденциальность и целостность провода даёт LE Secure Connections с bond на уровне ОС: характеристики кадров объявлены с `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`, поэтому ОС отказывает в доступе до шифрования — обойти это кодом нельзя (INV-12 выполняется структурно). Поверх связи `:protocol` выполняет рукопожатие: `pair_request`/`pair_reply` несут одноразовые ECDH-ключи P-256, а PIN участвует в выводе долговременного `pairingKey = HKDF-SHA256(ecdhShared ‖ PBKDF2-HMAC-SHA256(pin, salt), salt = deviceIdPrimary ‖ deviceIdCompanion, info = "velocompanion/pair/v1")`. `pairingKey` хранится обёрнутым ключом Android Keystore (`AndroidKeyStore`, AES/GCM, non-exportable) на обоих устройствах и никогда не покидает их (INV-6). Повторные сессии PIN не спрашивают: `hello` несёт `HMAC(pairingKey, nonceP ‖ nonceC ‖ sessionId)` (R1 «pair once»). Per-frame AEAD не применяется.
+- **Why:** 20-байтный кадр телеметрии физически не может нести 16-байтный GCM-тег (12 байт полезной нагрузки + 16 тега = 28 > 20), а урезанный 4-байтный тег добавил бы эфирное время, не добавив модели угроз поверх уже аутентифицированного SC-канала. PIN при этом не декоративен: он входит в вывод долговременного ключа, а не в сравнение строк, и его перебор невозможен офлайн — обмен идёт внутри зашифрованной SC-связи.
+- **Граница minSdk 26:** доступно без guarded path — `KeyPairGenerator("EC")` с `secp256r1`, `KeyAgreement("ECDH")`, `Mac("HmacSHA256")`, `Cipher("AES/GCM/NoPadding")`, `SecretKeyFactory("PBKDF2WithHmacSHA256")` (именно с API 26), `AndroidKeyStore`. Guarded: `setIsStrongBoxBacked` (API 28+, необязателен), `KeyProperties.SECURITY_LEVEL` (API 34+, только для журнала). HKDF реализуется в `:protocol` на HMAC — `KDF`-API не нужен и не guarded.
+
+Полное обоснование: [ADR-006](adr/ADR-006-link-encryption-and-pin-bound-pairing.md).
+
+### AD-7 — `primary` owns ride metrics; position is a separate frame; fallback never becomes a metric; profile never switches itself
+
+- **Binds:** `E02`, `E03`, `E06`.
+- **Prevents:** скорость, посчитанная на `companion`; склейка двух источников позиции; автоматический переход в «Минимальный»; «прыжок» карты при возврате связи.
+- **Rule:** скорость, дистанция и время сессии считаются только на `primary` и приходят в `telemetry`; `companion` их только отображает. Средняя скорость на `companion` — это `distance / elapsed` из принятых кадров, максимум — максимум принятых мгновенных скоростей; оба значения помечены как производные от данных `primary` (это агрегация отображения, а не измерение). Позиция приходит отдельным кадром `position` 1 Гц. Пока связи нет, `companion` показывает собственную позицию только в профиле «Минимальный» и только как позицию: скорость, время и дистанция остаются помеченными stale, из собственного фикса не выводятся (INV-14, INV-15). Профиль не переключается автоматически ни в «Минимальный», ни обратно: профиль — состояние райдера, а не сети; вместо переключения `companion` показывает неблокирующую полосу «связи нет» с одной кнопкой «Минимальный + свой GPS».
+- **Why:** INV-13/INV-15 запрещают смешивание источников, а автоматическое переключение профиля сделало бы резервный фикс видимым во всех профилях — то есть превратило бы резерв в основной источник. Полоса вместо диалога держит INV-9.
+
+Полное обоснование, включая гистерезис и правила «без прыжка»: [ADR-007](adr/ADR-007-primary-owns-ride-metrics.md).
+
+### AD-8 — The media remote controls the session that owns the active media notification
+
+- **Binds:** `E05`.
+- **Prevents:** список сессий в UI, «выбранный плеер» в настройках, `MediaController` на `companion`, `MediaSessionManager.getActiveSessions` как способ показать варианты.
+- **Rule:** `primary` держит `NotificationListenerService` и на каждое медиа-уведомление берёт `Notification.EXTRA_MEDIA_SESSION` → `MediaSession.Token` → `MediaController(context, token)`; контроллер валидируется по `packageName == sbn.packageName` и удерживается открытым с `Callback` до `onSessionDestroyed`. Это единственный «активный» контроллер; `companion` о нём знает только через `media_metadata` и посылает `media_command`, который `primary` применяет через `TransportControls`. `getActiveSessions(listenerComponent)` разрешён только как резолвер контроллера для пакета того же уведомления, когда токен отсутствует, и никогда не влияет на UI. Нет сессии — состояние «нет активного плеера» (R29), карточка показывает его, кнопки неактивны.
+- **Why:** R28 и INV-17 формулируют одно и то же требование с двух сторон: сессия выбирается не пользователем, а активным уведомлением. Токен из уведомления — единственный публичный способ узнать «ту самую» сессию, не показывая список.
+
+Полное обоснование, включая задержку и деградацию без доступа: [ADR-008](adr/ADR-008-media-session-bound-to-notification.md).
+
+### AD-9 — Notification zone carries a verdict, a short text and a cached 1-bit icon — nothing else
+
+- **Binds:** `E04`.
+- **Prevents:** передачу `Notification` целиком, `EXTRA_MESSAGES`, `contentIntent`, `largeIcon`, контактов и картинок; фильтрацию на `companion`; отмену уведомления с руля.
+- **Rule:** фильтр (все приложения / только звонки / избранные) применяется на `primary` до отправки: отфильтрованное не пересекает границу устройств вовсе. В кадр попадают: тип события (`posted`, `updated`, `removed`, `missed_call`), вердикт фильтра, `notifId`, `iconId`, отправитель (≤ 20 байт UTF-8) и текст (≤ 96 байт UTF-8), обрезанный по границе символа. Иконка приложения один раз на пакет передаётся кадром `icon` как монохромный битмап 16×16 (32 байта) с `packageDigest`; `companion` кэширует по `(packageDigest, iconId)`, при отсутствии — рисует глиф. Пропущенный звонок определяется по категории уведомления (`Notification.CATEGORY_MISSED_CALL`), без `READ_CALL_LOG`. Кадров, отменяющих уведомление на `primary`, в реестре нет: сворачивание на `companion` локально (A-5, R19).
+- **Why:** INV-4 требует зону, а не оверлей, и INV-6 — локальность. Минимизация полезной нагрузки одновременно решает три задачи: приватность (не отправляем то, что не покажем), эфир (bulk-кадр на 120 байт вместо килобайтов) и предсказуемость (≤ 3 с на p95 при 1 кадре на событие).
+
+Полное обоснование: [ADR-009](adr/ADR-009-notification-zone-payload.md).
+
+### AD-10 — Energy envelope: one foreground service per app, two types, no dataSync, no long wakelocks
+
+- **Binds:** `E01`, `E02`, `E06`.
+- **Prevents:** `dataSync`, `PARTIAL_WAKE_LOCK` без таймаута, `SCREEN_BRIGHT_WAKE_LOCK`, непрерывный скан BLE, постоянно включённый GNSS на `companion`, карта в «Минимальном».
+- **Rule:**
+
+| Что | `primary` | `companion` |
+|---|---|---|
+| Сервис | `RideSessionService`, FGS | `CompanionLinkService`, FGS |
+| `foregroundServiceType` | `connectedDevice|location` | `connectedDevice` (плюс `location` только пока активен резервный фикс) |
+| Разрешения FGS (API 34+) | `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION` | `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION` (guarded) |
+| Уведомление сервиса | ongoing, канал `LOW`, состояние поездки и связи | ongoing, канал `LOW`, связь и заряд |
+| Wakelock | `PARTIAL` ≤ 10 с только на: сброс журнала, серию медиа-команд, рукопожатие | не берётся |
+| Экран | — | `FLAG_KEEP_SCREEN_ON` на экране поездки, яркость из настроек |
+| Doze | FGS держит сессию; исключение запрашивается переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` не объявляется (решение владельца продукта 2026-12-09) | то же |
+| BLE | `requestMtu(247)` один раз, `CONNECTION_PRIORITY_BALANCED` | `autoConnect=true` + `requestConnectionPriority(BALANCED)`; скан только как резерв (окно 10 с раз в 60 с) |
+| GNSS | `HIGH_ACCURACY`, интервал 1000 мс, `minUpdateInterval` 500 мс | выключен, кроме «Минимальный + нет связи» |
+| Карта | — | не рисуется в «Минимальном»; 15 fps при движении, 5 fps в покое, стоп при выключенном экране |
+
+`dataSync` не используется нигде: с Android 15 этот тип ограничен 6 часами в сутки и вызывает `Service.onTimeout`, а поездка в 6 часов — целевой сценарий OKR-3 ([поведение Android 15](https://developer.android.com/about/versions/15/behavior-changes-15#datasync-timeout)).
+- **Why:** бюджет OKR-3 — 4–6 часов с включённым экраном. При батарее 3000 мА·ч (≈ 11,4 Вт·ч) типичный профиль даёт ≈ 1,7 Вт (6,7 ч), худший — ≈ 2,6 Вт (4,4 ч). Экран 5–5,5″ на 70 % яркости — уже 1,0–1,3 Вт. Значит «Passable» (4 ч) держится даже в худшем случае, а «Good» (6 ч) — только в типичном: отсюда 1 Гц кадры, балансный интервал соединения, выключенный GNSS на `companion`, карта без перерисовки в простое и векторная карта с отдельным замером (AD-13).
+
+Полное обоснование: [ADR-010](adr/ADR-010-energy-and-foreground-services.md).
+
+### AD-11 — One API-floor façade; `SDK_INT` lives only in `platform/`
+
+- **Binds:** `all`.
+- **Prevents:** `if (Build.VERSION.SDK_INT >= 33)` в каждом ViewModel, «забыл гард» на API 26, четыре разных способа спросить одно разрешение.
+- **Rule:** `Build.VERSION.SDK_INT` и `Build.VERSION_CODES` разрешены только в файлах пакета `platform/` своего приложения. Наружу `platform/` отдаёт: `PlatformCapabilities` (флаги возможностей), `PermissionGateway` (запрос и состояние), `ServiceCompat.startForeground`-обёртку, `NotificationCompat`-билдер, `PendingIntent`-фабрику (`FLAG_IMMUTABLE` всегда). Фича видит `Capability.Granted/Denied(reason)/Unavailable` и не знает, на какой версии она живёт. Границы: 26 — база (`companion`, без гардов), 28 — StrongBox (необязательно), 29 — `startForeground(..., type)`, scoped storage (`primary` база), 31 — runtime `BLUETOOTH_*`, обязательный `FLAG_IMMUTABLE`, 33 — `POST_NOTIFICATIONS`, 34 — обязательный `foregroundServiceType` и permissions, 35 — edge-to-edge по умолчанию, лимит `dataSync`, 36 — целевая.
+- **Why:** INV-11 требует остановить онбординг на устройстве ниже порога; если версия размазана по коду, порог проверяется в десяти местах и один раз обязательно неправильно. Один фасад — один тест.
+
+Полное обоснование: [ADR-011](adr/ADR-011-api-floor-and-guarded-paths.md).
+
+### AD-12 — Tethering belongs to the OS and the user; the app only detects and guides
+
+- **Binds:** `E06`, `E03`.
+- **Prevents:** `BluetoothPan`/`TetheringManager` через рефлексию, программное включение точки доступа, IPC по Wi-Fi, «тихое» включение тетеринга.
+- **Rule:** приложение не вызывает непубличные API (включая `BluetoothPan`, `TetheringManager`, `BluetoothProfile.PAN`) и не поднимает хотспот (R26). Оно делает три вещи: (1) определяет состояние сети через `ConnectivityManager.registerDefaultNetworkCallback` и `NetworkCapabilities` (`TRANSPORT_BLUETOOTH`, `TRANSPORT_WIFI`, `NET_CAPABILITY_VALIDATED`); (2) показывает карточку настройки с переходом в `Settings.ACTION_TETHER_SETTINGS` на `primary` и текстовой инструкцией на `companion`; (3) отображает явные состояния `Unknown / Off / Up / NoUpstream / Dropped` и деградирует карту в «нет карты» (A-7, INV-5). `primary` не передаёт тайлы и не проксирует HTTP: сеть приходит на сетевом уровне, тайлы идут по сети `companion` (R27, INV-16).
+- **Why:** в публичном SDK Android нет API, чтобы поднять BLE-тетеринг или инициировать PANU-подключение; `BluetoothPan` и `TetheringManager` — `@hide`/`@SystemApi`. Любой обход — рефлексия в непубличные интерфейсы, что ломается на обновлении и запрещено политикой Play. Значит R25 («выбирает тетеринг первым») выполняется как «предпочитает и объясняет», а не как «включает».
+
+Открытый риск, который кодом не закрывается: поднимается ли PANU на старых прошивках без приложения — [Open questions](#open-questions), F-2. Формулировка R25 («выбирает тетеринг первым») приводится к «предпочитает и объясняет» отдельной правкой PRD; архитектура от этого не меняется (C-2 закрыт внешней правкой). Полное обоснование: [ADR-012](adr/ADR-012-tethering-is-os-owned.md).
+
+### AD-13 — Vector map on MapLibre Native, fetched by the companion's own HTTP
+
+- **Binds:** `E03`, `E06`.
+- **Prevents:** тайлы в `:protocol`, ключ провайдера в git, карта, которая вечно грузится при отсутствии сети, «серый экран» вместо явного состояния, `WebView` с веб-картой на старом телефоне.
+- **Rule:** рендерер — **MapLibre Native Android** (`org.maplibre.gl:android-sdk` 13.8.0), только в `:companion`. Стиль передаётся **style URL**, а не слоями в коде: шов — `MapStyleSource` (`styleUrl`, `attribution`, `requiresKey`, `cacheLimitMb` = 200) и `MapStyleConfig`, который выбирает dev-источник или prod-источник. Для разработки и тестов — публичный демо-стиль MapLibre (`https://demotiles.maplibre.org/style.json`, проверен 2026-12-09: без ключа и регистрации, векторный источник, но это карта стран и границ, а не улиц — годится для рендера, жестов и позиционирования, не для городской навигации; аттрибуция обязательна). Для продукта — keyed style URL из `local.properties`/окружения в `BuildConfig`, в репозиторий не попадает; провайдер пока не назван (F-1 сужен, не закрыт). Сеть — только своя, на `companion` (R27): не более 2 параллельных запросов, `Cache-Control` уважается, кэш тайлов и глифов — дисковый LRU 200 МБ, при отсутствии сети только кэш, состояния `Ready / NoNetwork / NoKey / QuotaExceeded / NoTile` с последним сохранённым кадром (A-7, INV-5). Аттрибуция видна всегда.
+- **Вес и риск.** Закладываем AAR ≈ 17,9 МБ со всеми ABI; при ABI-split ожидается ≤ 6 МБ прироста к APK на один ABI (arm64-v8a, armeabi-v7a), проверка — `apkanalyzer` в первой истории E03. Векторный рендер идёт на GPU, а `companion` — телефон 2017–2019 (AS-6): если замер в E03 не даёт 15 fps при движении или вклад карты превышает 0,45 Вт, включается **резервный растровый слой** (тот же `MapStyleSource`/`TileCache`, растровый источник в style URL) — это резерв с измеримым триггером, а не изначальный план.
+- **Why:** INV-16 запрещает тайлы на проводе, R27 требует собственный HTTP, а владелец продукта 2026-12-09 выбрал векторную карту на MapLibre (тот же класс, что `maplibre-gl` 4.7.1 в вебе). Style URL держит стиль данными, а не кодом: смена провайдера или откат на растр не трогают ни транспорт, ни кэш, ни состояния.
+
+Полное обоснование: [ADR-013](adr/ADR-013-map-tiles-over-own-http.md).
+
+### AD-14 — Manual DI, `StateFlow`, sealed degradation states, a local journal, and a loopback transport
+
+- **Binds:** `all`.
+- **Prevents:** Hilt/KSP в первом эпике, `LiveData`, диалоги ошибок поверх поездки, тесты, для которых нужны два телефона, логи с текстом уведомлений.
+- **Rule:** DI — ручной контейнер `AppGraph` на приложение (конструкторная инъекция, без аннотационных процессоров). Состояние — `StateFlow` из репозиториев в `ViewModel`, один `RideUiState` на экран, события — однонаправленные. Ошибки и деградации — `sealed interface Degradation` с явным состоянием на экране, без блокирующих диалогов (INV-9). Логирование — `SessionJournal`: строки `ts|event|key=value` в кольцевой файл (3 × 2 МБ, ротация), только метаданные (тип, идентификаторы, задержки), никогда текст уведомлений; выгрузка — вручную через share-intent (INV-7, A-8). Тестируемость — `FrameTransport` (`send(Frame)`, `incoming: Flow<Frame>`) с двумя реализациями: `BleFrameTransport` и `LoopbackFrameTransport` (два конца, задержка/потери/дубли), поэтому UI и репозитории тестируются без устройств. `:protocol` тестируется golden-векторами (hex-дампы кадров) в обычном `test`.
+- **Why:** два приложения и три модуля — это меньше сорока биндингов; Hilt добавил бы KSP, версионную связку с Kotlin и время сборки, не решив ни одной задачи инициативы. Loopback-транспорт — единственный способ проверить stale, реконнект и очередь приоритетов в CI, где телефонов нет.
+
+Полное обоснование: [ADR-014](adr/ADR-014-di-state-and-test-seams.md).
+
+**Проверка решений по числовым OKR.** Ни одно решение не спорит с порогом; в таблице — арифметика, которая это подтверждает, и запас до «Passable».
+
+| `AD-n` | Порог | Арифметика | Запас |
+|---|---|---|---|
+| AD-4 | OKR-2 p95 ≤ 2000 мс | кадр 20 байт = одна нотификация ≈ 1 интервал соединения (30–50 мс); ожидание тика ≤ 1000 мс; рендер ≤ 32 мс | ~1,1 с против 2 с |
+| AD-5 | OKR-1 98 % без ручного переподключения | `hello` — один кадр 19 байт на переподключение, не более одного `hello` в 5 с | разрыв не добавляет шагов пользователю |
+| AD-6 | OKR-4 ≤ 8/4/2 с; INV-12 | сопряжение — однократное, в холодный старт не входит; проверка пары — 1 обмен ≤ 100 мс | 1900 мс из 2000 свободны |
+| AD-7 | OKR-2, INV-13..15 | 1 Гц + немедленный дубль `telemetry`/`position` при реконнекте; худший случай до первого значения ≈ 1 с | 2× до Passable |
+| AD-8 | OKR-5 p95 ≤ 500 мс | UI 16 + очередь CONTROL 0 + интервал 50 + binder 40 + `ack` 50 ≈ 156 мс | 3× |
+| AD-9 | OKR-6 p95 ≤ 3 с | ≤ 10 фрагментов подряд по 30–50 мс ≈ 0,3–0,5 с + callback | 6× |
+| AD-10 | OKR-3 4/6/8 ч | 11,4 Вт·ч: типично 1,7 Вт → 6,7 ч, худший случай 2,6 Вт → 4,4 ч | «Passable» в худшем случае, «Good» — в типичном |
+| AD-12 | OKR-3 (замер с тетерингом) | PAN 0,2–0,4 Вт уже в бюджете AD-10 | бюджет не пересматривается |
+| AD-13 | OKR-3, INV-16 | карта 0,2–0,45 Вт (вектор) уже в бюджете; замер и растровый резерв — в E03 | риск AS-6 с измеримым триггером |
+| AD-14 | OKR-1..OKR-6 измеримы | журнал даёт обе метки времени и `time_sync` для пересчёта в одни часы | — |
+
+## Frame catalog v1
+
+Реестр — часть контракта `:protocol` (владелец E01). Раскладки ниже нормативны: смещение, тип, масштаб. Любое изменение — только новым типом (AD-5).
+
+Заметка о составе реестра. В PRD (E01, «Saved for this epic») перечислены пять типов: `telemetry`, `notification`, `media_command`, `media_metadata`, `ack`. Реестр v1 расширен до одиннадцати: `position` (R11, R12 — иначе карте нечего рисовать), `time_sync` (R3 и OKR-2 — иначе задержку нельзя измерить на одних часах), `hello` (R1, INV-2 — согласование версии и проверка пары), `ride_control` (R6, R7 — конец поездки инициируется с руля), `icon` (R15 — иконка приложения не влезает в кадр уведомления), `pair_request`/`pair_reply` (OQ-9 — PIN участвует в выводе ключа). Это уточнение перечня, а не отмена: ни одно требование не обойдено, ни одно решение PRD не пересмотрено. Если владелец продукта считает список из пяти закрытым, спор идёт о шести типах, а не о схеме целиком.
+
+### Общий заголовок (4 байта, во всех кадрах)
+
+| Смещение | Поле | Тип | Смысл |
+|---|---|---|---|
+| 0 | `version` | u8 | старший ниббл — major, младший — minor; v1.0 = `0x10` |
+| 1 | `type` | u8 | тип кадра из реестра |
+| 2 | `seq` | u8 | счётчик отправителя, инкремент на кадр, переполняется |
+| 3 | `flags` | u8 | b0 `FRAGMENT_START`, b1 `FRAGMENT_MORE`, b2 `ACK_REQUESTED`, b3 `RESPONSE`, b4..b7 зарезервированы (читать как 0, писать 0) |
+
+### Реестр типов
+
+| Type | Имя | Направление | Размер | Частота |
+|---|---|---|---|---|
+| `0x01` | `telemetry` | primary → companion | ровно 20 | 1 Гц (R4) |
+| `0x02` | `position` | primary → companion | ровно 20 | 1 Гц |
+| `0x03` | `ack` | оба | 7 | на команду |
+| `0x04` | `hello` | оба | 19 | подключение, смена версии |
+| `0x05` | `time_sync` | companion → primary → companion | 12 | 30 с и при реконнекте |
+| `0x10` | `notification` | primary → companion | bulk ≤ 180 | на событие |
+| `0x11` | `icon` | primary → companion | bulk 40 | раз на пакет |
+| `0x12` | `media_metadata` | primary → companion | bulk ≤ 180 | на изменение |
+| `0x20` | `media_command` | companion → primary | 6 | на нажатие |
+| `0x21` | `ride_control` | companion → primary | 5 | на действие |
+| `0x30` | `pair_request` | companion → primary | bulk 79 | один раз |
+| `0x31` | `pair_reply` | primary → companion | bulk 78 | один раз |
+
+### `telemetry` (0x01) — 20 байт
+
+| Смещение | Поле | Тип | Масштаб |
+|---|---|---|---|
+| 4–5 | `speed` | u16 | 0,01 м/с (0…655,35 м/с) |
+| 6–9 | `distance` | u32 | метры |
+| 10–13 | `elapsed` | u32 | секунды движения (пауза не считается) |
+| 14–17 | `sampledAt` | u32 | мс монотонных часов `primary` (переполнение ≈ 49,7 сут) |
+| 18 | `batteryPrimary` | u8 | проценты, 255 = неизвестно |
+| 19 | `status` | u8 | b0–b1 `gpsFix` (0 нет, 1 2D, 2 3D), b2 `gpsStale`, b3 `rideRunning`, b4–b7 зарезервированы |
+
+Средняя и максимальная скорость в кадр не входят: средняя вычисляется как `distance / elapsed`, максимум — как максимум принятых `speed` (AD-7).
+
+### `position` (0x02) — 20 байт
+
+| Смещение | Поле | Тип | Масштаб |
+|---|---|---|---|
+| 4–7 | `lat` | i32 | 1e-7 градуса |
+| 8–11 | `lon` | i32 | 1e-7 градуса |
+| 12–13 | `speed` | u16 | 0,01 м/с |
+| 14 | `accuracy` | u8 | дециметры (0…25,5 м) |
+| 15 | `flags` | u8 | b0–b1 `fixQuality` (0 нет, 1 2D, 2 3D), b2 `ownFix` (фикс с `companion`), b3 `gapBefore` (перед этой точкой был разрыв) |
+| 16–19 | `sampledAt` | u32 | мс |
+
+Высота и курс в v1 не передаются: PRD не требует их ни одним требованием; появятся новым типом (E02/E03 при необходимости).
+
+### Остальные кадры
+
+| Кадр | Payload |
+|---|---|
+| `ack` (0x03) | `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command, 2 not-ready, 3 rejected-by-state, 4 version-mismatch |
+| `hello` (0x04) | `[protoMin:u8][protoMax:u8][role:u8][caps:u16][deviceId:8][appVersion:u16]`; `role` 1 primary, 2 companion |
+| `time_sync` (0x05) | `[t0:u32][t1:u32]`; `companion` шлёт `t0` = свои часы, `primary` возвращает `t0` и `t1` = свои; смещение считается по минимальному RTT из 4 обменов |
+| `media_command` (0x20) | `[command:u8][commandId:u8]`; `command` 1 play, 2 pause, 3 next, 4 previous |
+| `ride_control` (0x21) | `[action:u8]`; 1 start, 2 pause, 3 resume, 4 end |
+| `notification` (0x10) | `[event:u8][verdict:u8][notifId:u16][iconId:u8][senderLen:u8][sender…][textLen:u8][text…]`; `event` 1 posted, 2 updated, 3 removed, 4 missed_call |
+| `icon` (0x11) | `[iconId:u8][packageDigest:u16][format:u8][32 × 16×16 1bpp]`; `format` 1 |
+| `media_metadata` (0x12) | `[state:u8][playerLen:u8][player…][titleLen:u8][title…][artistLen:u8][artist…]`; `state` 1 playing, 2 paused, 3 none |
+| `pair_request` (0x30) | `[protoMin:u8][protoMax:u8][ephemeralPub:65][proof:8]`: `proof = HMAC-SHA256(pbkdf2(pin), transcript)[0..7]` |
+| `pair_reply` (0x31) | `[status:u8][ephemeralPub:65][confirm:8]` |
+
+Строки — UTF-8, обрезаются по границе символа; длины — в байтах, не в символах.
+
+### MTU и фрагментация
+
+- При подключении `companion` вызывает `requestMtu(247)` и запоминает `attPayload = mtu − 3` (по умолчанию 20).
+- `telemetry`, `position`, `ack`, `hello`, `time_sync`, `media_command`, `ride_control` — 20 байт и меньше, поэтому проходят при любом MTU, включая дефолтный.
+- Bulk-кадры: если `размер ≤ attPayload` — один кадр; иначе нарезка чанками по `attPayload − 2` байта, каждый чанк — самостоятельный кадр того же типа с `FRAGMENT_START/FRAGMENT_MORE` и payload `[messageId:u8][fragmentIndex:u8][chunk…]`. Сборка по `(type, messageId)`, таймаут 400 мс, неполная сборка отбрасывается целиком (никогда не показывается половина уведомления). Максимум 12 фрагментов (≈ 220 байт полезной нагрузки при MTU 23); кадры длиннее в v1 не существуют.
+- Ни один кадр не зависит от MTU больше 23 для телеметрии и позиции — это и есть причина, по которой R5 и A-4 выполнимы на старых телефонах.
+
+### Приоритеты и частота
+
+Три класса, одна очередь отправки на каждой стороне:
+
+| Класс | Кадры | Правило |
+|---|---|---|
+| CONTROL | `media_command`, `ride_control`, `ack`, `pair_*`, `hello` | отправляется немедленно, независимо от очереди |
+| EVENT | `notification`, `icon`, `media_metadata` | следующий слот после CONTROL; не более одного **логического** сообщения в 500 мс (фрагменты одного сообщения идут подряд), глубина очереди 5, при переполнении обновление на месте |
+| STREAM | `telemetry`, `position` | коалесцируется «последний побеждает», не задерживает CONTROL/EVENT больше одного интервала соединения, сбрасывается, если ждёт > 2 с |
+
+`telemetry` — не реже 1 Гц (R4); фактическая частота 1 Гц и не повышается: быстрее не нужно ни одному OKR, а эфир и батарея нужны. При реконнекте `primary` отправляет один немедленный дубль `telemetry` + `position`, не дожидаясь тика (OKR-2, OKR-4).
+
+### Версии и неизвестные кадры
+
+| Вход | Поведение |
+|---|---|
+| Известный тип, известный major, больший minor | Принять; незнакомые биты `flags` игнорировать |
+| Неизвестный тип | Отбросить, инкремент счётчика `unknown_type`, в журнал — только тип |
+| Неизвестный major | Отбросить; один `hello` в 5 с; при несовпадении диапазонов — состояние «версии несовместимы», экран поездки остаётся доступным |
+| Нет версии (первый байт вне `0x1x`) | Отбросить всегда (INV-2); в v1 другого значения быть не может, проверка страхует от мусора в характеристике |
+| Кадр длиннее объявленного максимума | Отбросить, счётчик `oversize` |
+
+## Consistency conventions
+
+| Concern | Convention |
+|---|---|
+| Имена устройств и ролей | `primary` и `companion` везде: в коде, ресурсах, логах, документации. Никогда main/child, master/slave |
+| Имена модулей и пакетов | `:primary` → `com.velocompanion.primary`, `:companion` → `com.velocompanion.companion`, `:protocol` → `com.velocompanion.protocol` |
+| Пакеты внутри приложения | `app/`, `platform/`, `ble/`, `session/`, `ride/`, `map/`, `notifications/`, `media/`, `settings/`, `ui/` — без вложенности глубже двух уровней |
+| Кадры | Тип — `PascalCase` в Kotlin (`Telemetry`), значение — `0xNN` в реестре, документируется только в `protocol/SCHEMA-v1.md` |
+| Единицы | СИ внутри контуров: м/с, метры, секунды, мс. Перевод в км/ч — только в UI-слое `companion` |
+| Порядок байт | little-endian во всех многобайтных полях; строки UTF-8; длины в байтах |
+| Время | Внутри `primary` — `SystemClock.elapsedRealtime()` (монотонные), в кадрах — `sampledAt` по нему. `System.currentTimeMillis()` только для отображения часов |
+| Идентификаторы | `notifId` — стабильный локальный id уведомления (не ключ ОС), `iconId` — 1 байт в пределах сессии, `messageId` — 1 байт в пределах кадра |
+| Ошибки | `sealed interface Degradation` в каждом приложении; состояния: `Granted`, `Denied(reason)`, `Unavailable(reason)`; UI-текст — ресурс, не строка в коде |
+| Логи | `SessionJournal`, строка `ts|event|k=v`; без текста уведомлений, без координат, без имён контактов |
+| Настройки | `DataStore` (Preferences) на приложение; один `SettingsRepository`; JSON-схема настроек версионируется полем `schema` |
+| Ресурсы Compose | Только темы `VelocompanionTheme`; никаких цветов в коде, только `MaterialTheme.colorScheme` и токены контраста |
+| Разрешения | Запрашиваются только через `PermissionGateway`; каждое имеет текст «зачем» и состояние отказа |
+| Секреты | Ключ тайл-провайдера, `local.properties`, `*.jks` — вне git; в код попадают только через `BuildConfig` |
+| Карта | Рендерер — MapLibre Native (`:companion`); стиль — только style URL через `MapStyleSource`; dev — публичный демо-стиль без ключа, prod — keyed URL; аттрибуция видна всегда |
+| Git | Работа в ветке и PR, `main` не пушить и не force-push'ить (AGENTS.md) |
+
+## Stack
+
+Проверено на момент написания: Gradle — [services.gradle.org/versions/current](https://services.gradle.org/versions/current), AGP — [release notes 9.5](https://developer.android.com/build/releases/gradle-plugin) и [Google Maven](https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/maven-metadata.xml), Kotlin — [таблица совместимости](https://kotlinlang.org/docs/gradle-configure-project.html) и [Maven Central](https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/maven-metadata.xml), Compose BOM — [Google Maven](https://dl.google.com/dl/android/maven2/androidx/compose/compose-bom/maven-metadata.xml).
+
+| Name | Version | Почему именно эта |
+|---|---|---|
+| Gradle (wrapper) | 9.8.1 | Верхняя граница полной поддержки KGP 2.5.0; выше 9.8.1 — «работает, но без гарантий» |
+| AGP | 9.4.1 | Верхняя граница полной поддержки KGP 2.5.0; 9.5.3 требует Gradle ≥ 9.6.0 и уже вне этой границы |
+| Kotlin (KGP) | 2.5.0 | Текущий стабильный; единственная версия, для которой таблица совместимости покрывает выбранные Gradle и AGP |
+| Compose compiler plugin | 2.5.0 | Версионируется вместе с Kotlin (с Kotlin 2.0) |
+| Compose BOM | 2026.12.00 | Текущий стабильный BOM |
+| JDK (toolchain) | 17 | Минимум AGP 9.x; Temurin 17.0.19 уже лежит в `~/.gradle/jdks`; `JAVA_HOME` = JBR 21.0.10 — демон на 21, компиляция toolchain'ом 17 |
+| SDK Build-Tools | 36.0.0 | Минимум AGP 9.5; на машине установлен вместе с platform android-36, доступен без скачивания |
+| compileSdk / targetSdk | 36 | AGP 9.5 поддерживает до API 37; 36 — сознательный пол, 37 вводится отдельным решением после smoke E01 |
+| minSdk | 26 `:companion`, 29 `:primary` | AGENTS.md, OQ-6, INV-11 |
+| JVM target | 17 | Совпадает с toolchain, без desugaring-сюрпризов |
+| kotlinx-coroutines | по каталогу, фиксирует E01 | Нужны обоим приложениям; конкретную версию фиксирует первая история через `--write-verification-metadata` |
+| AndroidX (core, lifecycle, activity-compose, datastore) | по каталогу, фиксирует E01 | Не входят в Compose BOM; версии выбираются при первом разрешении зависимостей |
+| MapLibre Native Android | 13.8.0 | Решение владельца 2026-12-09: векторная карта на `org.maplibre.gl:android-sdk`; 13.8.0 — последний стабильный в ряду 13.x (Maven Central, 25.11.2026), AAR ≈ 17,9 МБ со всеми ABI |
+| Dev-стиль карты | `https://demotiles.maplibre.org/style.json` | Публичный демо-стиль без ключа (проверен 2026-12-09): векторный, но только страны и границы — для разработки и smoke-тестов, не для улиц |
+
+Kotlin применяется как `org.jetbrains.kotlin.android` (KGP), а не через встроенную поддержку Kotlin в AGP 9: один источник версии Kotlin для всех трёх модулей, включая `:protocol` на `org.jetbrains.kotlin.jvm`.
+
+## Structural seed and operations
+
+### Скелет репозитория
+
+```text
+cycling-companion/
+├── AGENTS.md
+├── docs/product-concept.md
+├── _bmad-output/
+│   ├── prd-velocompanion/
+│   └── arch-velocompanion/            ← этот документ и adr/
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+├── gradle/
+│   ├── libs.versions.toml
+│   └── wrapper/{gradle-wrapper.properties,gradle-wrapper.jar}
+├── gradlew, gradlew.bat
+├── build-logic/
+│   ├── settings.gradle.kts
+│   └── src/main/kotlin/
+│       ├── velocompanion.android.app.gradle.kts
+│       ├── velocompanion.android.compose.gradle.kts
+│       └── velocompanion.kotlin.jvm.gradle.kts
+├── protocol/
+│   ├── SCHEMA-v1.md                   ← канонический реестр кадров
+│   ├── build.gradle.kts
+│   └── src/{main,test}/kotlin/com/velocompanion/protocol/
+│       ├── Frame.kt, FrameCodec.kt, FrameType.kt, Version.kt
+│       ├── payload/{Telemetry,Position,Ack,Hello,TimeSync,Notification,Icon,Media,RideControl,Pair}Payload.kt
+│       └── crypto/{Hkdf.kt, PinKdf.kt, KeyConfirmation.kt}
+├── primary/
+│   ├── build.gradle.kts
+│   └── src/main/kotlin/com/velocompanion/primary/
+│       ├── app/{PrimaryApp.kt, AppGraph.kt}
+│       ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, ForegroundServices.kt}
+│       ├── ble/{GattServer.kt, LinkSupervisor.kt, FrameQueue.kt, PairingCoordinator.kt}
+│       ├── session/{RideSessionRepository.kt, MetricCalculator.kt, SessionJournal.kt}
+│       ├── location/{LocationSource.kt}
+│       ├── notifications/{NotificationBridge.kt, NotificationFilter.kt, IconEncoder.kt}
+│       ├── media/{MediaBridge.kt, SessionBinder.kt}
+│       ├── network/{NetworkProbe.kt}
+│       ├── settings/{SettingsRepository.kt, PairingRecordStore.kt}
+│       └── ui/
+└── companion/
+    ├── build.gradle.kts
+    └── src/main/kotlin/com/velocompanion/companion/
+        ├── app/{CompanionApp.kt, AppGraph.kt}
+        ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, KeepScreenOn.kt}
+        ├── ble/{GattClient.kt, LinkSupervisor.kt, ReconnectPolicy.kt, FrameQueue.kt}
+        ├── ride/{RideViewModel.kt, RideUiState.kt, ProfileRegistry.kt}
+        ├── map/{MapScreen.kt, MapStyleSource.kt, MapStyleConfig.kt, TileCache.kt, MapAvailability.kt}
+        ├── notifications/{NotificationZoneState.kt, IconCache.kt}
+        ├── media/{MediaRemoteState.kt}
+        ├── fallback/{OwnFixSource.kt, FallbackGate.kt}
+        ├── settings/{SettingsRepository.kt}
+        └── ui/
+```
+
+`settings.gradle.kts` — форма, которую кладёт E01:
+
+```kotlin
+pluginManagement {
+    includeBuild("build-logic")
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "velocompanion"
+
+include(":protocol", ":primary", ":companion")
+```
+
+`gradle/libs.versions.toml` — единственное место версий:
+
+```toml
+[versions]
+agp = "9.4.1"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+maplibre = "13.8.0"
+coroutines = "<фиксирует E01>"
+androidxCore = "<фиксирует E01>"
+lifecycle = "<фиксирует E01>"
+datastore = "<фиксирует E01>"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
+lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+```
+
+Три convention-плагина в `build-logic` (`velocompanion.android.app`, `velocompanion.android.compose`, `velocompanion.kotlin.jvm`) держат общее: `compileSdk`, `minSdk` из параметра, toolchain 17, `compileOptions`, `buildFeatures`, `testOptions.unitTests.isReturnDefaultValues`, линт-конфиг. `minSdk` передаётся параметром (`minSdk = 26` / `29`), а не задаётся в двух местах.
+
+### Состояния и потоки
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> connecting: start ride / app open
+  connecting --> live: hello + первый telemetry
+  live --> stale: 3 с без telemetry (INV-8)
+  stale --> live: принят свежий telemetry
+  live --> lost: GATT disconnect
+  stale --> lost: GATT disconnect
+  lost --> connecting: backoff 1/2/4/8/15 с, autoConnect
+  live --> ended: ride_control(end)
+  stale --> ended: ride_control(end)
+  lost --> ended: ride_control(end) или таймаут 10 мин
+  ended --> [*]
+```
+
+| Поток | Владелец | Куда течёт |
+|---|---|---|
+| `LocationSample` (1 Гц) | `primary`/`location` | `MetricCalculator` → `RideSessionRepository` → `FrameQueue` |
+| `Frame` (вход) | `FrameTransport` | `LinkSupervisor` → парсер → `RideSessionRepository`/`NotificationZone`/`MediaRemote` |
+| `LinkSnapshot` (state, age) | `LinkSupervisor` | `RideUiState`, `SessionJournal` |
+| `NotificationEvent` | `NotificationBridge` (после фильтра) | `FrameQueue` |
+| `TransportCommand` | `MediaRemote` (UI) | `FrameQueue` → `ack` → UI-подтверждение |
+| `Degradation` | `platform/` | `RideUiState`, баннеры, онбординг |
+
+### Энергетический конверт и работа в Doze
+
+Один FGS на приложение, оба типа объявлены в манифесте заранее; тип передаётся в `startForeground` через обёртку `ServiceCompat` (AD-11). Уведомление сервиса — `ongoing`, канал `IMPORTANCE_LOW`, без звука и вибрации; на `companion` — с текущим состоянием связи, чтобы райдер видел его в шторке, если экран погас.
+
+Правила, которые обязаны выполняться в каждом эпике:
+
+1. `WakeLock` берётся только `PARTIAL`, всегда с таймаутом ≤ 10 с и `try/finally release`; на `companion` — никогда.
+2. Экран держится `FLAG_KEEP_SCREEN_ON` на `Activity`, не wakelock'ом и не `SCREEN_BRIGHT_WAKE_LOCK`.
+3. GNSS на `companion` включается только в «Минимальный + связи нет» и выключается сразу при возврате связи.
+4. Скан BLE — только как резерв (`autoConnect = true` основной путь), окно 10 с не чаще раза в 60 с, с `ScanFilter` по service UUID.
+5. `dataSync` не используется; `mediaProcessing`, `camera`, `microphone`, `phoneCall`, `mediaProjection` не используются вовсе.
+6. Исключение из оптимизации батареи запрашивается переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` (без `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`): разрешение restricted, и его использование в не-разрешённой категории — риск модерации Play.
+7. Все OEM-инструкции (Xiaomi, Huawei, Samsung) — текстом в онбординге; код их не обходит.
+
+Бюджет (оценка, замер — OKR-3 на стенде A-8):
+
+| Потребитель | Оценка | Рычаг |
+|---|---|---|
+| Экран 5–5,5″ @ 70 % | 1,0–1,3 Вт | яркость, тёмная тема, INV-10 как пол |
+| SoC + wakeups при 1 Гц | 0,25–0,4 Вт | 1 Гц кадры, без таймеров чаще 1 Гц |
+| BLE (интервал 30–50 мс, 2 кадра/с) | 0,02–0,05 Вт | `BALANCED`, `autoConnect` |
+| Тетеринг (PAN) | 0,2–0,4 Вт | только когда нужна карта |
+| Карта (вектор MapLibre: рендер + HTTP) | 0,2–0,45 Вт | кэш тайлов и глифов, 15/5 fps, стоп при выключенном экране; замер и растровый резерв в E03 |
+| GNSS `companion` | 0 (выключен) / 0,15 Вт (резерв) | INV-14 |
+
+Итого: типично 1,7 Вт → 6,7 ч; худший случай 2,6 Вт → 4,4 ч на 11,4 Вт·ч. «Passable» (4 ч) держится даже в худшем случае, «Good» (6 ч) — только в типичном, и самый волатильный член — векторная карта на старом GPU. Поэтому все рычаги в таблице — обязательные правила, а не советы.
+
+### Операционный конверт, стоимость, гейты проверки
+
+Серверов, аккаунтов, облака и фоновых заданий нет: система целиком на двух телефонах (INV-6). Единственная metered-зависимость — провайдер стиля карты: не больше 2 параллельных запросов, кэш 200 МБ, никакой предзагрузки регионов в MVP, ключ и лимит — на пользователе/разработчике; при исчерпании лимита карта деградирует в «нет карты», а не ретраит бесконечно. Точный потолок запросов на поездку определяется договором с провайдером — F-1 (сужен: рендерер решён, провайдер нет). Вторая цена поставки — вес: MapLibre добавляет ≈5–6 МБ на ABI, поэтому ABI-split обязателен, а прирост проверяется `apkanalyzer` в E03.
+
+Гейты (без них история не считается сделанной):
+
+| Гейт | Когда | Чем проверяется |
+|---|---|---|
+| G1 — сборка | E01 | `gradlew.bat assembleDebug`, `gradlew.bat test`, `gradlew.bat lint` зелёные; сборка только через wrapper |
+| G2 — контракт | E01 | `:protocol:test`: golden-векторы всех типов, round-trip, границы длин, неизвестный тип/версия, обрезка строк по границе символа |
+| G3 — шифрование | E01 | На двух устройствах: до bond запись в характеристику кадров отклоняется ОС; после bond — принимается; PIN-неверный `pair_request` отклоняется, 3 отказа закрывают окно |
+| G4 — свежесть | E02 | Принудительный разрыв: значения помечаются stale ровно через 3 с (INV-8), экран не блокируется (INV-9) |
+| G5 — контраст | E02 | Скриншот high-contrast, измеренный контраст ≥ 7:1 для всех обязательных значений (INV-10) |
+| G6 — уведомления | E04 | p95 ≤ 3 с по журналу; ни одного оверлея (скриншот-дифф), фильтр «только звонки» пропускает звонки и молчит про остальное |
+| G7 — пульт | E05 | 3 популярных плеера × 4 команды; p95 ≤ 500 мс; нет `MediaController` и аудиофокуса в `companion` (проверка зависимостей и `dumpsys audio`) |
+| G8 — сеть | E06 | Тетеринг поднят пользователем → карта грузится; airplane mode → «нет карты» без вечной загрузки; `dumpsys wifi` не показывает SoftAp от приложения |
+| G9 — резерв | E03 | «Минимальный» без связи показывает свой фикс; переключение обратно без прыжка > 300 м; INV-15 подтверждён отсутствием пути `ownFix → metrics` |
+| G10 — батарея | E02/E03/E06 | Полный разряд от 100 % по профилю «Город» с тетерингом, экран включён (OKR-3) |
+
+## Contract index
+
+| Contract | Status | Owning epic | Canonical path |
+|---|---|---|---|
+| Frame schema v1 (реестр типов, раскладки, масштабы) | planned | E01 | `protocol/SCHEMA-v1.md` + `protocol/src/main/kotlin/com/velocompanion/protocol/` |
+| Валидация и версии кадров | planned | E01 | `protocol/.../FrameCodec.kt`, `Version.kt` |
+| Криптопримитивы и вывод ключей | planned | E01 | `protocol/.../crypto/` |
+| Транспортный шов `FrameTransport` | planned | E01 | `*/ble/FrameTransport.kt` (интерфейс — в каждом приложении, реализация одна) |
+| Формат строки журнала сессии | planned | E01 | `primary/.../session/JournalFormat.kt` |
+| Контракт источника карты (`MapStyleSource`) | proposed | E03 | `companion/.../map/MapStyleSource.kt` |
+| Реестр профилей (5 штук) | planned | E02 | `companion/.../ride/ProfileRegistry.kt` |
+| Матрица разрешений и деградаций | planned | E01 | `*/platform/PermissionGateway.kt` |
+
+## Capability map
+
+| ID | Capability | Где живёт | Правила |
+|---|---|---|---|
+| CAP-1 | Device session: сопряжение, подключение, реконнект, состояние | `primary/ble`, `companion/ble` | AD-6, AD-10, AD-14 |
+| CAP-2 | Ride metrics и телеметрия | `primary/session`, `protocol` | AD-4, AD-7 |
+| CAP-3 | Карта и позиция, резервный приёмник | `companion/map`, `companion/fallback`, `primary/location` | AD-7, AD-13 |
+| CAP-4 | Профили экрана и читаемость | `companion/ride`, `companion/ui` | AD-7, AD-10 (INV-10) |
+| CAP-5 | Зона уведомлений | `primary/notifications`, `companion/notifications` | AD-9 |
+| CAP-6 | Медиапульт | `primary/media`, `companion/media` | AD-8 |
+| CAP-7 | Интернет `companion` | `primary/network`, `companion/platform` | AD-12, AD-13 |
+
+## Explicitly deferred decisions
+
+| Что отложено | Кто решает | Триггер возврата |
+|---|---|---|
+| Провайдер стиля карты и его лицензия (рендерер решён: MapLibre Native) | владелец продукта + E03 | до первой истории E03 (F-1 сужен) |
+| Растровый резерв карты, если вектор не держит 15 fps на старом GPU | E03 | замер fps и ватт в первой истории E03 (AS-6, ADR-013) |
+| Точные версии AndroidX и coroutines | E01 | первая сборка, с `--write-verification-metadata` |
+| `compileSdk` 37 | E01 | smoke-тест после первой зелёной сборки |
+| Бинарный формат иконки богаче 16×16 1bpp | E04 | запрос от UX или жалоба на неразличимость |
+| SPAKE2 как полноценный PAKE вместо PIN-обвязки ECDH | архитектор | security review или публичная бета; сейчас избыточен (AD-6) |
+| Догон пропущенных позиций (backfill) после разрыва | E03 | если пилот сообщит о дырах в линии трека |
+| Хранение истории поездок, Room, GPX | E02/второй этап | решение OQ-5 |
+| Датчики BLE/ANT+, пульс/каденс/мощность | второй этап | профиль «Тренировка» перестаёт быть пустым |
+| Громкость и обложка в пульте | E05/второй этап | решение OQ-7 |
+| Мультиустройство (вторая пара) | архитектор | после A-2 и стабильной одной пары |
+| L2CAP CoC или больший MTU для bulk-кадров | архитектор | если bulk-трафик начнёт задерживать STREAM |
+| Hilt и аннотационные процессоры | архитектор | граф превысит ~40 биндингов или появится третий доменный модуль |
+
+## Contradictions and resolutions
+
+Расхождения, найденные при чтении PRD и AGENTS.md, не разрешались молча. Статус на 2026-12-09:
+
+| ID | Что расходилось | Как разрешено | Статус |
+|---|---|---|---|
+| C-1 | PRD E01 требует «запрос исключения из оптимизации батареи», а `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — restricted-разрешение, и приложение не входит в разрешённые категории Play | Владелец продукта 2026-12-09 выбрал вариант архитектора: разрешение не объявляем, ведём в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` с объяснением. Зафиксировано в AD-10 и [ADR-010](adr/ADR-010-energy-and-foreground-services.md) | **закрыт** 2026-12-09 решением владельца |
+| C-2 | R25 буквально требует, чтобы `companion` «выбирал тетеринг» — действие, недоступное публичному Android SDK (`BluetoothPan`, `TetheringManager`, `BluetoothProfile.PAN` непубличны) | Внешняя правка: PRD переформулирует R25 в «предпочитает и объясняет». Архитектура AD-12 не меняется ([ADR-012](adr/ADR-012-tethering-is-os-owned.md)) | **закрыт** правкой PRD (Джон) |
+| C-3 | AGENTS.md перечислял `NotificationListenerService` среди runtime-разрешений | Внешняя правка: AGENTS.md дополнен разделом «Corrections verified against the architecture spine» — special access через `ACTION_NOTIFICATION_LISTENER_SETTINGS`, а не `requestPermissions`. Архитектура AD-8 и AD-11 не меняется | **закрыт** правкой AGENTS.md |
+| C-4 | R5/A-4 (кадр телеметрии ≤ 20 байт) против INV-12 (шифрование связи): 16-байтный GCM-тег не оставляет места данным | Разрешено архитектурно, не отложено: шифрование на уровне линка (LE SC + bond), PIN связывает пару; per-frame AEAD отвергнут с арифметикой. AD-6, [ADR-006](adr/ADR-006-link-encryption-and-pin-bound-pairing.md) | **закрыт** решением AD-6 |
+| C-5 | E01 перечисляет пять типов кадров, реестр v1 содержит одиннадцать | Внешняя правка: реестр кадров в E01 приводится к одиннадцати типам. Расширение обосновано требованиями R11/R12, R3, R1, R6/R7, R15, OQ-9 ([Frame catalog](#frame-catalog-v1)) | **закрыт** правкой PRD (Джон) |
+| C-6 | Концепция (§7.1, §14) перечисляет локальный GPS `companion` как самостоятельную функцию MVP, PRD OQ-1/INV-14 сузил её до резерва в «Минимальном» без связи | Архитектура следует PRD: AD-7, GNSS `companion` по умолчанию выключен. Концепция пока не обновлена | **открыт** (низкая важность): нужна правка `docs/product-concept.md`, архитектуру не меняет |
+
+## Assumptions
+
+Допущения, на которых держатся решения; каждое проверяемо и имеет адрес, где оно живёт.
+
+| ID | Допущение | Что затрагивает |
+|---|---|---|
+| AS-1 | Стенд по A-8 доступен: старый Android 8–10 для `companion` (BLE 4.2+, GNSS) и современный `primary` | OKR-1, OKR-3, G10, F-2 |
+| AS-2 | PIN — 6 цифр; PBKDF2-HMAC-SHA256 210 000 итераций, 16-байтная соль на пару; райдер принимает двухшаговое сопряжение | AD-6, онбординг E01, OKR-4 |
+| AS-3 | Обе стороны обновляются вручную одним разработчиком, стор в этой итерации не участвует | AD-2, AD-5, G2/G3 |
+| AS-4 | Одна пара и одно BLE-соединение одновременно (PRD A-2) | AD-6, AD-10, AD-14 |
+| AS-5 | 1 Гц при интервале соединения 30–50 мс достаточно для OKR-2 с запасом ~2× | AD-4, AD-7, OKR-2 |
+| AS-6 | Векторная карта на железе 2017–2019 даёт ≥15 fps и укладывается в 0,45 Вт | E03, AD-13, OKR-3; **проверяется замером в E03, при провале — растровый резерв** |
+| AS-7 | Райдер способен сам включить «Bluetooth tethering» в настройках ОС | E06, AD-12, F-2 |
+| AS-8 | Публикации в сторе нет, поэтому restricted-разрешения и `targetSdk` 36 не проходят модерацию Play | AD-2, AD-10, C-1 |
+| AS-9 | `AndroidKeyStore` с AES/GCM работает на всех целевых API 26+ без StrongBox | AD-6, G3 |
+| AS-10 | У трёх целевых плееров есть `EXTRA_MEDIA_SESSION`; иначе работает резолвер по пакету | AD-8, E05, F-4 |
+
+## Open questions
+
+Состояние на 2026-12-09 после решений владельца и правок PRD/AGENTS.md.
+
+| ID | Вопрос | Состояние | Где проверяется |
+|---|---|---|---|
+| F-1 | Провайдер стиля карты, лицензия, ключ, лимиты | **сужен**: рендерер решён — MapLibre Native 13.8.0 + векторные тайлы, шов `MapStyleSource` со style URL; dev-стиль без ключа найден; не назван только продукт-провайдер | E03; шов готов, замена провайдера не трогает остальное ([ADR-013](adr/ADR-013-map-tiles-over-own-http.md)) |
+| F-2 | Поднимается ли PANU на `companion` (API 26–29, вендорные ROM) без непубличных API | **открыт**: кодом не закрывается | стенд в E06, до начала E03 |
+| F-3 | Матрица инструментов: минимум Gradle для AGP 9.4.1, `compileSdk` 36/37, Compose BOM | **открыт, риск снижен**: JDK 17 (Temurin 17.0.19), android-36 и build-tools 36.0.0 на машине есть; дистрибутив 9.8.1 отсутствует в кэше и будет скачан первой сборкой ([ADR-002](adr/ADR-002-toolchain-and-wrapper.md)) | первая зелёная сборка E01 (G1) |
+| F-4 | `EXTRA_MEDIA_SESSION` и видимость медиа-уведомлений у сторонних плееров на Android 13+ | **открыт** | три плеера в E05 (G7) |
+
+F-1 сужен (решён рендерер, не назван провайдер), F-2, F-3 и F-4 остаются открытыми и снимаются фактами со стенда и из первой сборки, а не решением в этом документе. Поэтому статус документа — `draft`, а контракт возврата — `partial`.
+
+

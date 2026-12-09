@@ -32,3 +32,12 @@ Velocompanion: an Android companion app that turns an old phone on the handlebar
 - `minSdk` 26 for `companion`, 29 for `primary`; newer APIs need a guarded path.
 
 <!-- /bmad:context -->
+
+## Corrections verified against the architecture spine
+
+Kept outside the managed block so a context refresh does not silently drop them. Sources: `_bmad-output/arch-velocompanion/` (ADR-010, ADR-012, ADR-013) and the PRD decisions of 2026-12-09.
+
+- `NotificationListenerService` is **special access, not a runtime permission**. There is no `requestPermissions` for it: send the rider to `Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS` and re-check the enabled listener list on resume. Everything else in the permissions list (BLE scan/advertise, notifications) is a real runtime permission.
+- **No `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.** It is a restricted permission; the app opens `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` instead and explains why, without declaring it in the manifest.
+- **Tethering is owned by the OS and the rider.** Never call `BluetoothPan`, `TetheringManager`, or raise a hotspot from the app; detect a `TRANSPORT_BLUETOOTH` network and guide the rider to the system setting. `BluetoothProfile.PAN` is not in the public SDK.
+- **Map tiles never enter `:protocol`.** `companion` fetches them over its own HTTP with a keyed style URL from `local.properties`; the protocol module carries no tile or network payload.
