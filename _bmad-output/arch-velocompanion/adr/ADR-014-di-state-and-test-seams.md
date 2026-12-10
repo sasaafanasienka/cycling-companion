@@ -1,6 +1,6 @@
 ---
 id: ADR-014
-title: "Manual DI, StateFlow, sealed degradation states, a local journal and a loopback transport"
+title: "Manual DI, StateFlow, sealed degradation states, local journals on both devices and a loopback transport"
 status: accepted
 date: 2026-12-09
 deciders: [architect]
@@ -8,7 +8,7 @@ binds: [all]
 related: [AD-14, ADR-003, ADR-006]
 ---
 
-# ADR-014 — Manual DI, StateFlow, sealed degradation states, a local journal and a loopback transport
+# ADR-014 — Manual DI, StateFlow, sealed degradation states, local journals on both devices and a loopback transport
 
 ## Context
 
@@ -22,7 +22,32 @@ INV-7 запрещает телеметрию, аналитику и crash repor
 
 **Ошибки — `sealed interface Degradation`.** Значения: `Granted`, `Denied(reason)`, `Unavailable(reason)`, `VersionMismatch`, `NoActivePlayer`, `NoMap`, `NoBleAdapter`. Каждое имеет ресурс-текст и, где нужно, действие («открыть настройки»). Блокирующих диалогов нет: всё живёт в полосе/зоне/карточке (INV-5, INV-9).
 
-**Журнал — `SessionJournal`.** Строки `ts|event|k=v`, кольцо 3 × 2 МБ, ротация, только метаданные (тип кадра, `seq`, задержки, состояния связи, счётчики отбросов). Никогда: текст уведомлений, имена контактов, координаты, PIN, ключи, `proof`. Выгрузка — share-intent в файл по действию тестировщика. Это единственный источник чисел для OKR-1..OKR-6.
+**Журнал — `SessionJournal` на обоих устройствах.** Один формат, два независимых писателя, каждый пишет локально в свой файл: `primary` видит только своё, `companion` — только своё, и никакой общий файл между ними не ездит (BLE для этого не предназначен, а INV-6 запрещает третью сторону). Кольцо 3 × 2 МБ, ротация, выгрузка — share-intent в файл по действию тестировщика.
+
+Формат строки `v1` (спецификация — `docs/journal-format-v1.md`, одна на оба модуля):
+
+```text
+wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first_frame|sinceStart=1840|rtt=42
+```
+
+| Поле | Общее для обоих | Смысл |
+|---|---|---|
+| `wall` | да | ISO-8601 UTC, только для человека, который открывает файл |
+| `mono` | да | мс монотонных часов устройства; единственное время, по которому что-то измеряется |
+| `device` | да | `primary` или `companion` |
+| `session` | да | `sessionId` сессии (тот же, что в `pair_proof`) — **ключ свода** двух файлов |
+| `event` | да | `first_frame`, `frame_gap`, `stale`, `reconnect`, `tap`, `applied`, `ride_end`, `time_sync`, `pair_proof`, `unknown_type`, `oversize`, `filtered` |
+| `k=v…` | да | метрики события: `sinceStart`, `rtt`, `offset`, `cmdId`, `gapMs`, `count` |
+
+Правила свода и почему это важно:
+
+- **Ключ — `session`.** За одну поездку у обоих файлов одинаковый `sessionId`; всё остальное группируется по нему.
+- **Часы.** `mono` у двух устройств разные; `companion` пишет `time_sync` с `offset` и `rtt`, пересчёт `companion.mono + offset` даёт время в базе `primary`. Берётся `offset` с минимальным `rtt`.
+- **OKR-4** читается по `first_frame.sinceStart` из файла `companion`: метка «первый кадр отрисован» существует только там.
+- **OKR-5** читается как пара `tap` (файл `companion`) и `applied` (файл `primary`, тот же `cmdId`) после пересчёта по `offset`.
+- **Приватность.** Никогда: текст уведомлений, имена контактов, координаты, PIN, ключи, `proof`, `tag`. Проверяется тестом.
+
+Журнал **не переезжает в `:protocol`**: он делает I/O и читает часы, а контракту это запрещено (ADR-003). Вместо переноса держим одну спецификацию и общий golden-line тест в обоих модулях — ожидаемая строка одна и та же, поэтому формат не разъедется без красного теста.
 
 **Тестируемость — транспортный шов.** `FrameTransport { suspend fun send(frame: Frame); val incoming: Flow<Frame> }` с двумя реализациями: `BleFrameTransport` (реальная) и `LoopbackFrameTransport` (два конца, настраиваемые задержка, потери, дубли, ограничение MTU). UI, `LinkSupervisor`, `RideSessionRepository` и очередь приоритетов тестируются на loopback без устройств. `:protocol` тестируется golden-векторами.
 
@@ -43,10 +68,14 @@ INV-7 запрещает телеметрию, аналитику и crash repor
 - `AppGraph` придётся руками расширять при каждом новом сервисе — осознанная плата.
 - Loopback-тесты дают проверку stale, очереди приоритетов и реконнекта в CI; реальные BLE-риски остаются за стендом (A-8), и это честно записано.
 - Журнал — не телеметрия: он не покидает устройство без действия пользователя (INV-7).
+- Два файла вместо одного означают, что замер OKR требует свода по `session` и пересчёта по `offset`; это ручная операция тестировщика (A-8), а не автоматика. Если она окажется слишком дорогой, появится маленький merge-скрипт — но не раньше первого замера.
+- Формат продублирован в двух модулях намеренно: `:protocol` не имеет права на I/O и часы (ADR-003). Расхождение ловится общим golden-line тестом.
 
 ## Verification
 
 - `gradlew.bat test` покрывает stale (3 с), приоритеты очереди (CONTROL обгоняет STREAM), отброс дублей/устаревших кадров, деградации.
+- Golden-line тест в обоих модулях: одна и та же строка `v1` собирается из одних и тех же входов в `primary` и `companion` и совпадает побайтно.
+- Тест свода: два файла с разными `mono` и общим `session` дают корректный порядок событий после пересчёта по `offset`.
 - Тест «журнал не содержит PII»: прогон сценария с уведомлением и проверка, что текст сообщения не встречается в файле.
 - `grep` по зависимостям: нет `dagger`, `hilt`, `koin`.
 - Ручной прогон на устройстве по чек-листу AGENTS.md перед поставкой в `companion`.

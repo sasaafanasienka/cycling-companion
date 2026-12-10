@@ -5,7 +5,7 @@ label: "Architecture Spine"
 version: 1.0.0
 status: draft
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 sources:
   - _bmad-output/prd-velocompanion/prd-velocompanion.md
   - docs/product-concept.md
@@ -75,7 +75,7 @@ companions:
 
 | Сигнал из PRD | Сквозной шаблон | Где закрыт |
 |---|---|---|
-| E01: схема `:protocol` v1, 5 типов кадров, ≤20 байт | Формат кадра, версия, реестр типов | AD-4, AD-5, [Frame catalog](#frame-catalog-v1) |
+| E01: схема `:protocol` v1, пять типов кадров в PRD (в реестре v1 — тринадцать), ≤20 байт | Формат кадра, версия, реестр типов | AD-4, AD-5, [Frame catalog](#frame-catalog-v1) |
 | E01: PIN в онбординге, ключи не покидают два устройства | Рукопожатие и долговременный Pairing record | AD-6 |
 | E01: foreground service на обоих, исключение из оптимизации батареи | Энергетический конверт и типы сервисов | AD-10 |
 | E01: онбординг разрешений и состояния отказа | Матрица разрешений и деградаций | AD-11, [Consistency conventions](#consistency-conventions) |
@@ -189,7 +189,7 @@ flowchart TB
 
 - **Binds:** `E01`, `E02`, `E05`, `E06`.
 - **Prevents:** кадр «на 300 байт, разберёмся на MTU 517», второй формат для телеметрии, рост кадра без решения, зависимость от поднятого MTU.
-- **Rule:** кадр — `[version:1][type:1][seq:1][flags:1][payload:0..N]`, little-endian. `telemetry` и `position` — ровно 20 байт и не зависят от MTU. `media_command`, `ack`, `ride_control`, `hello`, `time_sync` — до 20 байт. Кадры `notification`, `media_metadata`, `icon`, `pair_*` — «bulk»: передаются целиком, если согласованный ATT payload ≥ их длины, иначе фрагментируются по 20 байт с 2-байтным фрагментным заголовком. Ни один кадр не превышает 180 байт.
+- **Rule:** кадр — `[version:1][type:1][seq:1][flags:1][payload:0..N]`, little-endian. `telemetry` и `position` — ровно 20 байт и не зависят от MTU. `media_command`, `ack`, `ride_control`, `hello`, `time_sync` — до 20 байт. Кадры `notification`, `media_metadata`, `icon`, `pair_request`, `pair_reply`, `pair_proof` — «bulk»: передаются целиком, если согласованный ATT payload ≥ их длины, иначе режутся на кадры по 20 байт, из которых 2 байта — фрагментный заголовок (14 байт данных при MTU 23). Ни один кадр не превышает 180 байт.
 - **Why:** R5 ограничивает телеметрию 20 байтами (A-4 — «под MTU по умолчанию», то есть ATT payload 20 при MTU 23). Именно 20 байт, а не «примерно», — это ровно бюджет: 4 заголовка + скорость 2 + дистанция 4 + время 4 + `sampledAt` 4 + заряд 1 + статус 1.
 
 Полное обоснование и раскладки: [ADR-004](adr/ADR-004-frame-format-and-20-byte-budget.md), [Frame catalog v1](#frame-catalog-v1).
@@ -198,7 +198,7 @@ flowchart TB
 
 - **Binds:** `E01`, `all`.
 - **Prevents:** падение на неизвестном кадре, «тихая» смена семантики поля, вторая версия протокола в одном кадре, разные представления о совместимости у двух приложений.
-- **Rule:** `version` — старший ниббл major, младший minor (`0x10` = 1.0). В пределах major 1 разрешено только добавлять новые типы и новые биты в `flags`; переиспользовать байт или менять масштаб поля запрещено. Получатель обязан: неизвестный `type` — отбросить и посчитать; неизвестный старший minor — принять, игнорируя незнакомые биты `flags`; неизвестный major — отбросить кадр и не более одного раза в 5 с отправить `hello` с диапазоном поддерживаемых версий. Если диапазоны не пересекаются, `companion` показывает явное состояние «версии несовместимы» и не блокирует экран поездки (INV-5, INV-9). Кадр без распознанной версии не доходит до бизнес-логики: `FrameCodec.decode` возвращает `UnsupportedVersion`/`UnknownType`, а не бросает исключение в GATT-callback.
+- **Rule:** `version` — старший ниббл major, младший minor (`0x10` = 1.0). В пределах major 1 разрешено только добавлять новые типы и новые биты в `flags`; переиспользовать байт, менять масштаб поля или длину фиксированного кадра запрещено. Отсюда правило: **новый смысл — новый тип, а не выросший старый**. Именно поэтому доказательство пары живёт в отдельном кадре `pair_proof` (`0x32`), а `hello` остаётся ровно 19 байт. Получатель обязан: неизвестный `type` — отбросить и посчитать; неизвестный старший minor — принять, игнорируя незнакомые биты `flags`; неизвестный major — отбросить кадр и не более одного раза в 5 с отправить `hello` с диапазоном поддерживаемых версий. Если диапазоны не пересекаются, `companion` показывает явное состояние «версии несовместимы» и не блокирует экран поездки (INV-5, INV-9). Кадр без распознанной версии не доходит до бизнес-логики: `FrameCodec.decode` возвращает `UnsupportedVersion`/`UnknownType`, а не бросает исключение в GATT-callback. `pair_proof` — обязательный кадр v1.0, и v1.0 ещё не выпущен, поэтому это не расширение версии, а часть первой схемы; после выпуска такой же обязательный тип потребовал бы повышения minor и явного правила «обязательный тип, которого нет у пира, — это состояние несовместимости, а не тихий простой».
 - **Why:** INV-2 требует отбросить кадр без версии; «без версии» и «версия не наша» — один и тот же код решения, поэтому проверка структурная, а не договорная.
 
 Полное обоснование: [ADR-005](adr/ADR-005-versioning-and-unknown-frames.md).
@@ -207,7 +207,7 @@ flowchart TB
 
 - **Binds:** `E01`, `all`.
 - **Prevents:** per-frame AES-GCM, который не влезает в 20 байт; PIN, который «где-то проверяется» без вывода ключа; ключи в SharedPreferences в открытом виде; второй PIN (системный и приложенческий), который пользователь не отличит.
-- **Rule:** конфиденциальность и целостность провода даёт LE Secure Connections с bond на уровне ОС: характеристики кадров объявлены с `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`, поэтому ОС отказывает в доступе до шифрования — обойти это кодом нельзя (INV-12 выполняется структурно). Поверх связи `:protocol` выполняет рукопожатие: `pair_request`/`pair_reply` несут одноразовые ECDH-ключи P-256, а PIN участвует в выводе долговременного `pairingKey = HKDF-SHA256(ecdhShared ‖ PBKDF2-HMAC-SHA256(pin, salt), salt = deviceIdPrimary ‖ deviceIdCompanion, info = "velocompanion/pair/v1")`. `pairingKey` хранится обёрнутым ключом Android Keystore (`AndroidKeyStore`, AES/GCM, non-exportable) на обоих устройствах и никогда не покидает их (INV-6). Повторные сессии PIN не спрашивают: `hello` несёт `HMAC(pairingKey, nonceP ‖ nonceC ‖ sessionId)` (R1 «pair once»). Per-frame AEAD не применяется.
+- **Rule:** конфиденциальность и целостность провода даёт LE Secure Connections с bond на уровне ОС: характеристики кадров объявлены с `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`, поэтому ОС отказывает в доступе до шифрования — обойти это кодом нельзя (INV-12 выполняется структурно). Поверх связи `:protocol` выполняет рукопожатие: `pair_request`/`pair_reply` несут одноразовые ECDH-ключи P-256, а PIN участвует в выводе долговременного `pairingKey = HKDF-SHA256(ecdhShared ‖ PBKDF2-HMAC-SHA256(pin, salt), salt = deviceIdPrimary ‖ deviceIdCompanion, info = "velocompanion/pair/v1")`. `pairingKey` хранится обёрнутым ключом Android Keystore (`AndroidKeyStore`, AES/GCM, non-exportable) на обоих устройствах и никогда не покидает их (INV-6). Повторные сессии PIN не спрашивают: после `hello` `companion` отправляет отдельный кадр `pair_proof` (`0x32`, payload `[sessionId:u32][nonce:8][tag:16]`, `tag` — усечённый HMAC-SHA256 долговременного `pairingKey`), и `primary` открывает поток только после успешной проверки (R1 «pair once», INV-12). `sessionId` монотонно растёт и хранится в записи пары: значение меньше сохранённого — это `replay`, пара считается недействительной. Три отказа подряд в открытом окне сопряжения закрывают окно; обе стороны считают отказы и умеют отвергнуть доказательство. Per-frame AEAD не применяется.
 - **Why:** 20-байтный кадр телеметрии физически не может нести 16-байтный GCM-тег (12 байт полезной нагрузки + 16 тега = 28 > 20), а урезанный 4-байтный тег добавил бы эфирное время, не добавив модели угроз поверх уже аутентифицированного SC-канала. PIN при этом не декоративен: он входит в вывод долговременного ключа, а не в сравнение строк, и его перебор невозможен офлайн — обмен идёт внутри зашифрованной SC-связи.
 - **Граница minSdk 26:** доступно без guarded path — `KeyPairGenerator("EC")` с `secp256r1`, `KeyAgreement("ECDH")`, `Mac("HmacSHA256")`, `Cipher("AES/GCM/NoPadding")`, `SecretKeyFactory("PBKDF2WithHmacSHA256")` (именно с API 26), `AndroidKeyStore`. Guarded: `setIsStrongBoxBacked` (API 28+, необязателен), `KeyProperties.SECURITY_LEVEL` (API 34+, только для журнала). HKDF реализуется в `:protocol` на HMAC — `KDF`-API не нужен и не guarded.
 
@@ -251,7 +251,7 @@ flowchart TB
 | Сервис | `RideSessionService`, FGS | `CompanionLinkService`, FGS |
 | `foregroundServiceType` | `connectedDevice|location` | `connectedDevice` (плюс `location` только пока активен резервный фикс) |
 | Разрешения FGS (API 34+) | `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION` | `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION` (guarded) |
-| Уведомление сервиса | ongoing, канал `LOW`, состояние поездки и связи | ongoing, канал `LOW`, связь и заряд |
+| Уведомление сервиса | ongoing, канал `LOW`, состояние поездки и связи, **действие «Закончить поездку»** | ongoing, канал `LOW`, связь и заряд |
 | Wakelock | `PARTIAL` ≤ 10 с только на: сброс журнала, серию медиа-команд, рукопожатие | не берётся |
 | Экран | — | `FLAG_KEEP_SCREEN_ON` на экране поездки, яркость из настроек |
 | Doze | FGS держит сессию; исключение запрашивается переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` не объявляется (решение владельца продукта 2026-12-09) | то же |
@@ -260,6 +260,8 @@ flowchart TB
 | Карта | — | не рисуется в «Минимальном»; 15 fps при движении, 5 fps в покое, стоп при выключенном экране |
 
 `dataSync` не используется нигде: с Android 15 этот тип ограничен 6 часами в сутки и вызывает `Service.onTimeout`, а поездка в 6 часов — целевой сценарий OKR-3 ([поведение Android 15](https://developer.android.com/about/versions/15/behavior-changes-15#datasync-timeout)).
+
+**Орган конца поездки в E01.** Кнопка «закончить» появляется только в E02, но R7 требует остановки потока уже в E01. Поэтому `RideSessionService` несёт в своём уведомлении действие «Закончить поездку»: нажатие останавливает поток `telemetry`/`position` на `primary` (R7) и отправляет `ride_control(action=4 end)` на `companion`, чтобы тот очистил живые значения (R6) и не показывал их как stale. Это действие в уведомлении, а не экран: вёрстка E02 его не касается и не обязана его дублировать. Энергоконверт не меняется — новых разрешений, типов сервиса и wakelock'ов не появляется.
 - **Why:** бюджет OKR-3 — 4–6 часов с включённым экраном. При батарее 3000 мА·ч (≈ 11,4 Вт·ч) типичный профиль даёт ≈ 1,7 Вт (6,7 ч), худший — ≈ 2,6 Вт (4,4 ч). Экран 5–5,5″ на 70 % яркости — уже 1,0–1,3 Вт. Значит «Passable» (4 ч) держится даже в худшем случае, а «Good» (6 ч) — только в типичном: отсюда 1 Гц кадры, балансный интервал соединения, выключенный GNSS на `companion`, карта без перерисовки в простое и векторная карта с отдельным замером (AD-13).
 
 Полное обоснование: [ADR-010](adr/ADR-010-energy-and-foreground-services.md).
@@ -292,11 +294,11 @@ flowchart TB
 
 Полное обоснование: [ADR-013](adr/ADR-013-map-tiles-over-own-http.md).
 
-### AD-14 — Manual DI, `StateFlow`, sealed degradation states, a local journal, and a loopback transport
+### AD-14 — Manual DI, `StateFlow`, sealed degradation states, local journals on both devices, and a loopback transport
 
 - **Binds:** `all`.
 - **Prevents:** Hilt/KSP в первом эпике, `LiveData`, диалоги ошибок поверх поездки, тесты, для которых нужны два телефона, логи с текстом уведомлений.
-- **Rule:** DI — ручной контейнер `AppGraph` на приложение (конструкторная инъекция, без аннотационных процессоров). Состояние — `StateFlow` из репозиториев в `ViewModel`, один `RideUiState` на экран, события — однонаправленные. Ошибки и деградации — `sealed interface Degradation` с явным состоянием на экране, без блокирующих диалогов (INV-9). Логирование — `SessionJournal`: строки `ts|event|key=value` в кольцевой файл (3 × 2 МБ, ротация), только метаданные (тип, идентификаторы, задержки), никогда текст уведомлений; выгрузка — вручную через share-intent (INV-7, A-8). Тестируемость — `FrameTransport` (`send(Frame)`, `incoming: Flow<Frame>`) с двумя реализациями: `BleFrameTransport` и `LoopbackFrameTransport` (два конца, задержка/потери/дубли), поэтому UI и репозитории тестируются без устройств. `:protocol` тестируется golden-векторами (hex-дампы кадров) в обычном `test`.
+- **Rule:** DI — ручной контейнер `AppGraph` на приложение (конструкторная инъекция, без аннотационных процессоров). Состояние — `StateFlow` из репозиториев в `ViewModel`, один `RideUiState` на экран, события — однонаправленные. Ошибки и деградации — `sealed interface Degradation` с явным состоянием на экране, без блокирующих диалогов (INV-9). Логирование — `SessionJournal` **на обоих устройствах**, формат один и тот же: строка `wall|mono|device|sessionId|event|k=v…`, кольцевой файл 3 × 2 МБ с ротацией, только метаданные (тип кадра, `seq`, задержки, состояния связи, счётчики отбросов), никогда текст уведомлений; выгрузка — вручную через share-intent (INV-7, A-8). Файлы двух устройств сводятся по `sessionId`, а время приводится к одним часам по событиям `time_sync`: без этого OKR-4 («первый кадр получен» — метка на `companion`) и OKR-5 (нажатие на `companion` против применения на `primary`) не измерить. Журнал не переезжает в `:protocol`: он делает I/O и читает часы, а модулю это запрещено (AD-3); вместо переноса держим одну спецификацию `docs/journal-format-v1.md` и общий golden-line тест в обоих модулях. Тестируемость — `FrameTransport` (`send(Frame)`, `incoming: Flow<Frame>`) с двумя реализациями: `BleFrameTransport` и `LoopbackFrameTransport` (два конца, задержка/потери/дубли), поэтому UI и репозитории тестируются без устройств. `:protocol` тестируется golden-векторами (hex-дампы кадров) в обычном `test`.
 - **Why:** два приложения и три модуля — это меньше сорока биндингов; Hilt добавил бы KSP, версионную связку с Kotlin и время сборки, не решив ни одной задачи инициативы. Loopback-транспорт — единственный способ проверить stale, реконнект и очередь приоритетов в CI, где телефонов нет.
 
 Полное обоснование: [ADR-014](adr/ADR-014-di-state-and-test-seams.md).
@@ -314,13 +316,31 @@ flowchart TB
 | AD-10 | OKR-3 4/6/8 ч | 11,4 Вт·ч: типично 1,7 Вт → 6,7 ч, худший случай 2,6 Вт → 4,4 ч | «Passable» в худшем случае, «Good» — в типичном |
 | AD-12 | OKR-3 (замер с тетерингом) | PAN 0,2–0,4 Вт уже в бюджете AD-10 | бюджет не пересматривается |
 | AD-13 | OKR-3, INV-16 | карта 0,2–0,45 Вт (вектор) уже в бюджете; замер и растровый резерв — в E03 | риск AS-6 с измеримым триггером |
-| AD-14 | OKR-1..OKR-6 измеримы | журнал даёт обе метки времени и `time_sync` для пересчёта в одни часы | — |
+| AD-14 | OKR-1..OKR-6 измеримы | журнал пишется на обоих устройствах; `sessionId` сводит файлы, `time_sync` приводит к одним часам | — |
 
 ## Frame catalog v1
 
-Реестр — часть контракта `:protocol` (владелец E01). Раскладки ниже нормативны: смещение, тип, масштаб. Любое изменение — только новым типом (AD-5).
+Реестр — часть контракта `:protocol` (владелец E01). Раскладки ниже нормативны: смещение, тип, масштаб. Любое изменение — только новым типом (AD-5); длина фиксированного кадра не меняется никогда, поэтому новое поле — это новый тип, а не выросший старый.
 
-Заметка о составе реестра. В PRD (E01, «Saved for this epic») перечислены пять типов: `telemetry`, `notification`, `media_command`, `media_metadata`, `ack`. Реестр v1 расширен до одиннадцати: `position` (R11, R12 — иначе карте нечего рисовать), `time_sync` (R3 и OKR-2 — иначе задержку нельзя измерить на одних часах), `hello` (R1, INV-2 — согласование версии и проверка пары), `ride_control` (R6, R7 — конец поездки инициируется с руля), `icon` (R15 — иконка приложения не влезает в кадр уведомления), `pair_request`/`pair_reply` (OQ-9 — PIN участвует в выводе ключа). Это уточнение перечня, а не отмена: ни одно требование не обойдено, ни одно решение PRD не пересмотрено. Если владелец продукта считает список из пяти закрытым, спор идёт о шести типах, а не о схеме целиком.
+Заметка о составе реестра. В PRD (E01, «Saved for this epic») перечислены пять типов: `telemetry`, `notification`, `media_command`, `media_metadata`, `ack`. Реестр v1 содержит **тринадцать**; перечисляю списком, чтобы не считать по тексту:
+
+1. `telemetry` (`0x01`) — метрики поездки, R9, R13;
+2. `position` (`0x02`) — позиция на карте, R11, R12;
+3. `ack` (`0x03`) — подтверждение команд и рукопожатия;
+4. `hello` (`0x04`) — версия, роль, возможности, R1, INV-2;
+5. `time_sync` (`0x05`) — общие часы для OKR-2 и OKR-5, R3;
+6. `notification` (`0x10`) — зона уведомлений, R14–R19;
+7. `icon` (`0x11`) — иконка приложения, R15;
+8. `media_metadata` (`0x12`) — трек, исполнитель, плеер, R21, R22;
+9. `media_command` (`0x20`) — play, pause, next, previous, R20;
+10. `ride_control` (`0x21`) — старт, пауза, продолжение, конец, R6, R7;
+11. `pair_request` (`0x30`) — PIN и одноразовый ключ, OQ-9;
+12. `pair_reply` (`0x31`) — ответ и подтверждение ключа, OQ-9;
+13. `pair_proof` (`0x32`) — доказательство пары на сессию, INV-12, R1.
+
+Восемь типов добавлены к пяти из PRD: `position`, `hello`, `time_sync`, `ride_control`, `icon`, `pair_request`, `pair_reply`, `pair_proof`. Это уточнение перечня, а не отмена: ни одно требование не обойдено, ни одно решение PRD не пересмотрено. Если владелец продукта считает список из пяти закрытым, спор идёт о восьми типах, а не о схеме целиком.
+
+`pair_proof` существует потому, что `hello` — фиксированные 19 байт без места под nonce и тег, а растить фиксированный кадр запрещено (AD-5). Доказательство пары — отдельный тип, а не поле в `hello`.
 
 ### Общий заголовок (4 байта, во всех кадрах)
 
@@ -344,9 +364,10 @@ flowchart TB
 | `0x11` | `icon` | primary → companion | bulk 40 | раз на пакет |
 | `0x12` | `media_metadata` | primary → companion | bulk ≤ 180 | на изменение |
 | `0x20` | `media_command` | companion → primary | 6 | на нажатие |
-| `0x21` | `ride_control` | companion → primary | 5 | на действие |
+| `0x21` | `ride_control` | оба | 5 | на действие |
 | `0x30` | `pair_request` | companion → primary | bulk 79 | один раз |
 | `0x31` | `pair_reply` | primary → companion | bulk 78 | один раз |
+| `0x32` | `pair_proof` | companion → primary | bulk 32 (payload 28) | один раз на сессию, сразу после `hello` |
 
 ### `telemetry` (0x01) — 20 байт
 
@@ -378,24 +399,37 @@ flowchart TB
 
 | Кадр | Payload |
 |---|---|
-| `ack` (0x03) | `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command, 2 not-ready, 3 rejected-by-state, 4 version-mismatch |
-| `hello` (0x04) | `[protoMin:u8][protoMax:u8][role:u8][caps:u16][deviceId:8][appVersion:u16]`; `role` 1 primary, 2 companion |
+| `ack` (0x03) | `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command, 2 not-ready, 3 rejected-by-state, 4 version-mismatch, 5 proof-rejected, 6 replay |
+| `hello` (0x04) | `[protoMin:u8][protoMax:u8][role:u8][caps:u16][deviceId:8][appVersion:u16]`; `role` 1 primary, 2 companion. Ровно 19 байт, форма заморожена |
 | `time_sync` (0x05) | `[t0:u32][t1:u32]`; `companion` шлёт `t0` = свои часы, `primary` возвращает `t0` и `t1` = свои; смещение считается по минимальному RTT из 4 обменов |
 | `media_command` (0x20) | `[command:u8][commandId:u8]`; `command` 1 play, 2 pause, 3 next, 4 previous |
-| `ride_control` (0x21) | `[action:u8]`; 1 start, 2 pause, 3 resume, 4 end |
+| `ride_control` (0x21) | `[action:u8]`; 1 start, 2 pause, 3 resume, 4 end. Направление — оба: `companion` шлёт 1–4 с экрана поездки (E02), `primary` шлёт 4 из действия «Закончить поездку» в уведомлении FGS (R7, E01) |
 | `notification` (0x10) | `[event:u8][verdict:u8][notifId:u16][iconId:u8][senderLen:u8][sender…][textLen:u8][text…]`; `event` 1 posted, 2 updated, 3 removed, 4 missed_call |
 | `icon` (0x11) | `[iconId:u8][packageDigest:u16][format:u8][32 × 16×16 1bpp]`; `format` 1 |
 | `media_metadata` (0x12) | `[state:u8][playerLen:u8][player…][titleLen:u8][title…][artistLen:u8][artist…]`; `state` 1 playing, 2 paused, 3 none |
 | `pair_request` (0x30) | `[protoMin:u8][protoMax:u8][ephemeralPub:65][proof:8]`: `proof = HMAC-SHA256(pbkdf2(pin), transcript)[0..7]` |
-| `pair_reply` (0x31) | `[status:u8][ephemeralPub:65][confirm:8]` |
+| `pair_reply` (0x31) | `[status:u8][ephemeralPub:65][confirm:8]`; `status` 0 ok, 1 proof-rejected, 2 window-closed |
+| `pair_proof` (0x32) | `[sessionId:u32][nonce:8][tag:16]` = payload 28, кадр 32 байта; `tag = HMAC-SHA256(pairingKey, "vc/proof/v1" ‖ sessionId ‖ nonce ‖ protoMajor ‖ protoMinor)[0..15]` |
 
 Строки — UTF-8, обрезаются по границе символа; длины — в байтах, не в символах.
+
+### Порядок сессии и гейт данных
+
+1. `companion` подключается, читает характеристику обнаружения, отправляет `hello`.
+2. `primary` отвечает `hello` (ровно 19 байт) и **не отправляет ни одного STREAM/EVENT кадра**.
+3. `companion` отправляет `pair_proof` с монотонно растущим `sessionId` (хранится в записи пары, переживает перезапуск) и случайным `nonce`.
+4. `primary` проверяет `tag` за постоянное время и `sessionId` больше сохранённого. Успех — `ack(status=0)` и поток открывается; отказ — `ack(status=5 proof-rejected)` или `ack(status=6 replay)`, счётчик отказов растёт.
+5. Три отказа в одном окне сопряжения — окно закрывается (`pair_reply(status=2)` при попытке нового `pair_request`), требуется действие райдера на `primary`. `companion` после трёх отрицательных `ack` прекращает попытки и показывает «пара не подтверждена» (INV-5).
+6. `sessionId` меньше сохранённого (переустановка, сброс данных) — это `replay`: пара считается недействительной, нужно повторное сопряжение по PIN.
+
+Гейт данных — часть контракта, а не рекомендация: ни `telemetry`, ни `position`, ни `notification`, ни `media_metadata` не уходят получателю, не подтвердившему пару. Задержка рукопожатия — один RTT (30–100 мс), в бюджет OKR-4 она не входит: холодный старт меряется от запуска до первого кадра уже после подтверждённой пары.
 
 ### MTU и фрагментация
 
 - При подключении `companion` вызывает `requestMtu(247)` и запоминает `attPayload = mtu − 3` (по умолчанию 20).
 - `telemetry`, `position`, `ack`, `hello`, `time_sync`, `media_command`, `ride_control` — 20 байт и меньше, поэтому проходят при любом MTU, включая дефолтный.
-- Bulk-кадры: если `размер ≤ attPayload` — один кадр; иначе нарезка чанками по `attPayload − 2` байта, каждый чанк — самостоятельный кадр того же типа с `FRAGMENT_START/FRAGMENT_MORE` и payload `[messageId:u8][fragmentIndex:u8][chunk…]`. Сборка по `(type, messageId)`, таймаут 400 мс, неполная сборка отбрасывается целиком (никогда не показывается половина уведомления). Максимум 12 фрагментов (≈ 220 байт полезной нагрузки при MTU 23); кадры длиннее в v1 не существуют.
+- `pair_proof` — 32 байта (payload 28 + заголовок 4): при MTU 23 это ровно два фрагмента. Проверка `tag` выполняется только по собранному сообщению, по кадру-фрагменту — никогда.
+- Bulk-кадры: если `размер ≤ attPayload` — один кадр; иначе нарезка чанками по `attPayload − 6` байт (4 байта заголовка + 2 байта фрагментного заголовка `[messageId:u8][fragmentIndex:u8]` внутри кадра, остальное — данные), каждый чанк — самостоятельный кадр того же типа с `FRAGMENT_START/FRAGMENT_MORE`. При MTU 23 чанк данных — 14 байт. Сборка по `(type, messageId)`, таймаут 400 мс, неполная сборка отбрасывается целиком (никогда не показывается половина уведомления). Максимум 16 фрагментов (≤ 224 байта полезной нагрузки при MTU 23); кадры длиннее в v1 не существуют.
 - Ни один кадр не зависит от MTU больше 23 для телеметрии и позиции — это и есть причина, по которой R5 и A-4 выполнимы на старых телефонах.
 
 ### Приоритеты и частота
@@ -404,7 +438,7 @@ flowchart TB
 
 | Класс | Кадры | Правило |
 |---|---|---|
-| CONTROL | `media_command`, `ride_control`, `ack`, `pair_*`, `hello` | отправляется немедленно, независимо от очереди |
+| CONTROL | `media_command`, `ride_control`, `ack`, `hello`, `pair_request`, `pair_reply`, `pair_proof` | отправляется немедленно, независимо от очереди; фрагменты одного CONTROL-кадра идут подряд |
 | EVENT | `notification`, `icon`, `media_metadata` | следующий слот после CONTROL; не более одного **логического** сообщения в 500 мс (фрагменты одного сообщения идут подряд), глубина очереди 5, при переполнении обновление на месте |
 | STREAM | `telemetry`, `position` | коалесцируется «последний побеждает», не задерживает CONTROL/EVENT больше одного интервала соединения, сбрасывается, если ждёт > 2 с |
 
@@ -433,7 +467,7 @@ flowchart TB
 | Время | Внутри `primary` — `SystemClock.elapsedRealtime()` (монотонные), в кадрах — `sampledAt` по нему. `System.currentTimeMillis()` только для отображения часов |
 | Идентификаторы | `notifId` — стабильный локальный id уведомления (не ключ ОС), `iconId` — 1 байт в пределах сессии, `messageId` — 1 байт в пределах кадра |
 | Ошибки | `sealed interface Degradation` в каждом приложении; состояния: `Granted`, `Denied(reason)`, `Unavailable(reason)`; UI-текст — ресурс, не строка в коде |
-| Логи | `SessionJournal`, строка `ts|event|k=v`; без текста уведомлений, без координат, без имён контактов |
+| Логи | `SessionJournal` на обоих устройствах, одна строка `wall|mono|device|sessionId|event|k=v…`; свод по `sessionId`, часы по `time_sync`; без текста уведомлений, координат и имён контактов |
 | Настройки | `DataStore` (Preferences) на приложение; один `SettingsRepository`; JSON-схема настроек версионируется полем `schema` |
 | Ресурсы Compose | Только темы `VelocompanionTheme`; никаких цветов в коде, только `MaterialTheme.colorScheme` и токены контраста |
 | Разрешения | Запрашиваются только через `PermissionGateway`; каждое имеет текст «зачем» и состояние отказа |
@@ -493,7 +527,7 @@ cycling-companion/
 │   ├── build.gradle.kts
 │   └── src/{main,test}/kotlin/com/velocompanion/protocol/
 │       ├── Frame.kt, FrameCodec.kt, FrameType.kt, Version.kt
-│       ├── payload/{Telemetry,Position,Ack,Hello,TimeSync,Notification,Icon,Media,RideControl,Pair}Payload.kt
+│       ├── payload/{Telemetry,Position,Ack,Hello,TimeSync,Notification,Icon,Media,RideControl,Pair,PairProof}Payload.kt
 │       └── crypto/{Hkdf.kt, PinKdf.kt, KeyConfirmation.kt}
 ├── primary/
 │   ├── build.gradle.kts
@@ -501,7 +535,8 @@ cycling-companion/
 │       ├── app/{PrimaryApp.kt, AppGraph.kt}
 │       ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, ForegroundServices.kt}
 │       ├── ble/{GattServer.kt, LinkSupervisor.kt, FrameQueue.kt, PairingCoordinator.kt}
-│       ├── session/{RideSessionRepository.kt, MetricCalculator.kt, SessionJournal.kt}
+│       ├── session/{RideSessionRepository.kt, MetricCalculator.kt}
+│       ├── journal/{SessionJournal.kt, JournalFormat.kt}
 │       ├── location/{LocationSource.kt}
 │       ├── notifications/{NotificationBridge.kt, NotificationFilter.kt, IconEncoder.kt}
 │       ├── media/{MediaBridge.kt, SessionBinder.kt}
@@ -513,7 +548,8 @@ cycling-companion/
     └── src/main/kotlin/com/velocompanion/companion/
         ├── app/{CompanionApp.kt, AppGraph.kt}
         ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, KeepScreenOn.kt}
-        ├── ble/{GattClient.kt, LinkSupervisor.kt, ReconnectPolicy.kt, FrameQueue.kt}
+        ├── ble/{GattClient.kt, LinkSupervisor.kt, ReconnectPolicy.kt, FrameQueue.kt, PairProofSender.kt}
+        ├── journal/{SessionJournal.kt, JournalFormat.kt}
         ├── ride/{RideViewModel.kt, RideUiState.kt, ProfileRegistry.kt}
         ├── map/{MapScreen.kt, MapStyleSource.kt, MapStyleConfig.kt, TileCache.kt, MapAvailability.kt}
         ├── notifications/{NotificationZoneState.kt, IconCache.kt}
@@ -585,7 +621,7 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 stateDiagram-v2
   [*] --> idle
   idle --> connecting: start ride / app open
-  connecting --> live: hello + первый telemetry
+  connecting --> live: hello + pair_proof подтверждён + первый telemetry
   live --> stale: 3 с без telemetry (INV-8)
   stale --> live: принят свежий telemetry
   live --> lost: GATT disconnect
@@ -606,9 +642,35 @@ stateDiagram-v2
 | `TransportCommand` | `MediaRemote` (UI) | `FrameQueue` → `ack` → UI-подтверждение |
 | `Degradation` | `platform/` | `RideUiState`, баннеры, онбординг |
 
+### Журнал сессии: два писателя, один формат
+
+Журнал пишется **на обоих устройствах**, локально и независимо: `primary` фиксирует то, что видит только он, `companion` — то, что видит только он. Один файл на поездку на устройство, кольцо 3 × 2 МБ, ротация, выгрузка вручную через share-intent. Формат строки один и тот же, версия формата — `v1` в имени файла:
+
+```text
+wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first_frame|sinceStart=1840|rtt=42
+```
+
+| Поле | Кто пишет | Смысл |
+|---|---|---|
+| `wall` | оба | ISO-8601 UTC, только чтобы человеку было удобно открыть файл |
+| `mono` | оба | мс монотонных часов устройства (`SystemClock.elapsedRealtime`) — единственное время, по которому что-то измеряется |
+| `device` | оба | `primary` или `companion` |
+| `session` | оба | `sessionId` сессии (тот же, что в `pair_proof`); ключ свода двух файлов |
+| `event` | оба | `first_frame`, `frame_gap`, `stale`, `reconnect`, `tap`, `applied`, `ride_end`, `time_sync`, `pair_proof`, `unknown_type`, `oversize`, `filtered` |
+| `k=v…` | оба | метрики события: `sinceStart`, `rtt`, `offset`, `cmdId`, `gapMs`, `count` |
+
+Правила свода:
+
+- **Ключ свода — `session`.** Файлы `primary` и `companion` за одну поездку имеют одинаковый `sessionId`; всё остальное — группировка по нему.
+- **Часы.** `mono` у двух устройств разные. `companion` пишет события `time_sync` с `offset` и `rtt`; пересчёт `companion.mono + offset` даёт время в базе `primary`. Для замеров между устройствами берётся `offset` с минимальным `rtt` (обычно 4 обмена, ~30–100 мс).
+- **OKR-4** читается как `first_frame.sinceStart` из файла `companion` (метка «первый кадр отрисован» существует только там).
+- **OKR-5** читается как пара `tap` (файл `companion`) и `applied` (файл `primary`, то же `cmdId`) после пересчёта по `offset`.
+- **Приватность.** В журнал не попадают текст уведомлений, имена контактов, координаты, PIN, ключи и `tag` доказательства. Это проверяется тестом (ADR-014).
+- **Место.** Журнал живёт в приложении, а не в `:protocol`: он делает I/O и читает часы, что контракту запрещено (AD-3). Одна спецификация `docs/journal-format-v1.md` + общий golden-line тест в обоих модулях держат формат от расхождения.
+
 ### Энергетический конверт и работа в Doze
 
-Один FGS на приложение, оба типа объявлены в манифесте заранее; тип передаётся в `startForeground` через обёртку `ServiceCompat` (AD-11). Уведомление сервиса — `ongoing`, канал `IMPORTANCE_LOW`, без звука и вибрации; на `companion` — с текущим состоянием связи, чтобы райдер видел его в шторке, если экран погас.
+Один FGS на приложение, оба типа объявлены в манифесте заранее; тип передаётся в `startForeground` через обёртку `ServiceCompat` (AD-11). Уведомление сервиса — `ongoing`, канал `IMPORTANCE_LOW`, без звука и вибрации; на `primary` оно несёт действие «Закончить поездку» (орган R7 в E01), на `companion` — текущее состояние связи, чтобы райдер видел его в шторке, если экран погас.
 
 Правила, которые обязаны выполняться в каждом эпике:
 
@@ -642,8 +704,8 @@ stateDiagram-v2
 | Гейт | Когда | Чем проверяется |
 |---|---|---|
 | G1 — сборка | E01 | `gradlew.bat assembleDebug`, `gradlew.bat test`, `gradlew.bat lint` зелёные; сборка только через wrapper |
-| G2 — контракт | E01 | `:protocol:test`: golden-векторы всех типов, round-trip, границы длин, неизвестный тип/версия, обрезка строк по границе символа |
-| G3 — шифрование | E01 | На двух устройствах: до bond запись в характеристику кадров отклоняется ОС; после bond — принимается; PIN-неверный `pair_request` отклоняется, 3 отказа закрывают окно |
+| G2 — контракт | E01 | `:protocol:test`: 22 обязательных golden-вектора (таблица ниже) + round-trip `encode(decode(x)) == x` на каждый тип |
+| G3 — шифрование | E01 | На двух устройствах: до bond запись в характеристику кадров отклоняется ОС; после bond — принимается; PIN-неверный `pair_request` отклоняется; `pair_proof` с чужим тегом и с `sessionId` не больше сохранённого отвергается (`ack` 5 и 6, проверяется unit-тестом `PairingCoordinator` и на стенде); три отказа закрывают окно |
 | G4 — свежесть | E02 | Принудительный разрыв: значения помечаются stale ровно через 3 с (INV-8), экран не блокируется (INV-9) |
 | G5 — контраст | E02 | Скриншот high-contrast, измеренный контраст ≥ 7:1 для всех обязательных значений (INV-10) |
 | G6 — уведомления | E04 | p95 ≤ 3 с по журналу; ни одного оверлея (скриншот-дифф), фильтр «только звонки» пропускает звонки и молчит про остальное |
@@ -651,6 +713,21 @@ stateDiagram-v2
 | G8 — сеть | E06 | Тетеринг поднят пользователем → карта грузится; airplane mode → «нет карты» без вечной загрузки; `dumpsys wifi` не показывает SoftAp от приложения |
 | G9 — резерв | E03 | «Минимальный» без связи показывает свой фикс; переключение обратно без прыжка > 300 м; INV-15 подтверждён отсутствием пути `ownFix → metrics` |
 | G10 — батарея | E02/E03/E06 | Полный разряд от 100 % по профилю «Город» с тетерингом, экран включён (OKR-3) |
+
+**Обязательные golden-векторы G2 — 22 штуки.**
+
+| # | Вектор | Что доказывает |
+|---|---|---|
+| 1–13 | По одному на каждый тип: `telemetry`, `position`, `ack`, `hello`, `time_sync`, `notification`, `icon`, `media_metadata`, `media_command`, `ride_control`, `pair_request`, `pair_reply`, `pair_proof` | раскладка полей и масштабы не поехали; длина кадра равна объявленной |
+| 14 | HKDF-SHA256, вектор из RFC 5869 | вывод `pairingKey` |
+| 15 | PBKDF2-HMAC-SHA256 при фиксированных pin, salt, iterations | вывод PIN-ключа |
+| 16 | `pair_proof.tag` при фиксированных `pairingKey`, `sessionId`, `nonce` | тег считается ровно так, как его проверяет `primary` |
+| 17 | Фрагментация `pair_proof` при MTU 23 (два фрагмента) | проверка тега только по собранному сообщению; неполная сборка отбрасывается |
+| 18 | Неизвестный тип `0x7F` | отброс без исключения, счётчик `unknown_type` |
+| 19 | Неизвестный major `0x20` | `UnsupportedVersion`, не более одного `hello` в 5 с |
+| 20 | Первый байт `0x00` | INV-2: кадр без версии не доходит до бизнес-логики |
+| 21 | Кадр длиннее 180 байт | отброс, счётчик `oversize` |
+| 22 | Строка ровно на границе символа (кириллица и эмодзи) | обрезка по границе символа, валидный UTF-8 |
 
 ## Contract index
 
@@ -660,7 +737,8 @@ stateDiagram-v2
 | Валидация и версии кадров | planned | E01 | `protocol/.../FrameCodec.kt`, `Version.kt` |
 | Криптопримитивы и вывод ключей | planned | E01 | `protocol/.../crypto/` |
 | Транспортный шов `FrameTransport` | planned | E01 | `*/ble/FrameTransport.kt` (интерфейс — в каждом приложении, реализация одна) |
-| Формат строки журнала сессии | planned | E01 | `primary/.../session/JournalFormat.kt` |
+| Формат строки журнала сессии | planned | E01 | `docs/journal-format-v1.md` (одна спецификация) + `primary/.../journal/JournalFormat.kt` и `companion/.../journal/JournalFormat.kt` (два писателя, общий golden-line тест) |
+| Гейт рукопожатия (`pair_proof` + счётчик отказов) | planned | E01 | `primary/.../ble/PairingCoordinator.kt`, `companion/.../ble/PairProofSender.kt` |
 | Контракт источника карты (`MapStyleSource`) | proposed | E03 | `companion/.../map/MapStyleSource.kt` |
 | Реестр профилей (5 штук) | planned | E02 | `companion/.../ride/ProfileRegistry.kt` |
 | Матрица разрешений и деградаций | planned | E01 | `*/platform/PermissionGateway.kt` |
@@ -705,7 +783,7 @@ stateDiagram-v2
 | C-2 | R25 буквально требует, чтобы `companion` «выбирал тетеринг» — действие, недоступное публичному Android SDK (`BluetoothPan`, `TetheringManager`, `BluetoothProfile.PAN` непубличны) | Внешняя правка: PRD переформулирует R25 в «предпочитает и объясняет». Архитектура AD-12 не меняется ([ADR-012](adr/ADR-012-tethering-is-os-owned.md)) | **закрыт** правкой PRD (Джон) |
 | C-3 | AGENTS.md перечислял `NotificationListenerService` среди runtime-разрешений | Внешняя правка: AGENTS.md дополнен разделом «Corrections verified against the architecture spine» — special access через `ACTION_NOTIFICATION_LISTENER_SETTINGS`, а не `requestPermissions`. Архитектура AD-8 и AD-11 не меняется | **закрыт** правкой AGENTS.md |
 | C-4 | R5/A-4 (кадр телеметрии ≤ 20 байт) против INV-12 (шифрование связи): 16-байтный GCM-тег не оставляет места данным | Разрешено архитектурно, не отложено: шифрование на уровне линка (LE SC + bond), PIN связывает пару; per-frame AEAD отвергнут с арифметикой. AD-6, [ADR-006](adr/ADR-006-link-encryption-and-pin-bound-pairing.md) | **закрыт** решением AD-6 |
-| C-5 | E01 перечисляет пять типов кадров, реестр v1 содержит одиннадцать | Внешняя правка: реестр кадров в E01 приводится к одиннадцати типам. Расширение обосновано требованиями R11/R12, R3, R1, R6/R7, R15, OQ-9 ([Frame catalog](#frame-catalog-v1)) | **закрыт** правкой PRD (Джон) |
+| C-5 | E01 перечисляет пять типов кадров, реестр v1 содержит тринадцать | Внешняя правка: реестр кадров в E01 приводится к тринадцати типам (список — в [Frame catalog](#frame-catalog-v1)). Расширение обосновано R11/R12, R3, R1, R6/R7, R15, OQ-9 и INV-12 (`pair_proof` существует потому, что `hello` фиксирован в 19 байтах) | **закрыт** правкой PRD (Джон) |
 | C-6 | Концепция (§7.1, §14) перечисляет локальный GPS `companion` как самостоятельную функцию MVP, PRD OQ-1/INV-14 сузил её до резерва в «Минимальном» без связи | Архитектура следует PRD: AD-7, GNSS `companion` по умолчанию выключен. Концепция пока не обновлена | **открыт** (низкая важность): нужна правка `docs/product-concept.md`, архитектуру не меняет |
 
 ## Assumptions
