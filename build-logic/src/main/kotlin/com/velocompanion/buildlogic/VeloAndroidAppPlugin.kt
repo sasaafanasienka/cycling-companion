@@ -42,6 +42,27 @@ class VeloAndroidAppPlugin : Plugin<Project> {
             Catalog.library(project, "androidx-core-ktx"),
         )
 
+        // Корутины — часть транспортного шва (`StateFlow`, `Flow`, `suspend`),
+        // поэтому приложение получает их как обычную зависимость (s03).
+        project.dependencies.add(
+            "implementation",
+            Catalog.library(project, "kotlinx-coroutines-core"),
+        )
+
+        // Тестовая опора приложений: до s03 у обоих модулей не было ни одного
+        // теста и `testDebugUnitTest` заканчивался `NO-SOURCE`. JUnit 4 —
+        // раннер юнит-тестов AGP, `kotlin-test` — утверждения, `coroutines-test`
+        // — виртуальные часы очереди приоритетов.
+        project.dependencies.add("testImplementation", Catalog.library(project, "junit"))
+        project.dependencies.add("testImplementation", Catalog.library(project, "kotlin-test"))
+        project.dependencies.add("testImplementation", Catalog.library(project, "kotlinx-coroutines-test"))
+
+        // Копия обязана совпадать с каноном: очередь и шов продублированы по
+        // ADR-014, и расхождение валит `check`, а не находится на стенде.
+        if (project.path == AppCopyParity.MIRRORED_MODULE) {
+            AppCopyParity.register(project)
+        }
+
         project.afterEvaluate {
             val missing = buildList {
                 if (android.namespace == null) add("namespace")

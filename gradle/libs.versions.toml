@@ -17,6 +17,10 @@ composeBom = "2026.06.01"
 androidxCore = "1.18.0"
 activityCompose = "1.13.0"
 junit = "4.13.2"
+# Корутины пинит s03 — первая история, которая их подключает (AD-2, ADR-002):
+# без `StateFlow` и `Flow` не существует транспортный шов, а `:protocol` их
+# запрещает (ADR-003). Версия согласована хребтом: 1.11.0.
+kotlinxCoroutines = "1.11.0"
 
 [libraries]
 # Плагины, которые нужны самой `build-logic` на её classpath.
@@ -36,6 +40,11 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 # Тестовая опора `:protocol` для s02: кодек проверяется на JVM без устройств.
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+
+# Корутины приложений: `StateFlow`/`Flow` в транспортном шве и виртуальные часы
+# в тестах очереди приоритетов (s03).
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
