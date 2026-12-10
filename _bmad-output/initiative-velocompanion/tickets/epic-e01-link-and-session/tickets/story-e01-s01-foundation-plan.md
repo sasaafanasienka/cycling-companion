@@ -15,6 +15,7 @@ review_loop_iteration: 2
 context:
   - AGENTS.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md
+  - _bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-001-modules-and-pure-protocol.md
   - _bmad-output/arch-velocompanion/adr/ADR-002-toolchain-and-wrapper.md

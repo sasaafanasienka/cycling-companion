@@ -172,7 +172,9 @@ sequenceDiagram
 - **E01-REQ-19 — Position size:** `:protocol` shall encode every `position` frame in exactly 20 bytes.
 - **E01-REQ-20 — Small frames:** `:protocol` shall cap `ack`, `hello`, `time_sync`, `media_command` and `ride_control` at 20 bytes.
 - **E01-REQ-21 — Message ceiling:** `:protocol` shall reject every frame or assembled message longer than 180 bytes.
-- **E01-REQ-22 — Bulk fragmentation:** WHEN a bulk message exceeds the negotiated ATT payload, `:protocol` shall split it into chunks of `attPayload − 2` bytes.
+- **E01-REQ-22 — Bulk fragmentation:** WHEN a bulk message exceeds the negotiated ATT payload, `:protocol` shall split it into chunks of `attPayload − 6` bytes.
+
+**Из чего складываются шесть байт.** Четыре байта общего заголовка (`version`, `type`, `seq`, `flags`) и два байта фрагментного заголовка `[messageId][fragmentIndex]` лежат внутри кадра, поэтому при MTU 23 (`attPayload` 20) каждый фрагмент несёт 14 байт данных. Протокол допускает не более 16 фрагментов на сообщение — это 224 байта данных при MTU 23, — а объявленный потолок кадра 180 байт укладывается в 13 фрагментов.
 - **E01-REQ-23 — Fragment identity:** `:protocol` shall mark every fragment of one message with a shared `messageId` and an increasing `fragmentIndex`.
 - **E01-REQ-24 — Reassembly key:** WHEN a fragment arrives, the receiver shall assemble fragments by frame type and `messageId`.
 - **E01-REQ-25 — Fragment timeout:** IF a fragmented message waits 400 ms without its next fragment, THEN the receiver shall discard the whole message.
@@ -212,14 +214,14 @@ sequenceDiagram
 | По одному hex-дампу на каждый из тринадцати типов, собранному из фиксированных входов | Байтовая раскладка не поехала; версия, тип, `seq`, `flags` стоят там, где обещает `SCHEMA-v1.md` |
 | `pair_proof`: 28 байт payload (`sessionId` 4, `nonce` 8, tag 16) и 32 байта с заголовком | Смещения полей и усечение тега до 16 байт совпадают с реестром (E01-REQ-98) |
 | `pair_proof` с испорченным тегом и с чужим `sessionId` | Тег не сходится, сессия отклонена, поток не открыт (E01-REQ-101) |
-| `pair_proof` 32 байта при `attPayload` 20 | Bulk-кадр режется на два фрагмента и собирается обратно |
+| `pair_proof` 32 байта (payload 28) при `attPayload` 20 | Payload делится на два чанка по 14 байт, тег проверяется только по собранному сообщению |
 | `telemetry` и `position` длиной ровно 20 байт | R5 и `AD-4` выполняются без поднятого MTU, `A-4` верен |
 | Round-trip `decode(encode(x)) == x` для каждого типа | Ни одно поле не теряется при кодировании |
 | Границы длин: 0 байт полезной нагрузки, ровно 20, 21 для малого кадра, 180 и 181 для bulk | Верхние пределы реестра — не пожелание, а проверка |
 | Первый байт `0x00`, `0x20`, `0xFF` | `bad_version`: кадр без версии из `:protocol` не доходит до бизнес-логики (`INV-2`) |
 | Неизвестный тип с выставленным зарезервированным битом `flags` | Старый получатель не падает и не логирует полезную нагрузку |
 | Неизвестный major `0x20` | Отброс плюс `hello` не чаще одного раза в 5 с |
-| Фрагментация bulk 150 байт при `attPayload` 20 и сборка обратно | Фрагменты и `messageId` согласованы; MTU 23 не ломает bulk |
+| Фрагментация bulk 150 байт при `attPayload` 20 и сборка обратно | 11 чанков по 14 байт, `messageId` согласован; MTU 23 не ломает bulk |
 | Потеря одного фрагмента | Кадр отбрасывается целиком, половина не собирается (E01-REQ-25, E01-REQ-26) |
 | Обрезка строки на кириллице и эмодзи по границе символа | Длины в байтах, а не в символах; UTF-8 не рвётся |
 | Векторы HKDF (RFC 5869), PBKDF2 и детерминированный `proof` при фиксированных входах | Криптопримитивы в `:protocol` считают то, что обещает `ADR-006` |
@@ -429,7 +431,7 @@ sequenceDiagram
 | C-1 | Wrapper, `settings.gradle.kts`, каталог версий, `build-logic`, три пустых модуля | — (открывает все) | INV-2 | AD-1, AD-2, AD-3 / ADR-001, ADR-002, ADR-003 | G1 | `gradlew.bat assembleDebug`, `test`, `lint`; version catalog; скан `:protocol` | Нет |
 | C-2 | Каталог кадров v1: заголовок, тринадцать типов, 20 байт, bulk-фрагментация, приоритеты | R5 | INV-2 | AD-4, AD-5 / ADR-003, ADR-004, ADR-005 | G2 | Golden-векторы, round-trip, границы, неизвестные тип и major | Нет |
 | C-3 | Совместимость и деградация версий: `hello`, диапазоны, «версии несовместимы» | R3 | INV-2, INV-5 | AD-5 / ADR-005 | G2 | Тест «старый получатель», несовместимые major | Телеметрия идёт между разными сборками |
-| C-4 | Фрагментация bulk и сборка по `(type, messageId)` с таймаутом 400 мс | R5 | INV-2 | AD-4 / ADR-004 | G2 | Loopback с MTU 23: 150 байт собирается, потеря фрагмента отбрасывает кадр | Bulk-кадр в реальном GATT |
+| C-4 | Фрагментация bulk и сборка по `(type, messageId)` с таймаутом 400 мс | R5 | INV-2 | AD-4 / ADR-004 | G2 | Loopback с MTU 23: 150 байт собирается из 11 чанков по 14, потеря фрагмента отбрасывает кадр | Bulk-кадр в реальном GATT |
 | C-5 | `FrameTransport`, `LoopbackFrameTransport`, одна очередь и три класса приоритетов | R4 | INV-1 | AD-4, AD-14 / ADR-004, ADR-014 | G1 | Тест приоритетов и коалесценции на JVM | Порядок кадров в журнале |
 | C-6 | Сопряжение PIN и подтверждение пары: `pair_request`/`pair_reply`/`pair_proof`, вывод `pairingKey`, Keystore, гейт потока, три отказа | R1 | INV-12, INV-6 | AD-5, AD-6 / ADR-005, ADR-006 | G3 | Векторы HKDF/PBKDF2, `proof`, `pair_proof` и его отказ | Bond, `GATT_INSUFFICIENT_ENCRYPTION`, неверный PIN и тег, закрытие окна |
 | C-7 | Автоподключение, backoff, состояние связи, возраст кадра, `time_sync` | R1, R2, R3 | INV-1 | AD-10, AD-14 / ADR-010, ADR-014 | OKR-1 | Loopback-прогон состояний и backoff | Выход из зоны, возврат, реконнект без действий |
@@ -509,4 +511,4 @@ sequenceDiagram
 - **E01-AS-5 — Девять историй — предложение, а не квота:** `s03` может слиться с `s02`, а `s09` — с `s06`, если София увидит в них один путь; покрытие REQ при этом не меняется.
 - **E01-AS-6 — `stop`-состояние связи показывается текстом на карточке состояния,** а не отдельным экраном; конкретная вёрстка карточки — решение `E02` по месту, метка stale на значениях — тоже `E02` (`INV-8`, G4).
 - **E01-AS-7 — Версии AndroidX и `kotlinx-coroutines` пинит первая история,** а сборка требует сети для дистрибутива Gradle 9.8.1; `F-3` закрывается фактом зелёного `G1`, отдельного решения по версиям не требуется (решение владельца 2026-12-10).
-- **E01-AS-8 — Размер кадра в реестре считается с 4-байтным заголовком,** как у `ack` и `hello`; поэтому `pair_proof` — 32 байта при payload 28 байт, а фрагментируется он при любом `attPayload` меньше 32.
+- **E01-AS-8 — Размер кадра в реестре считается с 4-байтным заголовком,** как у `ack` и `hello`: `pair_proof` — 32 байта при payload 28 байт, и он фрагментируется при `attPayload` меньше 32, на два чанка по `attPayload − 6` байт данных.
