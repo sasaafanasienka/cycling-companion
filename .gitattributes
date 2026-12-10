@@ -1,0 +1,7 @@
+# Git-атрибуты: переводы строк и бинарные файлы (F-5).
+# Без них gradlew уходит в коммит с CRLF, а обёртка на Unix ломается.
+
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.jar binary

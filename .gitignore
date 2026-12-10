@@ -44,3 +44,19 @@ desktop.ini
 __pycache__/
 *.py[cod]
 .venv/
+
+# Android / Gradle (E01-REQ-11, AGENTS.md Policy)
+local.properties
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+*.jks
+*.keystore
+debug.keystore
+keystore.properties
+signing.properties
+*.iml
+*.apk
+*.aab

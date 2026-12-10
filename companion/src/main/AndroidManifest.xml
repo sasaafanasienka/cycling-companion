@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Пустая оболочка `companion`: только запускаемая activity.
+      Связка, карта и зона уведомлений объявляют истории s05..s09, не эта.
+
+      INV-6 держится одним механизмом: android:allowBackup="false" выключает
+      резервное копирование целиком. dataExtractionRules/fullBackupContent не
+      дублируются — их исключения избыточны при запрете бэкапа, а настоящая
+      политика выгрузки появится вместе с настройками (s09). Предупреждение
+      lint о паре правил подавлено осознанно, а не по недосмотру.
+
+      Тема тёмная намеренно: `companion` висит на руле под солнцем, тёмный фон
+      даёт меньше блика и меньше расхода OLED, а читаемость держится на
+      контрасте текста (INV-10). Настоящая тема (VelocompanionTheme) — в E02.
+    -->
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        tools:ignore="DataExtractionRules">
+
+        <activity
+            android:name=".ui.CompanionActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

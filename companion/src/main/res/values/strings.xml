@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Velocompanion companion</string>
+    <!-- Заглушка экрана-оболочки; настоящие строки поездки приходят с E02. -->
+    <string name="shell_placeholder">companion</string>
+</resources>
