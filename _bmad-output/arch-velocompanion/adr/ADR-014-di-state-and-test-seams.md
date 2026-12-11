@@ -20,7 +20,7 @@ INV-7 запрещает телеметрию, аналитику и crash repor
 
 **Состояние — `StateFlow`.** Репозиторий отдаёт `StateFlow`/`Flow`, `ViewModel` собирает один `RideUiState` на экран, события — однонаправленные (`onCommand`, `onProfileSelected`). Никаких `LiveData`, никакой мутабельности из UI.
 
-**Ошибки — `sealed interface Degradation`.** Значения: `Granted`, `Denied(reason)`, `Unavailable(reason)`, `VersionMismatch`, `NoActivePlayer`, `NoMap`, `NoBleAdapter`. Каждое имеет ресурс-текст и, где нужно, действие («открыть настройки»). Блокирующих диалогов нет: всё живёт в полосе/зоне/карточке (INV-5, INV-9).
+**Ошибки — `sealed interface Degradation`.** Значения: `Granted`, `Denied(reason)`, `Unavailable(reason)`, `VersionMismatch`, `NoActivePlayer`, `NoMap`, `NoBleAdapter`. Каждое имеет ресурс-текст и, где нужно, действие («открыть настройки»). Блокирующих диалогов нет: всё живёт в полосе, центральной сцене или карточке (INV-5, INV-9).
 
 **Журнал — `SessionJournal` на обоих устройствах.** Один формат, два независимых писателя, каждый пишет локально в свой файл: `primary` видит только своё, `companion` — только своё, и никакой общий файл между ними не ездит (BLE для этого не предназначен, а INV-6 запрещает третью сторону). Кольцо 3 × 2 МБ, ротация, выгрузка — share-intent в файл по действию тестировщика.
 

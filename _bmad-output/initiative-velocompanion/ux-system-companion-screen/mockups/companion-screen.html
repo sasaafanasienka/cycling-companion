@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velocompanion — экран companion, макет раскладки</title>
+<style>
+  :root{
+    --bg:#0B0F0C;
+    --surface:#121814;
+    --surface-sunken:#080B09;
+    --card:rgba(18,22,19,.92);
+    --hair:#2A342C;
+    --accent:#C6FF00;
+    --accent-pressed:#A8D900;
+    --on-accent:#0B0F0C;
+    --text:#F2F5EE;
+    --sec:#A7B3A6;
+    --ter:#6F7B70;
+    --stale:#E8C766;
+    --danger:#FF8A80;
+    --success:#66E39A;
+
+    --map-bg:#0E1410;
+    --map-road:#1B261E;
+    --map-road2:#243128;
+    --map-park:#101A13;
+    --map-route:#C6FF00;
+    --map-puck:#F2F5EE;
+    --map-puck-ring:#0E1410;
+    --map-text:rgba(213,222,210,.72);
+
+    --nav-h:234px;      /* 30% от 780 */
+    --radius-card:28px;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:#070907;
+    color:var(--text);
+    font-family:Roboto,-apple-system,"Segoe UI",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+    padding:28px 20px 40px;
+  }
+
+  .wrap{
+    max-width:1080px;margin:0 auto;
+    display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);
+    gap:44px;align-items:start;
+  }
+  @media (max-width:900px){ .wrap{grid-template-columns:1fr;gap:28px} }
+
+  header.h{grid-column:1/-1;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+  header.h h1{font-size:20px;font-weight:800;letter-spacing:-.02em;margin:0}
+  header.h p{margin:0;color:var(--sec);font-size:13px}
+  header.h .badge{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--on-accent);background:var(--accent);padding:4px 8px;border-radius:9999px;font-weight:800}
+
+  /* ---------- телефон ---------- */
+  .stage{position:relative}
+  .phone{
+    position:relative;
+    width:360px;height:780px;
+    margin:0 auto;
+    background:var(--bg);
+    border-radius:30px;
+    overflow:hidden;
+    box-shadow:0 0 0 1px #1d241f, 0 30px 80px rgba(0,0,0,.65);
+    isolation:isolate;
+  }
+
+  /* bare-режим для рендера PNG: только экран */
+  body.bare{padding:0;background:var(--bg)}
+  body.bare .wrap{display:block;max-width:none;margin:0}
+  body.bare header.h, body.bare .panel, body.bare .foot{display:none}
+  body.bare .stage{width:360px;height:780px}
+  body.bare .phone{margin:0;border-radius:0;box-shadow:none}
+
+  /* статус-строка */
+  .rail{
+    position:absolute;left:16px;right:16px;top:8px;height:32px;
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:14px;font-weight:600;letter-spacing:.4px;color:var(--sec);
+    z-index:4;transition:height .15s ease;
+  }
+  .rail .l,.rail .r{display:flex;align-items:center;gap:10px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 10px rgba(102,227,154,.35)}
+  .dot.stale{background:var(--stale);box-shadow:none}
+  .dot.off{background:var(--danger);box-shadow:none}
+  .age{font-variant-numeric:tabular-nums}
+  .bat{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bat b{color:var(--text);font-weight:700}
+  .clock{font-variant-numeric:tabular-nums;color:var(--text)}
+  .pbtn{
+    width:44px;height:44px;margin:-6px -8px -6px 0;border:0;background:none;color:var(--text);
+    display:grid;place-items:center;cursor:pointer;border-radius:9999px;
+  }
+  .pbtn:active{background:rgba(242,245,238,.08)}
+  .pbtn svg{width:20px;height:20px}
+
+  /* чип пропущенного звонка: 28dp визуально, цель 44dp */
+  .miss-chip{
+    display:none;position:relative;
+    width:28px;height:28px;padding:0;
+    border-radius:9999px;border:2px solid var(--danger);background:rgba(255,138,128,.10);
+    color:var(--danger);font:inherit;font-size:15px;font-weight:800;line-height:1;
+    place-items:center;cursor:pointer;
+  }
+  .miss-chip::after{content:"";position:absolute;inset:-8px;border-radius:9999px}
+  .phone[data-state="missed-chip"] .miss-chip{display:grid}
+
+  /* полоса скорости */
+  .speed{
+    position:absolute;left:16px;right:16px;top:44px;height:260px;
+    display:flex;align-items:center;
+    transition:height .12s linear, top .15s ease;
+    z-index:2;
+  }
+  .speed-row{display:flex;align-items:baseline;gap:10px;flex-wrap:nowrap}
+  .speed .num{
+    font-family:"Roboto Condensed","Arial Narrow",Impact,sans-serif;
+    font-size:148px;line-height:140px;font-weight:800;letter-spacing:-4px;
+    font-variant-numeric:tabular-nums;
+    color:var(--text);
+  }
+  .speed .unit{
+    font-family:"Roboto Condensed","Arial Narrow",Impact,sans-serif;
+    font-size:20px;line-height:20px;font-weight:600;letter-spacing:2px;
+    color:var(--accent);text-transform:uppercase;white-space:nowrap;
+  }
+
+  /* метрики */
+  .metrics{
+    position:absolute;left:16px;right:16px;bottom:258px;height:84px;
+    display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;
+    border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);
+    z-index:2;
+    transition:bottom .12s ease;
+  }
+  .phone[data-state="media-strip"] .metrics{bottom:314px}
+  .metric{padding:0 10px}
+  .metric + .metric{border-left:1px solid var(--hair)}
+  .metric .lab{font-size:12px;font-weight:600;letter-spacing:1px;color:var(--sec);text-transform:uppercase;white-space:nowrap}
+  .metric .val{
+    font-family:"Roboto Condensed","Arial Narrow",sans-serif;
+    font-size:26px;line-height:30px;font-weight:700;letter-spacing:-.5px;
+    font-variant-numeric:tabular-nums;margin-top:4px;color:var(--text);white-space:nowrap;
+  }
+
+  /* карточка в центре */
+  .card{
+    position:absolute;left:16px;width:328px;
+    top:calc(50% + 48px);
+    transform:translateY(-50%);
+    background:var(--card);
+    border:1px solid var(--hair);
+    border-radius:var(--radius-card);
+    padding:20px;
+    box-shadow:0 8px 24px rgba(0,0,0,.45);
+    z-index:3;
+    display:none;
+  }
+  .card.on{display:block;animation:rise .18s ease-out}
+  @keyframes rise{
+    from{opacity:0;transform:translateY(calc(-50% + 8px))}
+    to{opacity:1;transform:translateY(-50%)}
+  }
+
+  .card-head{display:flex;align-items:center;gap:12px}
+  .ico{width:36px;height:36px;flex:none;display:grid;place-items:center;color:var(--sec)}
+  .ico svg{width:36px;height:36px;image-rendering:pixelated}
+  .sender{font-size:30px;line-height:38px;font-weight:700;letter-spacing:-.4px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{
+    font-size:16px;font-weight:600;letter-spacing:.6px;color:var(--sec);
+    border:1px solid var(--hair);border-radius:9999px;padding:3px 9px;white-space:nowrap;text-transform:uppercase;
+  }
+  .body{
+    font-size:28px;line-height:38px;font-weight:500;color:var(--text);
+    margin-top:10px;
+    display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+  }
+
+  /* плеер: полная карточка */
+  .card--media{padding-bottom:16px}
+  .player-name{font-size:14px;font-weight:600;letter-spacing:.6px;color:var(--sec);text-transform:uppercase}
+  .track{font-size:28px;line-height:32px;font-weight:700;letter-spacing:-.4px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .artist{font-size:20px;line-height:26px;font-weight:500;color:var(--sec);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .transport{display:flex;gap:12px;margin-top:14px}
+  .tbtn{
+    height:64px;flex:1;border-radius:16px;border:1px solid var(--hair);
+    background:rgba(242,245,238,.04);color:var(--text);
+    display:grid;place-items:center;cursor:pointer;
+  }
+  .tbtn:active{background:rgba(198,255,0,.12);color:var(--accent)}
+  .tbtn svg{width:30px;height:30px}
+  .tbtn.play{color:var(--accent)}
+  .tbtn.play svg{width:34px;height:34px}
+
+  /* плеер: полоска 56dp */
+  .strip{
+    position:absolute;left:16px;width:328px;bottom:246px;height:56px;
+    display:none;align-items:center;gap:10px;
+    background:var(--card);border:1px solid var(--hair);border-radius:16px;
+    padding:0 8px 0 12px;
+    box-shadow:0 8px 24px rgba(0,0,0,.45);
+    z-index:3;cursor:pointer;
+  }
+  .phone[data-state="media-strip"] .strip{display:flex}
+  .strip .note{display:grid;place-items:center;color:var(--sec);flex:none}
+  .strip .note svg{width:18px;height:18px}
+  .strip .txt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:20px;line-height:24px;font-weight:700;letter-spacing:-.2px}
+  .strip .txt i{font-style:normal;font-weight:500;color:var(--sec);font-size:14px;letter-spacing:0}
+  .strip .sep{color:var(--ter);margin:0 6px;font-weight:500}
+  .strip-btn{
+    flex:none;width:48px;height:48px;border-radius:12px;border:1px solid var(--hair);
+    background:rgba(242,245,238,.04);color:var(--accent);display:grid;place-items:center;cursor:pointer;
+  }
+  .strip-btn:active{background:rgba(198,255,0,.12)}
+  .strip-btn svg{width:22px;height:22px}
+
+  /* звонок */
+  .card--call{border:2px solid var(--danger);padding-bottom:22px;min-height:196px}
+  .call-meta{font-size:16px;font-weight:600;letter-spacing:.6px;color:var(--danger);text-transform:uppercase}
+  .caller{font-size:32px;line-height:38px;font-weight:700;letter-spacing:-.5px;margin-top:10px}
+  .call-sub{font-size:20px;line-height:26px;color:var(--sec);margin-top:6px}
+  .card--missed{border:2px solid var(--danger);padding-bottom:22px;min-height:196px}
+
+  /* карта */
+  .nav{
+    position:absolute;left:0;right:0;bottom:0;height:var(--nav-h);
+    background:var(--map-bg);
+    z-index:1;
+    overflow:hidden;
+  }
+  .nav svg{position:absolute;inset:0;width:100%;height:100%}
+  .fade{
+    position:absolute;left:0;right:0;top:0;height:48px;
+    background:linear-gradient(to bottom, var(--bg) 0%, rgba(11,15,12,0) 100%);
+    pointer-events:none;z-index:2;
+  }
+  .attrib{
+    position:absolute;right:8px;bottom:8px;z-index:2;
+    font-size:11px;line-height:14px;letter-spacing:.2px;color:var(--map-text);
+    background:rgba(0,0,0,.18);padding:1px 4px;border-radius:3px;
+  }
+  .map-road{fill:none;stroke:var(--map-road);stroke-width:10;stroke-linecap:round}
+  .map-road2{fill:none;stroke:var(--map-road2);stroke-width:4;stroke-linecap:round}
+  .map-park{fill:var(--map-park)}
+  .map-route{fill:none;stroke:var(--map-route);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+  .map-puck{fill:var(--map-puck);stroke:var(--map-puck-ring);stroke-width:3}
+  .map-puck-halo{fill:none;stroke:var(--map-puck);stroke-opacity:.25;stroke-width:10}
+
+  .phone.light-map{
+    --map-bg:#E9EEE6;
+    --map-road:#DCE3D7;
+    --map-road2:#CFD8C9;
+    --map-park:#DFE7D9;
+    --map-route:#2B4A00;
+    --map-puck:#0B0F0C;
+    --map-puck-ring:#E9EEE6;
+    --map-text:rgba(28,36,27,.72);
+  }
+  .phone.light-map .attrib{background:rgba(255,255,255,.28)}
+
+  /* состояния */
+  .phone[data-state="metrics"] .card,
+  .phone[data-state="stale"] .card,
+  .phone[data-state="media-strip"] .card,
+  .phone[data-state="missed-chip"] .card{display:none}
+
+  .phone[data-state="notification"] .card--notification,
+  .phone[data-state="media"] .card--media,
+  .phone[data-state="call"] .card--call,
+  .phone[data-state="missed-call"] .card--missed{display:block;animation:rise .18s ease-out}
+
+  .phone[data-state="notification"] .metrics,
+  .phone[data-state="media"] .metrics,
+  .phone[data-state="call"] .metrics,
+  .phone[data-state="missed-call"] .metrics{display:none}
+
+  .phone[data-state="notification"] .speed,
+  .phone[data-state="media"] .speed,
+  .phone[data-state="call"] .speed,
+  .phone[data-state="missed-call"] .speed{height:92px}
+  .phone[data-state="notification"] .speed .num,
+  .phone[data-state="media"] .speed .num,
+  .phone[data-state="call"] .speed .num,
+  .phone[data-state="missed-call"] .speed .num{font-size:60px;line-height:60px;letter-spacing:-1.5px}
+  .phone[data-state="notification"] .speed .unit,
+  .phone[data-state="media"] .speed .unit,
+  .phone[data-state="call"] .speed .unit,
+  .phone[data-state="missed-call"] .speed .unit{font-size:14px;letter-spacing:1.5px}
+
+  /* stale */
+  .phone[data-state="stale"] .metric .val{color:var(--stale)}
+  .phone[data-state="stale"] .speed .num{color:var(--stale)}
+  .phone[data-state="stale"] .metric .val .u{position:relative;display:inline-block}
+  .phone[data-state="stale"] .metric .val .u::after{
+    content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;
+    background:repeating-linear-gradient(45deg,var(--stale) 0 4px,transparent 4px 8px);
+  }
+  .phone[data-state="stale"] .rail{height:72px;align-items:flex-start;padding-top:4px}
+  .phone[data-state="stale"] .speed{top:84px}
+  .stale-banner{display:none}
+  .phone[data-state="stale"] .stale-banner{
+    display:flex;position:absolute;left:16px;right:16px;top:40px;height:40px;z-index:5;
+    align-items:center;justify-content:space-between;gap:10px;
+  }
+  .stale-banner .msg{font-size:14px;font-weight:600;color:var(--stale);letter-spacing:.3px}
+  .stale-banner button{
+    height:40px;border-radius:12px;border:1px solid var(--stale);background:transparent;
+    color:var(--stale);font-size:13px;font-weight:700;padding:0 12px;cursor:pointer;white-space:nowrap;
+  }
+  .stale-chip{display:none;font-size:16px;font-weight:600;letter-spacing:.6px;color:var(--stale);
+    border:1px solid rgba(232,199,102,.45);border-radius:9999px;padding:3px 10px;white-space:nowrap}
+  .phone[data-state="stale"] .stale-chip{display:inline-block;position:absolute;left:16px;bottom:350px;z-index:2}
+  .phone[data-state="stale"] .dot{background:var(--stale);box-shadow:none}
+
+  /* разметка полос */
+  .guides{position:absolute;inset:0;z-index:9;pointer-events:none;display:none}
+  .phone.show-bands .guides{display:block}
+  .g{position:absolute;left:0;right:0;border-top:1px dashed rgba(198,255,0,.55)}
+  .g span{
+    position:absolute;left:6px;top:4px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--accent);background:rgba(11,15,12,.75);padding:1px 5px;border-radius:3px;
+  }
+  .g.nav-line{border-top-color:rgba(198,255,0,.85)}
+  .g.max-line{border-top-color:rgba(255,138,128,.85)}
+  .g.max-line span{color:var(--danger)}
+  .g.strip-line{border-top-color:rgba(167,179,166,.8)}
+  .g.strip-line span{color:var(--sec)}
+
+  /* ---------- панель управления ---------- */
+  .panel{padding-top:6px}
+  .panel h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--sec);margin:0 0 12px;font-weight:700}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+  .btns button{
+    font:inherit;font-size:14px;font-weight:600;
+    color:var(--text);background:var(--surface);
+    border:1px solid var(--hair);border-radius:9999px;
+    padding:9px 14px;cursor:pointer;
+  }
+  .btns button:hover{border-color:#3a473c}
+  .btns button[aria-pressed="true"]{
+    background:var(--accent);border-color:var(--accent);color:var(--on-accent);
+  }
+  .note{
+    background:var(--surface);border:1px solid var(--hair);border-radius:16px;
+    padding:16px 18px;font-size:14px;line-height:22px;color:var(--sec);
+  }
+  .note b{color:var(--text);font-weight:700}
+  .note p{margin:0 0 10px}
+  .note p:last-child{margin:0}
+  .legend{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin-top:16px;font-size:13px;line-height:19px;color:var(--sec)}
+  .legend .k{color:var(--text);font-weight:700;display:block}
+  .legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .foot{grid-column:1/-1;margin-top:8px;font-size:12px;color:var(--ter);line-height:18px}
+  .foot b{color:var(--sec)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="h">
+    <span class="badge">Layout</span>
+    <h1>Velocompanion — экран companion</h1>
+    <p>360 × 780 dp · карта 30% · ступень A 148sp / B 60sp · плеер 8 с, затем полоска</p>
+  </header>
+
+  <div class="stage">
+    <div class="phone" id="phone" data-state="metrics">
+      <!-- разметка полос -->
+      <div class="guides">
+        <div class="g" style="top:8px"><span>status 32 / 72</span></div>
+        <div class="g" style="top:44px"><span>speed 260 / 92</span></div>
+        <div class="g" style="top:304px"><span>center stage</span></div>
+        <div class="g nav-line" style="top:546px"><span>map 30% = 234dp</span></div>
+        <div class="g max-line" style="top:610px"><span>макс. налезание 64dp</span></div>
+      </div>
+
+      <!-- статус-строка -->
+      <div class="rail">
+        <div class="l">
+          <span class="dot" id="dot"></span>
+          <span class="age" id="age" style="display:none"></span>
+        </div>
+        <div class="r">
+          <span class="bat">P <b>84</b></span>
+          <span class="bat">C <b>61</b></span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>
+          <button class="pbtn" id="playerToggle" aria-label="Плеер">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="2.5" y="14" width="4.5" height="7" rx="1.6"/><rect x="17" y="14" width="4.5" height="7" rx="1.6"/></svg>
+          </button>
+          <button class="miss-chip" id="missChip" aria-label="Пропущенный звонок">!</button>
+          <span class="clock">14:32</span>
+        </div>
+      </div>
+
+      <div class="stale-banner">
+        <span class="msg">Связи нет · 4 с</span>
+        <button type="button">Минимальный + свой GPS</button>
+      </div>
+
+      <!-- скорость -->
+      <div class="speed">
+        <div class="speed-row">
+          <span class="num" id="speed">24</span>
+          <span class="unit">км/ч</span>
+        </div>
+      </div>
+
+      <div class="stale-chip">УСТАРЕЛО</div>
+
+      <!-- метрики -->
+      <div class="metrics">
+        <div class="metric">
+          <div class="lab">Время</div>
+          <div class="val"><span class="u" id="m-time">1:12</span></div>
+        </div>
+        <div class="metric">
+          <div class="lab">Дистанция</div>
+          <div class="val"><span class="u">24,8 км</span></div>
+        </div>
+        <div class="metric">
+          <div class="lab">Средняя</div>
+          <div class="val"><span class="u">18,4</span></div>
+        </div>
+      </div>
+
+      <!-- уведомление -->
+      <div class="card card--notification" role="group" aria-label="Уведомление">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">
+            <svg viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" d="M1 7h2v2H1zM3 5h2v6H3zM5 3h2v10H5zM7 5h2v6H7zM9 7h2v2H9zM11 6h2v4h-2z"/></svg>
+          </span>
+          <span class="sender">Мама</span>
+          <span class="chip">+1 ещё</span>
+        </div>
+        <div class="body">Позвони, как доедешь. Купи хлеб и не гони на спуске, там мокро.</div>
+      </div>
+
+      <!-- плеер, полная карточка -->
+      <div class="card card--media" role="group" aria-label="Плеер">
+        <div class="player-name">Яндекс Музыка</div>
+        <div class="track">Nightcall</div>
+        <div class="artist">Kavinsky</div>
+        <div class="transport">
+          <button class="tbtn" aria-label="Предыдущий трек">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h2v14H7zM20 5v14L10 12z"/></svg>
+          </button>
+          <button class="tbtn play" aria-label="Пауза">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <button class="tbtn" aria-label="Следующий трек">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 5h2v14h-2zM4 5v14l10-7z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- плеер, полоска -->
+      <div class="strip" id="strip" role="group" aria-label="Плеер, свёрнут">
+        <span class="note" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+        </span>
+        <span class="txt">Nightcall<span class="sep">·</span><i>Kavinsky</i></span>
+        <button class="strip-btn" aria-label="Пауза">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        </button>
+      </div>
+
+      <!-- звонок -->
+      <div class="card card--call" role="group" aria-label="Звонок">
+        <div class="call-meta">Звонок</div>
+        <div class="caller">Аня</div>
+        <div class="call-sub">на основном телефоне</div>
+      </div>
+
+      <!-- пропущенный звонок -->
+      <div class="card card--missed" role="group" aria-label="Пропущенный звонок">
+        <div class="call-meta">Пропущенный звонок</div>
+        <div class="caller">Аня</div>
+        <div class="call-sub">на основном телефоне</div>
+      </div>
+
+      <!-- карта -->
+      <div class="nav" aria-label="Карта">
+        <svg viewBox="0 0 360 234" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect width="360" height="234" fill="var(--map-bg)"/>
+          <path class="map-park" d="M0 168h96v66H0zM286 0h74v58h-74z"/>
+          <path class="map-road" d="M-20 118 L150 96 L250 120 L380 104"/>
+          <path class="map-road" d="M96 -10 L110 100 L86 250"/>
+          <path class="map-road" d="M232 -10 L228 96 L252 250"/>
+          <path class="map-road2" d="M-10 40 L360 22"/>
+          <path class="map-road2" d="M-10 74 L360 60"/>
+          <path class="map-road2" d="M-10 176 L360 158"/>
+          <path class="map-road2" d="M-10 210 L360 196"/>
+          <path class="map-road2" d="M40 -10 L52 250"/>
+          <path class="map-road2" d="M170 -10 L166 250"/>
+          <path class="map-road2" d="M320 -10 L330 250"/>
+          <path class="map-route" d="M54 236 L56 190 L60 176 L96 170 L120 154 L152 148 L176 130 L180 145 L196 152 L214 138 L230 122"/>
+          <circle class="map-puck-halo" cx="180" cy="145" r="24"/>
+          <circle class="map-puck" cx="180" cy="145" r="9"/>
+        </svg>
+        <div class="fade"></div>
+        <div class="attrib">© OpenStreetMap</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Состояния</h2>
+    <div class="btns" id="states">
+      <button data-state="metrics" aria-pressed="true">Нет карточек</button>
+      <button data-state="notification" aria-pressed="false">Уведомление</button>
+      <button data-state="media" aria-pressed="false">Музыка</button>
+      <button data-state="media-strip" aria-pressed="false">Плеер-полоска</button>
+      <button data-state="call" aria-pressed="false">Звонок</button>
+      <button data-state="missed-call" aria-pressed="false">Пропущенный</button>
+      <button data-state="missed-chip" aria-pressed="false">Чип пропущенного</button>
+      <button data-state="stale" aria-pressed="false">Stale</button>
+    </div>
+
+    <h2>Вид</h2>
+    <div class="btns">
+      <button id="tone" aria-pressed="false">Карта: светлая</button>
+      <button id="bands" aria-pressed="false">Показать полосы</button>
+    </div>
+
+    <div class="note">
+      <p id="desc"><b>Нет карточек.</b> Скорость 148sp, под ней время, дистанция и средняя, снизу карта. Центр свободен — ступень A.</p>
+      <div class="legend">
+        <div><span class="k">Плеер 8 с</span>Полная карточка 8 с, затем полоска 56dp: трек, исполнитель и play/pause 48dp.</div>
+        <div><span class="k">Полоска</span>Скорость снова 148sp, метрики видны; касание разворачивает карточку ещё на 8 с.</div>
+        <div><span class="k">Пропущенный</span>8 с карточкой, затем чип «!» 44dp у часов — висит, пока не коснутся.</div>
+        <div><span class="k">Возврат</span>После уведомления плеер возвращается в прежнем размере; полная карточка снова на 8 с.</div>
+      </div>
+    </div>
+
+    <div class="legend" style="margin-top:14px">
+      <div><span class="sw" style="background:#C6FF00"></span><span class="k">Акцент #C6FF00</span>16.28:1 на фоне</div>
+      <div><span class="sw" style="background:#F2F5EE"></span><span class="k">Текст #F2F5EE</span>17.53:1 на фоне</div>
+      <div><span class="sw" style="background:#E8C766"></span><span class="k">Stale #E8C766</span>11.76:1 на фоне</div>
+      <div><span class="sw" style="background:#FF8A80"></span><span class="k">Опасность #FF8A80</span>8.46:1 на фоне</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    Макет — не спецификация: побеждают <b>DESIGN.md</b> и <b>EXPERIENCE.md</b>. Системные полосы Android в макете не нарисованы; шрифт цифр — <b>sans-serif-condensed</b> (в браузере подставляется ближайший узкий).
+  </div>
+</div>
+
+<script>
+  const phone = document.getElementById('phone');
+  const desc = document.getElementById('desc');
+  const age = document.getElementById('age');
+  const speed = document.getElementById('speed');
+
+  const copy = {
+    metrics: '<b>Нет карточек.</b> Скорость 148sp, под ней время, дистанция и средняя, снизу карта. Центр свободен — ступень A.',
+    notification: '<b>Уведомление.</b> Вытесняет и полную карточку плеера, и полоску. Через 3 с карточка уйдёт, и через 600 мс плеер вернётся в том размере, в каком был.',
+    media: '<b>Музыка, полная карточка.</b> Живёт в центре 8 с, затем сворачивается в полоску; скорость возвращается на ступень A. Пауза размер не меняет — остаётся карточкой или полоской, кнопка показывает play.',
+    'media-strip': '<b>Плеер-полоска.</b> Полная карточка свернулась через 8 с: трек, исполнитель и play/pause 48dp. Скорость снова 148sp, метрики видны. Касание полоски разворачивает карточку ещё на 8 с.',
+    call: '<b>Звонок.</b> Вне очереди, прерывает всё. Кнопок ответа нет: телефония остаётся на основном телефоне.',
+    'missed-call': '<b>Пропущенный звонок.</b> Карточка держится 8 с, затем уходит в чип «!» у часов — ничего не теряется молча.',
+    'missed-chip': '<b>Чип пропущенного.</b> 44dp у часов висит, пока райдер не коснётся (тогда последний пропущенный откроется на 8 с) или пока не начнётся новый звонок.',
+    stale: '<b>Stale.</b> 3 с без кадров: значения получили цвет, штриховку и слово, статус-строка развернулась с кнопкой резервного режима. Экран не блокируется.'
+  };
+
+  function setState(name) {
+    if (!copy[name]) return;
+    phone.dataset.state = name;
+    document.querySelectorAll('#states button').forEach(
+      x => x.setAttribute('aria-pressed', String(x.dataset.state === name))
+    );
+    desc.innerHTML = copy[name];
+    age.style.display = name === 'stale' ? 'inline' : 'none';
+    age.textContent = 'Связи нет · 4 с';
+    speed.textContent = '24';
+  }
+
+  document.getElementById('states').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-state]');
+    if (b) setState(b.dataset.state);
+  });
+
+  document.getElementById('tone').addEventListener('click', (e) => {
+    const on = phone.classList.toggle('light-map');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    e.currentTarget.textContent = on ? 'Карта: тёмная' : 'Карта: светлая';
+  });
+
+  document.getElementById('bands').addEventListener('click', (e) => {
+    const on = phone.classList.toggle('show-bands');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+  });
+
+  // полоска разворачивается, полная карточка сворачивается
+  document.getElementById('strip').addEventListener('click', (e) => {
+    if (e.target.closest('.strip-btn')) return;
+    setState('media');
+  });
+
+  document.getElementById('missChip').addEventListener('click', () => setState('missed-call'));
+
+  document.getElementById('playerToggle').addEventListener('click', () => {
+    if (phone.dataset.state === 'media' || phone.dataset.state === 'media-strip') {
+      setState('metrics');
+    } else if (phone.dataset.state !== 'call') {
+      setState('media');
+    }
+  });
+
+  // рендер конкретного состояния: ?state=media-strip&bare=1 или #media-strip
+  const q = new URLSearchParams(location.search);
+  if (q.has('bare')) document.body.classList.add('bare');
+  if (q.has('light')) phone.classList.add('light-map');
+  if (q.has('bands')) phone.classList.add('show-bands');
+  const direct = q.get('state') || (location.hash ? location.hash.slice(1) : '');
+  if (direct) setState(direct);
+</script>
+</body>
+</html>

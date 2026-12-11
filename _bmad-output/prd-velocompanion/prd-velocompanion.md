@@ -5,13 +5,16 @@ label: "Initiative PRD"
 version: 1.5.0
 status: final
 created: 2026-12-09
-updated: 2026-12-10
+updated: 2026-12-11
 sources:
   - docs/product-concept.md
   - AGENTS.md
   - _bmad/config.toml
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/
+  - _bmad-output/initiative-velocompanion/ux-brief-companion-screen.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
 ---
 
 # Velocompanion — PRD инициативы
@@ -62,7 +65,7 @@ sources:
 
 | OKR | Measure | Baseline | Passable | Good | Excellent | How measured | Epics |
 |---|---|---|---|---|---|---|---|
-| OKR-3 | Время работы `companion` с включённым экраном на эталонном устройстве, ч | нет продукта | 4 | 6 | 8 | стенд: полный разряд от 100% при профиле «Город» с включённым тетерингом | E02, E03, E06 |
+| OKR-3 | Время работы `companion` с включённым экраном на эталонном устройстве, ч | нет продукта | 4 | 6 | 8 | стенд: полный разряд от 100% в раскладке поездки с включённым тетерингом | E02, E03, E06 |
 | OKR-4 | Время от запуска сессии до первого кадра на `companion`, с | нет продукта | 8 | 4 | 2 | 20 холодных стартов в журнале сессии | E01, E02 |
 
 ### Objective 3 — Пульт и уведомления не отвлекают
@@ -72,7 +75,7 @@ sources:
 | OKR | Measure | Baseline | Passable | Good | Excellent | How measured | Epics |
 |---|---|---|---|---|---|---|---|
 | OKR-5 | p95 задержка от нажатия кнопки до применения команды на `primary`, мс | нет продукта | 500 | 300 | 150 | журнал сессии: метка нажатия и метка применения | E05 |
-| OKR-6 | p95 задержка от появления уведомления на `primary` до показа в зоне, с | нет продукта | 3 | 2 | 1 | журнал сессии: две метки времени | E04 |
+| OKR-6 | p95 задержка от появления уведомления на `primary` до показа в центральной сцене, с | нет продукта | 3 | 2 | 1 | журнал сессии: две метки времени | E04 |
 | OKR-7 | Доля поездок пилота хотя бы с одной командой с руля | 0 | 30% | 50% | 70% | 4 недели пилота, 5–8 райдеров, журналы сессий (решение A-10) | E04, E05 |
 
 **Контрметрики.**
@@ -80,12 +83,14 @@ sources:
 | Keeps honest | Counter-metric | Floor |
 |---|---|---|
 | OKR-1 | Подключение, при котором значения заморожены: доля кадров старше 3 с, показанных как живые | 0 |
-| OKR-2 | Частота кадров: ниже 1 Гц задержка растёт молча | не ниже 1 Гц в профиле «Город» |
+| OKR-2 | Частота кадров: ниже 1 Гц задержка растёт молча | не ниже 1 Гц в раскладке поездки |
 | OKR-3 | Читаемость на солнце: экономия яркостью | все обязательные значения проходят INV-10 |
 | OKR-4 | Быстрый старт не ценой пустого экрана: сколько времени экран живёт без данных и без заглушки | не выше 1 с |
 | OKR-5 | Одно нажатие: доля команд, потребовавших повторного нажатия | не выше 5% |
 | OKR-6 | Перекрытие: доля поездок, где уведомление закрыло карту или показатели | 0 (INV-4) |
-| OKR-7 | Пульт не превращается в плеер: доля экранного времени, занятая карточкой | не выше 20% |
+| OKR-7 | Пульт не съедает экран: видимая часть полосы карты, размер скорости под карточкой и ширина карточки | карта ≥ 73%, скорость ≥ 60sp, карточка ≤ 344dp |
+
+Пространственный порог заменяет прежнюю временную долю (противоречие C-5): порог проверяется по макету и по `uiautomator`-дампу на эталонном экране 360dp, а не секундомером. Карточка — 328dp при экране 360dp и не шире 344dp на широких экранах, то есть потолок решения «не шире 360dp» не достигается ни на одном экране. Временна́я доля центра отдельно наблюдается, но ничего не запрещает: сколько времени центр занят полноразмерной карточкой уведомления. Плеер в это наблюдение не входит — он живёт в центре, пока медиасессия на `primary` активна, и сворачивается в полоску через 8 с (решение 2026-12-11, опыт — [EXPERIENCE.md](../initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md)).
 
 Удержание, NPS и число поездок на пользователя из §15 концепции здесь не стоят: без телеметрии их не измерить внутри приложения, и до публикации остаются отзывы в сторе и опрос пилота (решение A-12).
 
@@ -96,12 +101,14 @@ sources:
 - два приложения (`:primary`, `:companion`) и общий `:protocol` в одной Gradle-сборке с wrapper'ом;
 - онбординг разрешений и явные состояния отказа вместо блокировки экрана;
 - сопряжение один раз и автоподключение при старте поездки;
-- экран показателей: текущая, средняя и максимальная скорость, время поездки, расстояние, текущее время, заряд обоих устройств, статус GPS и связи;
-- профили экрана: «Город», «Тренировка», «Туризм», «Музыка», «Минимальный»; тёмная тема и высококонтрастный режим;
-- карта с текущим положением: позиция приходит с `primary`, тайлы `companion` тянет сам; без связи в профиле «Минимальный» работает собственный приёмник `companion` (решения OQ-1, OQ-10);
+- экран поездки — одна раскладка: полоса скорости сверху, центральная сцена в середине, полоса карты ровно 30% высоты снизу; тёмная тема и высококонтрастный режим;
+- настройки райдера: тональность карты (тёмная или светлая, независимо от системной темы), высокий контраст, яркость;
+- метрики в центре, когда он свободен: время поездки, дистанция, средняя скорость; заряды обоих устройств и статус GPS и связи живут в статус-строке;
+- скорость с двумя ступенями: 148sp без карточки и 60sp с карточкой;
+- карта с текущим положением: позиция приходит с `primary`, тайлы `companion` тянет сам; без связи резервный приёмник работает в режиме `minimal-fallback`, который предлагает кнопка (решения OQ-1, OQ-10);
 - интернет на `companion` через BLE-тетеринг, который райдер включает на `primary` в системных настройках; приложение детектирует сеть, предпочитает её и объясняет, что включить (решение OQ-2, ADR-012);
-- зона уведомлений: сообщения, пропущенные звонки, события приложений, без оверлеев;
-- медиапульт: play/pause, следующий и предыдущий трек, название и исполнитель, индикатор плеера, крупные кнопки;
+- центральная сцена: уведомление, звонок или карточка плеера — ровно один элемент по приоритету, без оверлеев поверх полос;
+- медиапульт: play/pause, следующий и предыдущий трек, название и исполнитель, индикатор плеера, крупные кнопки; полная карточка сворачивается в полоску через 8 с и освобождает центральную сцену;
 - сопряжение по PIN-коду в онбординге (решение OQ-9);
 - все функции этой итерации бесплатны, платных ограничений внутри нет (решение OQ-4).
 
@@ -109,20 +116,20 @@ sources:
 
 | Пункт | Условие входа |
 |---|---|
-| Датчики BLE/ANT+: пульс, каденс, мощность | профиль «Тренировка» перестал быть пустым; премиум по решению OQ-4 |
+| Датчики BLE/ANT+: пульс, каденс, мощность | виджеты датчиков встают в центральную сцену после расширения раскладки; премиум по решению OQ-4 |
 | Запись трека, экспорт GPX и Strava | второй этап по решению OQ-5; после стабильной сессии и карты |
 | Офлайн-карты | второй этап, премиум по решению OQ-4; опираются на тетеринг из MVP |
-| Фильтры уведомлений сверх базовых | базовая зона E04 в проде, есть запросы |
+| Фильтры уведомлений сверх базовых | базовая сцена E04 в проде, есть запросы |
 | Громкость и обложка в медиапульте | второй этап по решению OQ-7; карточка остаётся одна |
 | Голосовые подсказки навигации | после офлайн-карт и маршрутов |
-| Синхронизация настроек между устройствами | после стабильных профилей |
+| Синхронизация настроек между устройствами | после стабильной раскладки и настроек |
 
 **Никогда в этой инициативе.**
 
 - аудиопоток или аудиофокус на `companion` (INV-3);
 - сервер, облачный релей, WebSocket и Wi-Fi IPC между устройствами: канал только BLE (INV-1);
 - телеметрия, аналитика, crash reporting (INV-7);
-- уведомления диалогами и оверлеями поверх данных поездки (INV-4);
+- уведомления диалогами и тостами: уведомление живёт только в центральной сцене и заходит на карту не больше 27% полосы, то есть 64dp на эталонном экране (INV-4, INV-19);
 - `companion` как самостоятельный велокомпьютер без `primary`;
 - регистрация, аккаунт и вход: базовое использование без учётной записи;
 - iOS в первой версии (решение OQ-3);
@@ -139,7 +146,7 @@ sources:
 - **INV-1 — BLE-only link:** The system shall carry every frame between the primary and the companion over one BLE GATT connection.
 - **INV-2 — Versioned frames:** WHEN either device receives a frame, the system shall discard the frame without a schema version from `:protocol`.
 - **INV-3 — No audio across devices:** The system shall not transfer audio between the primary and the companion.
-- **INV-4 — Notification zone only:** WHEN a notification arrives during a ride, the companion shall render it inside the notification zone only.
+- **INV-4 — Notification zone only:** WHEN a notification arrives during a ride, the companion shall render it in the center stage only.
 - **INV-5 — Explicit denied state:** IF a runtime permission is denied, THEN the companion shall show the denied state and keep the ride screen reachable.
 - **INV-6 — Local only:** The system shall keep ride data, notification content, and settings on the two devices.
 - **INV-7 — No telemetry:** The system shall not include telemetry, analytics, or crash reporting.
@@ -149,12 +156,14 @@ sources:
 - **INV-11 — Android floor:** IF a device runs below API 26 (companion) or API 29 (primary), THEN onboarding shall stop with an unsupported-device message.
 - **INV-12 — Encrypted link:** The system shall encrypt the BLE link between the primary and the companion before the first frame.
 - **INV-13 — Primary owns ride metrics:** The companion shall take speed, distance, and session time from the primary.
-- **INV-14 — Fallback position only:** WHILE the BLE link is down, the companion shall show its own position fix only in the Minimal profile.
+- **INV-14 — Fallback position only:** WHILE the BLE link is down, the companion shall show its own position fix only in the rider-confirmed fallback mode.
 - **INV-15 — Sources never merged:** The system shall not merge a companion position fix into the ride metrics from the primary.
 - **INV-16 — No map data on the wire:** The system shall not carry map tiles or map requests in `:protocol` frames.
 - **INV-17 — No player picker:** The companion shall not offer a list of media sessions.
+- **INV-18 — One stage item:** The center stage shall show no more than one item at any time.
+- **INV-19 — Map floor:** The center stage shall never cover the position puck, the map attribution, or more than 27% of the map band.
 
-INV-8 и INV-9 держат честность OKR-1: связь, которая «есть», но показывает замороженные цифры, не считается стабильной поездкой. INV-13..INV-15 фиксируют решение OQ-1: у поездки один источник правды, резервный приёмник остаётся резервом, а профиль «Минимальный» не включается автоматически — его предлагает неблокирующая полоса с кнопкой, потому что профиль это состояние райдера, а не сети (ADR-007). INV-16 и INV-17 закрывают две архитектурные ловушки: тайлы и выбор плеера не должны просочиться в `:protocol` и в UI.
+INV-8 и INV-9 держат честность OKR-1: связь, которая «есть», но показывает замороженные цифры, не считается стабильной поездкой. INV-13..INV-15 фиксируют решение OQ-1: у поездки один источник правды, резервный приёмник остаётся резервом, а режим `minimal-fallback` не включается автоматически — его предлагает неблокирующая полоса с кнопкой, потому что это состояние райдера, а не сети (ADR-007). INV-16 и INV-17 закрывают две архитектурные ловушки: тайлы и выбор плеера не должны просочиться в `:protocol` и в UI. INV-4, INV-18 и INV-19 — это одно правило раскладки, разложенное на три проверяемых утверждения: уведомление живёт только в центральной сцене, в сцене никогда не два элемента, и сцена не съедает карту, точку положения и атрибуцию (решение 2026-12-11, [EXPERIENCE.md](../initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md)).
 
 ## Shared nouns and seams
 
@@ -164,17 +173,18 @@ INV-8 и INV-9 держат честность OKR-1: связь, которая
 | Device link | BLE-соединение двух устройств | off → advertising → connected → subscribed → lost | `companion` как клиент, `primary` как сервер |
 | Telemetry frame | пакет показателей из `:protocol` | produced → delivered → applied → expired | `primary` производит, `companion` читает |
 | Ride metric | скорость, время, расстояние, средняя, максимум, заряд, статус | fresh → stale | `primary` считает, `companion` показывает |
-| GPS source | откуда берётся позиция | from-primary → own-fallback (профиль «Минимальный», без связи) → unavailable | ride session, по решению OQ-1 |
-| Screen profile | набор виджетов экрана | City, Training, Touring, Music, Minimal | `companion` |
+| GPS source | откуда берётся позиция | from-primary → own-fallback (режим `minimal-fallback`, без связи) → unavailable | ride session, по решению OQ-1 |
+| Ride layout | одна раскладка экрана: статус-строка, полоса скорости, центральная сцена, полоса карты 30% | настройки райдера: тональность карты, высокий контраст, яркость | `companion` |
+| Notification zone = center stage | единый центральный слот между скоростью и картой: старое имя зоны уведомлений теперь указывает сюда | metrics / media / notification / call — ровно один жилец | `companion` |
 | Notification event | уведомление приложения на `primary` | posted → updated → filtered → removed | `primary` |
-| Notification filter | правило «показывать или нет» | all → calls-only → favourites | `primary`, применение на `companion` |
+| Notification filter | правило «показывать или нет» | all → calls-only → favourites | `primary`, на `companion` только чтение |
 | Media session | активная медиасессия на `primary`, привязанная к активному медиа-уведомлению | active → inactive → gone | `primary` |
 | Transport command | команда плееру | queued → sent → applied → rejected | `companion` отправляет, `primary` исполняет |
 | Tethering | сетевой доступ `companion` через `primary` (BLE PAN) | off → negotiating → up → dropped | ОС обоих устройств, приложение только просит |
 | Map tile | запрошенный `companion` фрагмент карты | requested → fetched → cached → failed | `companion`, источник — внешний тайл-сервер |
 | Pairing record | связка двух устройств | unpaired → paired → revoked | оба устройства |
 
-Сопряжение даёт зашифрованную связку (INV-12): кадры между устройствами не ходят в открытом виде, а содержимое уведомлений остаётся на двух телефонах (INV-6). Активная медиасессия — та, которой принадлежит активное медиа-уведомление на `primary`: отдельного «выбранного» плеера нет (решение OQ-8, INV-17). Тайлы карты — не кадр: они идут по сети `companion`, а не через `:protocol` (INV-16).
+Сопряжение даёт зашифрованную связку (INV-12): кадры между устройствами не ходят в открытом виде, а содержимое уведомлений остаётся на двух телефонах (INV-6). Активная медиасессия — та, которой принадлежит активное медиа-уведомление на `primary`: отдельного «выбранного» плеера нет (решение OQ-8, INV-17). Тайлы карты — не кадр: они идут по сети `companion`, а не через `:protocol` (INV-16). Прежняя «зона уведомлений» — это центральная сцена: отдельного блока уведомлений на экране больше нет (решение 2026-12-11).
 
 ```mermaid
 flowchart LR
@@ -190,9 +200,9 @@ flowchart LR
   end
   subgraph C[companion on the bars]
     BC[BLE GATT client]
-    R[Ride screen profiles]
-    MP[Map]
-    NZ[Notification zone]
+    R[Ride screen layout]
+    MP[Map band 30%]
+    NZ[Center stage]
     MR[Media remote card]
   end
   N --> BS
@@ -227,23 +237,23 @@ flowchart LR
 
 **UJ-1 — Первый запуск и сопряжение.** Аня, коммьютер; старый телефон уже на руле, приложения ещё не связаны.
 Получает: работающую связку и первый экран с данными.
-Шаги: ставит `companion`, проходит онбординг разрешений (E01) → `primary` показывает код, `companion` вводит (E01) → появляется статус связи и заряд `primary` (E01) → профиль «Город» с показателями (E02).
+Шаги: ставит `companion`, проходит онбординг разрешений (E01) → `primary` показывает код, `companion` вводит (E01) → появляется статус связи и заряд `primary` (E01) → раскладка поездки с показателями (E02).
 
 **UJ-2 — Ежедневная поездка.** Аня; 25 минут до работы, телефон в кармане.
 Получает: поездку без остановок и без доставания основного телефона.
-Шаги: `companion` подключается сам при старте (E01) → интернет на руле поднимается тетерингом с `primary`, тайлы карта тянет сама (E06) → скорость, время, расстояние, карта (E02, E03) → сообщение появляется в зоне, не закрывая карту (E04) → поездка закончена, значения сбрасываются (E02).
+Шаги: `companion` подключается сам при старте (E01) → интернет на руле поднимается тетерингом с `primary`, тайлы карта тянет сама (E06) → скорость, метрики и полоса карты 30% (E02, E03) → сообщение встаёт в центральную сцену на 3 с, полоса карты остаётся видна (E04) → поездка закончена, значения сбрасываются (E02).
 
 **UJ-3 — Уведомление в дороге.** Аня едет, на `primary` приходит сообщение.
 Получает: заметный сигнал, который не мешает ехать.
-Шаги: `primary` слушает уведомления (E04) → фильтр решает, показывать ли (E04) → зона показывает иконку, отправителя и текст (E04) → зона сама сворачивается через 20 с (E04).
+Шаги: `primary` слушает уведомления (E04) → фильтр уже применён на `primary` (E04) → центральная сцена показывает иконку, отправителя и текст (E04) → карточка уходит через 3 с, следующая встаёт на её место (E04).
 
 **UJ-4 — Музыка с руля.** Аня в наушниках, плеер играет на `primary`.
 Получает: паузу и переключение трека, не доставая телефон.
-Шаги: плеер играет на `primary` (вне продукта) → `companion` показывает карточку сессии, которой принадлежит активное медиа-уведомление, с треком и исполнителем (E05, OQ-8) → нажатие на руле уходит командой и применяется (E05) → звук остаётся на `primary` (INV-3).
+Шаги: плеер играет на `primary` (вне продукта) → `companion` показывает карточку сессии, которой принадлежит активное медиа-уведомление, с треком и исполнителем (E05, OQ-8) → нажатие на руле уходит командой и применяется (E05) → карточка сворачивается в полоску через 8 с и разворачивается касанием, пауза её не скрывает (E05) → звук остаётся на `primary` (INV-3).
 
 **UJ-5 — Разрыв связи.** Аня выехала из зоны, BLE порвался.
 Получает: экран, который не врёт и не блокируется.
-Шаги: значения помечаются stale (E02, INV-8) → экран остаётся на месте без диалога (INV-9) → в профиле «Минимальный» позиция берётся с собственного приёмника `companion`, пока связи нет (INV-14) → `companion` переподключается сам (E01) → значения снова приходят с `primary`, резерв гаснет, метка stale снимается (INV-13, INV-15).
+Шаги: значения помечаются stale (E02, INV-8) → экран остаётся на месте без диалога (INV-9) → в режиме `minimal-fallback` позиция берётся с собственного приёмника `companion`, пока связи нет (INV-14) → `companion` переподключается сам (E01) → значения снова приходят с `primary`, резерв гаснет, метка stale снимается (INV-13, INV-15).
 
 ## Initiatives
 
@@ -252,13 +262,13 @@ flowchart LR
 | INIT | Направление | Что даёт райдеру | CAP | Epics | OKR |
 |---|---|---|---|---|---|
 | INIT-01 | Ride session | Два телефона связаны, передают показатели сами и дают рулю интернет | CAP-1, CAP-2, CAP-7 | E01, E02, E06 | OKR-1, OKR-2, OKR-4 |
-| INIT-02 | Ride display | Крупные показатели, профили, карта, читаемость на солнце | CAP-3, CAP-4 | E02, E03 | OKR-2, OKR-3 |
-| INIT-03 | Notification zone | Уведомление видно и не закрывает данные поездки | CAP-5 | E04 | OKR-6 |
+| INIT-02 | Ride display | Крупная скорость, единая раскладка, полоса карты 30%, читаемость на солнце | CAP-3, CAP-4 | E02, E03 | OKR-2, OKR-3 |
+| INIT-03 | Notification zone | Уведомление видно в центральной сцене и не закрывает карту целиком | CAP-5 | E04 | OKR-6 |
 | INIT-04 | Media remote | Музыкой управляют с руля, звук остаётся в наушниках | CAP-6 | E05 | OKR-5, OKR-7 |
 
 ## Requirements
 
-Контракт уровня инициативы: каждый эпик уточняет своё в `prd-epic`, здесь — то, что обязано держаться на уровне продукта. Формулировки EARS, английский, чтобы Sofia цитировала их без перевода. Номера выданы один раз и не перенумеровываются: решения от 2026-12-09 добавили R25..R29 в свои группы.
+Контракт уровня инициативы: каждый эпик уточняет своё в `prd-epic`, здесь — то, что обязано держаться на уровне продукта. Формулировки EARS, английский, чтобы Sofia цитировала их без перевода. Номера выданы один раз и не перенумеровываются: решения от 2026-12-09 добавили R25..R29, решения от 2026-12-11 — R30..R36 в свои группы.
 
 ### INIT-01 — Ride session
 
@@ -281,23 +291,27 @@ flowchart LR
 
 Эпики: E02, E03. CAP: CAP-3, CAP-4.
 
-- **R8 — Profiles:** The companion shall offer five screen profiles: City, Training, Touring, Music, and Minimal.
-- **R9 — City values:** WHILE the City profile is shown, the companion shall show the current speed, the elapsed time, the distance, and the clock.
+- **R8 — Ride layout:** The companion shall offer one ride layout with rider settings: map tone, high contrast, and brightness.
+- **R9 — Ride values:** WHILE the ride layout is shown, the companion shall show the current speed, the elapsed time, the distance, and the clock.
 - **R10 — Theme:** The companion shall offer a dark theme and a high-contrast mode for daylight.
-- **R11 — Position on map:** WHILE the City or Touring profile is shown, the companion shall render the current position on a map.
+- **R11 — Position on map:** WHILE the ride layout is shown, the companion shall render the current position on the map band.
 - **R12 — Position from primary:** WHILE the BLE link is up, the companion shall take its position from the primary.
 - **R13 — Device status:** The companion shall show both battery levels and the link and GPS status.
+- **R30 — Speed floor:** WHILE a card occupies the center stage, the companion shall keep the speed at 60sp or larger.
+- **R31 — Map tone:** The companion shall apply the rider's map tone setting independently of the system theme.
+- **R33 — Map band height:** The companion shall keep the map band at 30% of the content height at every state.
 
 ### INIT-03 — Notification zone
 
 Эпики: E04. CAP: CAP-5.
 
-- **R14 — Zone placement:** The companion shall render notifications in a dedicated zone outside the map area.
-- **R15 — Zone content:** WHEN the companion shows a notification, the zone shall show the app icon, the sender, and the text.
-- **R16 — Auto collapse:** WHEN the rider leaves a notification untouched for 20 s, the companion shall collapse it to one line.
-- **R17 — Filters:** The companion shall offer three notification filters: all apps, calls only, and favourite contacts.
-- **R18 — Missed calls:** WHEN a call is missed on the primary, the companion shall show it in the notification zone.
+- **R14 — Zone placement:** The companion shall render notifications in the single center stage, overlapping the map band by at most 27% of its height.
+- **R15 — Zone content:** WHEN the companion shows a notification, the companion shall show the app icon, the sender, and the text.
+- **R16 — Notification timing:** WHEN the companion shows a notification, the companion shall hide it after 3 s.
+- **R17 — Filters:** The companion shall display three notification filters set on the primary: all apps, calls only, and favourite contacts.
+- **R18 — Missed calls:** WHEN a call is missed, the companion shall show it in the center stage for 8 s.
 - **R19 — Dismiss scope:** WHEN the rider dismisses a notification on the companion, the primary shall keep the notification.
+- **R32 — Missed-call chip:** WHILE a missed call stays unacknowledged, the companion shall show a chip in the status rail.
 
 ### INIT-04 — Media remote
 
@@ -306,10 +320,13 @@ flowchart LR
 - **R20 — Transport controls:** WHEN the rider taps play, pause, next, or previous on the companion, the primary shall apply the command.
 - **R21 — Metadata:** WHILE a media session is active on the primary, the companion shall show the title, the artist, and the player name.
 - **R22 — Missing metadata:** IF the media session reports no metadata, THEN the companion shall show the transport controls with an unknown-track label.
-- **R23 — Card placement:** The companion shall show the media card outside the map area.
+- **R23 — Card placement:** The companion shall show the media card in the same center stage, overlapping the map band by at most 27% of its height.
 - **R24 — No audio on companion:** The companion shall not hold an audio stream or request audio focus.
 - **R28 — Notification-bound session:** The companion shall control the session that owns the active media notification on the primary.
 - **R29 — No active player:** IF no media session is active, THEN the companion shall show a no-active-player state.
+- **R34 — Media card visible:** WHILE the media session is active and nothing higher occupies center stage, the companion shall keep the media surface visible as card or strip.
+- **R35 — Media card collapse:** WHEN the full media card stays for 8 s, the companion shall collapse it to a strip.
+- **R36 — Media card expand:** WHEN the rider taps the media strip, the companion shall expand the full media card.
 
 ## Capabilities Matrix
 
@@ -317,9 +334,9 @@ flowchart LR
 |---|---|---|---|
 | CAP-1 | Device session: сопряжение, подключение, переподключение, состояние связи | E01 | OKR-1, OKR-4 |
 | CAP-2 | Ride metrics and telemetry: показатели и их доставка кадрами | E01, E02 | OKR-2, OKR-4 |
-| CAP-3 | Map and position: карта, позиция с `primary`, резервный приёмник в «Минимальном» | E03 | OKR-2, OKR-3 |
-| CAP-4 | Screen profiles and legibility: профили, тёмная тема, контраст | E02 | OKR-3 |
-| CAP-5 | Notification zone: приём, фильтрация и показ уведомлений | E04 | OKR-6 |
+| CAP-3 | Map and position: полоса карты 30%, позиция с `primary`, резервный приёмник в режиме `minimal-fallback` | E03 | OKR-2, OKR-3 |
+| CAP-4 | Screen layout and legibility: одна раскладка, настройки райдера, тёмная тема, контраст | E02 | OKR-3 |
+| CAP-5 | Notification stage: приём, показ и тайминги уведомлений | E04 | OKR-6 |
 | CAP-6 | Media remote: команды, метаданные, карточка плеера | E05 | OKR-5, OKR-7 |
 | CAP-7 | Companion internet: BLE-тетеринг с `primary` на сетевом уровне | E06 | OKR-3 |
 
@@ -348,55 +365,64 @@ flowchart LR
 ### E02: Ride screen
 
 **CAP:** CAP-2, CAP-4. **Для кого:** для райдера, который смотрит на руль, а не на телефон в кармане.
-**Проверяемый итог:** на эталонном устройстве профиль «Город» показывает скорость, время и расстояние, обновляется не реже 1 Гц, помечает значения stale через 3 с без кадров и остаётся читаемым на солнце в высококонтрастном режиме.
+**Проверяемый итог:** на эталонном устройстве раскладка поездки показывает скорость, метрики и полосу карты ровно 30%; центральная сцена держит ровно один элемент по приоритету звонок → уведомление → плеер → метрики, скорость переключается между 148sp и 60sp, значения помечаются stale через 3 с без кадров, а настройки райдера переживают перезапуск.
 **OKR:** OKR-2, OKR-3, OKR-4. **Зависит от:** E01.
 **Arch:** ADR-007, ADR-010.
 
 **Saved for this epic:**
-- пять профилей: Город, Тренировка, Туризм, Музыка, Минимальный;
-- тёмная тема и высококонтрастный режим с контрастом по INV-10;
+- одна раскладка `ride`: статус-строка, полоса скорости с двумя ступенями, центральная сцена, полоса карты 30% с растворением верхних 48dp; вёрстка — [DESIGN.md](../initiative-velocompanion/ux-system-companion-screen/DESIGN.md), поведение — [EXPERIENCE.md](../initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md);
+- ступени скорости: 148sp, когда центральная сцена свободна или в ней только полоска плеера, и 60sp, когда в сцене полная карточка (C-9, R30);
+- настройки райдера: тональность карты (тёмная или светлая, независимо от темы интерфейса), высокий контраст, яркость;
+- «Минимальный» — не профиль, а режим деградации `minimal-fallback`: включается кнопкой в полосе «связи нет», автопереключения нет (INV-14, ADR-007);
+- тёмная тема всегда; high-contrast снимает прозрачности и утолщает линии, контраст значений держится по INV-10;
 - крупные значения, читаемые в перчатках и на солнце; портретная ориентация (решение A-9);
-- индикаторы заряда обоих устройств и статуса GPS;
+- статус-строка: связь и возраст кадра, заряды обоих устройств, GPS, часы;
 - история поездок не хранится (решение A-3).
 
 ### E03: Map and position
 
 **CAP:** CAP-3. **Для кого:** для туриста и коммьютера, которым важно, где они, а не только как быстро.
-**Проверяемый итог:** позиция на карте двигается вместе с поездкой, карта не перекрывает зону уведомлений и карточку плеера; при потере связи появляется неблокирующая полоса с кнопкой «Минимальный + свой GPS», профиль сам не переключается, а без интернета карта показывает явное «нет карты», а не пустой экран.
+**Проверяемый итог:** позиция на карте двигается вместе с поездкой; карточка центральной сцены налезает на полосу карты не больше 27% её высоты, точка положения и атрибуция видны всегда; при потере связи появляется неблокирующая полоса с кнопкой «Минимальный + свой GPS», режим сам не включается, а без интернета карта показывает явное «нет карты».
 **OKR:** OKR-2, OKR-3. **Зависит от:** E02 (место под карту) и E06 (интернет на руле); позиция приходит с `primary` (решение OQ-1).
 **Arch:** ADR-013, ADR-007.
 
 **Saved for this epic:**
-- мини-карта или полноэкранная по выбору райдера;
+- полоса карты — ровно 30% высоты контента, без перетаскивания границы и без «туристического» расширения (R33);
 - линия текущей поездки из точек сессии, без записи в память;
-- позиция только с `primary` (INV-13, INV-15); резервный приёмник `companion` живёт в профиле «Минимальный» и только пока связи нет (INV-14);
-- профиль «Минимальный» не включается автоматически: полоса «связи нет · N с» предлагает одну кнопку «Минимальный + свой GPS», решение остаётся за райдером (ADR-007);
+- позиция только с `primary` (INV-13, INV-15); резервный приёмник `companion` живёт в режиме `minimal-fallback` и только пока связи нет (INV-14);
+- режим `minimal-fallback` не включается автоматически: полоса «связи нет · N с» предлагает одну кнопку «Минимальный + свой GPS», решение остаётся за райдером (ADR-007);
 - тайлы `companion` тянет сам через тетеринг (R27, INV-16); без интернета — состояние «нет карты» по INV-5 и решению A-7.
 
 ### E04: Notification zone
 
 **CAP:** CAP-5. **Для кого:** для райдера, который не должен останавливаться из-за сообщения и не должен терять карту из-за него.
-**Проверяемый итог:** сообщение, пришедшее на `primary`, появляется в зоне `companion` за время по OKR-6, не перекрывая карту, и сворачивается само; фильтр «только звонки» пропускает звонки и молчит про остальное.
-**OKR:** OKR-6, OKR-7. **Зависит от:** E01 (онбординг доступа к уведомлениям) и E02 (экран, в котором живёт зона).
+**Проверяемый итог:** сообщение, пришедшее на `primary`, появляется в центральной сцене за время по OKR-6, налезает на полосу карты не больше 27% её высоты, держится 3 с, а пропущенный звонок — 8 с с чипом «!» в статус-строке; следующая карточка встаёт на место предыдущей, двух элементов в центре не бывает.
+**OKR:** OKR-6, OKR-7. **Зависит от:** E01 (онбординг доступа к уведомлениям) и E02 (раскладка, в которой живёт сцена).
 **Arch:** ADR-009.
 
 **Saved for this epic:**
-- свёртывание через 20 с и повторное появление при обновлении;
-- фильтры: все приложения, только звонки, избранные контакты;
-- пропущенные звонки как отдельный тип события;
-- свёртывание на `companion` не снимает уведомление на `primary` (решение A-5).
+- одна карточка за раз, 3 с от полной непрозрачности; пропущенный звонок — 8 с и чип «!» в статус-строке до касания (R16, R18, R32);
+- очередь до 5 ожидающих, при переполнении отбрасывается самое старое ожидающее, на карточке чип «+N ещё»; свёрнутой строки в v1 нет (ADR-009);
+- налезание на полосу карты — не больше 27% её высоты, то есть 64dp на эталонном экране 780dp (R14, INV-19);
+- свёрнутой строки в v1 нет; повторное появление при обновлении того же уведомления сохраняется (C-7);
+- фильтр настраивается только на `primary`; на `companion` он только отображается, кадра настроек в `:protocol` v1 нет и не будет (R17, C-6);
+- звонок идёт вне очереди и прерывает текущую карточку;
+- сворачивание на `companion` не снимает уведомление на `primary` (решение A-5).
 
 ### E05: Media remote
 
 **CAP:** CAP-6. **Для кого:** для райдера в наушниках, которому нужны пауза и переключение трека без остановки.
-**Проверяемый итог:** play, pause, следующий и предыдущий трек применяются к сессии активного медиа-уведомления на `primary` за время по OKR-5, карточка показывает трек, исполнителя и плеер, при отсутствии сессии видно «нет активного плеера», а на `companion` нет ни аудиопотока, ни аудиофокуса.
+**Проверяемый итог:** play, pause, следующий и предыдущий трек применяются к сессии активного медиа-уведомления на `primary` за время по OKR-5; медиа-поверхность видна, пока сессия активна и центр не занят элементом выше по приоритету, пауза её не скрывает, а уходит она только когда сессия уничтожена или снято медиа-уведомление; полная карточка живёт 8 с, только она держит ступень B, после чего сворачивается в полоску, которая центр не занимает и разворачивается касанием; на `companion` нет ни аудиопотока, ни аудиофокуса.
 **OKR:** OKR-5, OKR-7. **Зависит от:** E01 (канал команд) и E02 (место под карточку). Входит в первый релиз: сроков нет, ничего не режем (решение OQ-11).
 **Arch:** ADR-008.
 
 **Saved for this epic:**
 - только play, pause, следующий и предыдущий; громкость и обложка — второй этап (решение OQ-7);
-- одна карточка на сессию активного медиа-уведомления; списка сессий и выбора плеера нет (решение OQ-8, INV-17, R28);
-- нет активной сессии — состояние «нет активного плеера» (R29);
+- карточка принадлежит сессии активного медиа-уведомления; списка сессий и выбора плеера нет (решение OQ-8, INV-17, R28);
+- пауза не скрывает карточку (C-4): уход только при уничтожении сессии или снятии медиа-уведомления (ADR-008);
+- полная карточка держит ступень B 8 с, потом сворачивается в полоску; полоска — это видимость плеера, но центральную сцену она не занимает, поэтому скорость возвращается на ступень A 148sp (C-9, решение владельца 2026-12-11);
+- уведомление или звонок прячут плеер целиком, без полоски; после очереди плеер возвращается с актуальным треком;
+- нет сессии вовсе — «нет активного плеера» показывается по кнопке плеера на 3 с (R29);
 - крупные кнопки под перчатки и тактильная отдача;
 - понятная надпись при отсутствии метаданных (R22).
 
@@ -421,7 +447,7 @@ flowchart LR
 
 | ID | Решение | Влияет на |
 |---|---|---|
-| OQ-1 | `primary` — единственный источник правды по поездке: скорость, дистанция, время сессии. Локальный GPS `companion` — опциональный резерв: только профиль «Минимальный» и только пока связи нет. Источники не смешиваются никогда. Профиль не переключается сам: переход предлагается неблокирующей полосой с кнопкой (ADR-007). | INV-13, INV-14, INV-15, R12, E02, E03 |
+| OQ-1 | `primary` — единственный источник правды по поездке: скорость, дистанция, время сессии. Локальный GPS `companion` — опциональный резерв: только режим деградации `minimal-fallback` и только пока связи нет. Источники не смешиваются никогда. Режим не переключается сам: переход предлагается неблокирующей полосой с кнопкой (ADR-007). | INV-13, INV-14, INV-15, R12, E02, E03 |
 | OQ-2 | BLE-тетеринг — приоритетный способ интернета на `companion`. Wi-Fi-точка доступа — ручной резерв, пользователь настраивает её вне приложения; приложение её не поднимает. | R25, R26, CAP-7, E06, OKR-3 |
 | OQ-3 | Только Android в первой версии; iOS вне выреза. | Scope, «Никогда» |
 | OQ-4 | Бесплатно с премиумом: связка, экран, уведомления и медиапульт бесплатны; платными будут будущие расширения — офлайн-карты, датчики, запись трека. Аккаунтов и сервера нет (INV-6). | Scope, риски |
@@ -433,15 +459,18 @@ flowchart LR
 | OQ-10 | Тайлы карта тянет сама через свой интернет; интернет приходит с `primary` на сетевом уровне (OQ-2), а не кадрами в `:protocol`. Тайлов в `:protocol` нет и не будет. Следствие: тетеринг входит в MVP, иначе карта в E03 не работает. | INV-16, R27, CAP-7, E06, E03, A-7 |
 | OQ-11 | Сроков нет; ничего не режем и не сдвигаем, E05 остаётся в первом релизе. Порядок E01 → E02 → E04 → E05 → E06 → E03 — это порядок сборки, а не рычаг по срокам. | A-6, Epic map |
 | OQ-12 | Исключение из оптимизации батареи: приложение не объявляет restricted-разрешение `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, а ведёт райдера в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS` (решение владельца продукта 2026-12-09, архитектурное противоречие C-1, ADR-010). | E01, ADR-010 |
+| OQ-13 | Layout of the companion screen locked to speed / center stage / 30% map; one item at a time; media card collapses to a strip after 8 s and the strip does not occupy center stage, so the speed returns to 148sp; missed call 8 s + chip; notification filter set on primary only (решения владельца продукта 2026-12-11, [UX-контракт](../initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md), противоречия C-9 и C-10). | INV-4, INV-18, INV-19, R8, R14, R16, R17, R23, R30..R36, OKR-7 |
 
 **Риски инициативы.**
 
 | Риск | Что затронет | Что делаем |
 |---|---|---|
 | Тетеринг не поднимается на старых вендорах или молча рвётся | E06, E03, OKR-3 | E06 показывает явное «нет карты» и ведёт к системному экрану тетеринга; проверка PAN на эталонном старом устройстве (ADR-012) |
-| Тетеринг тянет батарею `companion` | OKR-3 | замер OKR-3 идёт с тетерингом; профиль «Минимальный» как резерв |
+| Тетеринг тянет батарею `companion` | OKR-3 | замер OKR-3 идёт с тетерингом; режим `minimal-fallback` как резерв |
 | BLE рвётся и не поднимается сам на старых Android | OKR-1, вся инициатива | автопереподключение и INV-8/INV-9 в E01; чек-лист настроек энергосбережения |
 | `companion` не доживает поездку | OKR-3 | замеры на стенде в E02 и E03, частота кадров и яркость как рычаги |
+| Райдер не замечает сворачивания: полоска читается как «плеер пропал», а не как свёрнутое состояние | OKR-7, E05 | проверка на пилоте: читается ли полоска, очевидно ли, что касание разворачивает; микрокопия и вес полоски правятся в E05, ступень A и освобождение центра — уже решение владельца, не вопрос прототипа |
+| Фильтр уведомлений меняется только на `primary`, а руль под рукой | R17, E04 | в шторке настроек состояние только для чтения с подсказкой «меняется на основном телефоне»; проверка на пилоте |
 | Нет доступа к уведомлениям или он отозван | CAP-5 | онбординг и явное состояние по INV-5, деградация без блокировки |
 | Сторонние плееры ведут себя нестандартно | CAP-6 | R22 как запасной путь, тесты на трёх популярных плеерах в E05 |
 | Приватность уведомлений | доверие к продукту | INV-6 и INV-7, всё остаётся на двух устройствах |
