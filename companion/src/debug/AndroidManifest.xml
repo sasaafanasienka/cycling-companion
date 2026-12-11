@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Только debug-сборка.
+
+  1. `DebugRideInitializer` регистрирует фейковый источник кадров до старта UI —
+     в release этого класса нет, поэтому приборная панель не может показать
+     выдуманные числа.
+  2. Экран поездки экспортируется, чтобы эмулятор мог открыть его напрямую с
+     флагами `demo_card`, `version_incompatible` и `no_link` и снять обе ступени,
+     развёрнутую строку и несовместимые версии.
+
+  В release активность остаётся `android:exported="false"`, провайдера нет, и
+  попасть на экран можно только из оболочки — а она показывает кнопку лишь
+  когда источник зарегистрирован.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name=".ui.RideActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+
+        <provider
+            android:name=".app.DebugRideInitializer"
+            android:authorities="${applicationId}.debug-ride"
+            android:exported="false" />
+    </application>
+
+</manifest>

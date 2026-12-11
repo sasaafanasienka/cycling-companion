@@ -58,8 +58,8 @@ The ride screen appears whole and without a link: four bands, the dark theme on 
 - **E02-REQ-30 — Notification hides media:** WHEN a notification resident arrives while media is shown, the companion shall hide the full card and the strip. (INV-18, ADR-008)
 - **E02-REQ-31 — One transition:** The companion shall run no more than one center-stage transition at a time.
 - **E02-REQ-32 — Loser never partial:** WHILE a resident holds the center stage, the companion shall not render the losing resident partially or beside it.
-- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms.
-- **E02-REQ-34 — Card entry:** WHEN a resident enters the center stage, the companion shall fade it in over 180ms with an 8dp rise.
+- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms (`STAGE_ENTER_MS`).
+- **E02-REQ-34 — Card entry without a loser:** WHEN a resident enters the center stage with no departing resident, the companion shall fade it in over 180ms with an 8dp rise (`CARD_ENTER_MS`).
 - **E02-REQ-35 — Return in previous size:** WHEN the last higher resident leaves, the companion shall restore the previous resident after 600ms in its previous size.
 - **E02-REQ-36 — Metrics by default:** WHILE nothing higher is active, the companion shall render the metrics row in the center stage.
 - **E02-REQ-37 — Stage never empty:** The companion shall never render the center stage empty.
@@ -67,7 +67,7 @@ The ride screen appears whole and without a link: four bands, the dark theme on 
 - **E02-REQ-39 — Card material:** The companion shall fill a card with the surface-over-map token at 0.92 opacity and a 1dp hairline border.
 - **E02-REQ-40 — Card centre:** The companion shall place the card centre 48dp below the screen centre.
 - **E02-REQ-41 — Card max height:** The companion shall cap the card height at 360dp.
-- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom at or above the map top plus 64dp.
+- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom no deeper than the overlap limit below the map top.
 - **E02-REQ-43 — Card shadow:** The companion shall draw a card shadow of 0 8dp 24dp at 45% black.
 - **E02-REQ-44 — Forbidden in stage:** The companion shall not render a dialog, confirmation, banner, or connection error in the center stage. (INV-4)
 - **E02-REQ-45 — Settings over call:** WHILE a call resident is shown, the companion shall not open the settings sheet.
@@ -78,7 +78,7 @@ The ride screen appears whole and without a link: four bands, the dark theme on 
 - **E02-REQ-79 — Distance format:** The companion shall show the distance in kilometres with one decimal and full units.
 - **E02-REQ-80 — Average derived:** The companion shall compute the average speed as distance divided by elapsed from primary frames. (AD-7)
 - **E02-REQ-81 — Derived marked:** The companion shall mark the average speed as derived in the accessibility semantics.
-- **E02-REQ-82 — Two columns:** WHILE the width is below 340dp, the companion shall show two columns and drop the average first.
+- **E02-REQ-82 — Two columns:** WHILE the screen width is below 340dp, the companion shall show two columns and drop the average first.
 - **E02-REQ-83 — Values from primary:** The companion shall take speed, distance, and elapsed time only from telemetry frames. (INV-13)
 - **E02-REQ-84 — No own metrics:** The companion shall not compute distance, speed, or elapsed time from its own sensors. (E02-INV-3)
 - **E02-REQ-85 — Metrics hidden:** WHILE a full-size card occupies the center stage, the companion shall hide the metrics row entirely.
@@ -104,40 +104,48 @@ The ride screen appears whole and without a link: four bands, the dark theme on 
 - Must not change: the pairing screen in `CompanionActivity` and `CompanionPairingGraph`; the ride screen is a second surface the shell opens, not a replacement for pairing.
 - Must not change: `:protocol` and its frame catalog; the screen consumes frames and adds no field.
 - Boundary: the map band is a reserved empty band here; its 30%, fade, placeholder and zones are story 3.
-- Boundary: the settings sheet opens from the clock in story 6; this story only places the clock.
+- Boundary: the settings sheet opens from the clock in story 6; this story places the clock and leaves it unwired, so it draws no target and opens nothing.
+- Boundary: the fallback button in the expanded rail is placed but not wired; its handler and the `minimal-fallback` mode arrive in story 7.
 - Boundary: stale marking is story 5 and the awaiting-data dash is story 7; this story renders the zero state that `E02-REQ-135` names before the first frame.
 - Waits on the stand: `OKR-4` and `OKR-2` are measured in story 8 and closed on two phones (`E02-AS-5`).
 
 ## Verification
 
-Gates V1 and V2, level **both**. The JVM tests cover the stage rule, the arbitration, the band arithmetic, the metric formats and every rail state on injected frames and an injected clock. The emulator screenshots cover what only a rendered screen shows: both stages, a three-digit value, the zero, the four bands and the dark theme under a light system theme.
+Gates V1 and V2, level **both**. The JVM tests cover the stage rule, the arbitration, the band arithmetic, the metric formats and every rail state, including which rail targets are actually wired: the clock and the fallback button are laid out but carry no handler until s06 and s07, so the rail keeps the clock as plain text and draws no fallback button. The emulator screenshots cover what only a rendered screen shows: both stages, a three-digit value, the zero, the four bands and the dark theme under a light system theme.
 
-| Case / ID | Input / Condition | Expected Observable Output | Check Method |
-| --- | --- | --- | --- |
-| E02-REQ-12, E02-REQ-13 | The metrics row in the stage, then a full-size card | 148sp in a 260dp band, then 60sp in a 92dp band, swapped inside 120ms | JVM stage test and one emulator screenshot per stage |
-| E02-REQ-14, E02-REQ-15, E02-REQ-16, E02-REQ-157 | Strip only, chip only, a value too wide for 148sp | Stage A stays with the strip and the chip; the value shrinks, then takes stage B geometry at 60sp | JVM stage-rule test |
-| E02-REQ-19, E02-REQ-24, E02-REQ-25, E02-REQ-26, E02-REQ-158 | 104 km/h, 0 km/h, a 1.3x font scale | Three digits without shortening, `0` alone at ride start, never below 60sp, no clipped or ellipsized digit | Emulator screenshots and a JVM fit test |
-| E02-REQ-17, E02-REQ-18, E02-REQ-20, E02-REQ-21, E02-REQ-22, E02-REQ-23 | A stage swap with reduce motion on, the unit, tabular digits | Opacity crossfade within 120ms, no motion with reduce motion, the unit in the accent at 20sp and 14sp, tabular figures without leading zeros, one line | JVM animation test and an emulator screenshot |
-| E02-REQ-27, E02-REQ-28, E02-REQ-29 | Metrics 100, media 700, notification 800, call 900 arriving in turn | Exactly one resident; the call replaces the current one within 120ms | JVM arbitration test on an injected clock |
-| E02-REQ-31, E02-REQ-32, E02-REQ-33, E02-REQ-34, E02-REQ-35 | One resident replaces another, then the higher one leaves | The loser exits for 180ms, the winner enters for 120ms with an 8dp rise, and the previous resident returns after 600ms in its previous size; never two transitions at once | JVM arbitration test |
-| E02-REQ-36, E02-REQ-37, E02-REQ-46 | Nothing higher is active | The metrics row holds the stage, the stage is never empty, and every resident carries kind, priority, size class and source | JVM test |
-| E02-REQ-38, E02-REQ-39, E02-REQ-40, E02-REQ-41, E02-REQ-42, E02-REQ-43 | A test-only full-size card | 328dp wide, 28dp radius, `surface-over-map` at 0.92 with a 1dp hairline, centre 48dp below the screen centre, height capped at 360dp, bottom at or above `navTop + 64dp`, shadow 0 8dp 24dp at 45% black | JVM measurement test and an emulator screenshot |
-| E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06 | Light system theme, gesture bar, 780dp content height | Four bands edge to edge, the rail below the system status bar, 16dp margins, a 12dp gap, portrait, no scroll and no drag | Emulator screenshots |
-| E02-REQ-07, E02-REQ-08, E02-REQ-09 | Any state | Every colour and size from the theme tokens, the accent only on the unit, active controls and the route line, the dark theme under a light system theme | Theme test and an emulator screenshot |
-| E02-REQ-10, E02-REQ-11, E02-REQ-44, E02-REQ-45 | A tap on the speed, a call resident shown, a link drop | No reaction on the speed, no dialog, toast, snackbar or overlay above the bands, no settings sheet while the call shows, no connection error in the stage | JVM interaction test |
-| E02-REQ-76, E02-REQ-77, E02-REQ-78, E02-REQ-79, E02-REQ-80, E02-REQ-81, E02-REQ-82 | 1:12 and 24,8 km at 360dp width, then at 320dp | `1:12`, `24,8 км`, the average from distance over elapsed and marked derived in semantics, two columns below 340dp with the average dropped first | JVM format test |
-| E02-REQ-83, E02-REQ-84, E02-REQ-85 | Frames only, then a full-size card | Values change only with a frame; a card hides the metrics row entirely | JVM test and an emulator screenshot |
-| E02-REQ-86, E02-REQ-87, E02-REQ-88, E02-REQ-89, E02-REQ-90, E02-REQ-91 | Live, stale and no-link states, `P 84` and `C 61`, `C 12` | 32dp rail, 8dp dot in green, amber or red, frame age in whole seconds from 3 s, batteries as `P nn` and `C nn` with the danger token below 15%, GPS as no fix, 2D or 3D | JVM state test and an emulator screenshot |
-| E02-REQ-92, E02-REQ-93, E02-REQ-94, E02-REQ-95, E02-REQ-96 | A tap on the clock, no media pipeline, no missed call | The sheet opens from the clock, no 44dp player button without a pipeline, the 28dp chip slot with a 44dp target stays reserved and empty, and taps elsewhere in the rail do nothing | JVM interaction test |
-| E02-REQ-97, E02-REQ-98, E02-REQ-99, E02-REQ-100 | Link down, then incompatible versions | 72dp rail with «Связи нет · N с» and one 48dp button, the map band still 30%, the rail never covered, and «Версии несовместимы» when the ranges do not overlap | JVM state test and an emulator screenshot |
+| Case / ID | Input / Condition | Expected Observable Output | State | Check Method |
+| --- | --- | --- | --- | --- |
+| E02-REQ-12, E02-REQ-13 | The metrics row in the stage, then a full-size card | 148sp in a 260dp band, then 60sp in a 92dp band, swapped inside 120ms | delivered | JVM stage test and one emulator screenshot per stage |
+| E02-REQ-14, E02-REQ-15, E02-REQ-16, E02-REQ-157 | Chip visible, a value too wide for 148sp | The stage follows the resident kind only: the chip keeps stage A; a value that does not fit shrinks, then takes stage B geometry at 60sp | partial: the rule is delivered and proven on the compact residents that exist; the strip that `E02-REQ-15` names arrives in s02 | JVM stage-rule test |
+| E02-REQ-19, E02-REQ-24, E02-REQ-25, E02-REQ-26, E02-REQ-158 | 104 km/h, 0 km/h, a 1.3x font scale | Three digits without shortening, `0` alone at ride start, never below 60sp, no clipped or ellipsized digit | delivered | Emulator screenshots and a JVM fit test |
+| E02-REQ-17, E02-REQ-18, E02-REQ-20, E02-REQ-21, E02-REQ-22, E02-REQ-23 | A stage swap with reduce motion on, the unit, tabular digits | Opacity crossfade within 120ms, no motion with reduce motion, the unit in the accent at 20sp and 14sp, tabular figures without leading zeros, one line | delivered | JVM animation test and an emulator screenshot |
+| E02-REQ-27, E02-REQ-28, E02-REQ-29 | Metrics 100, media 700, notification 800, call 900 arriving in turn | Exactly one resident; the call replaces the current one within 120ms | delivered | JVM arbitration test on an injected clock |
+| E02-REQ-30 | A notification resident arrives while a media card holds the stage | The media card loses the stage and is never drawn beside the notification; the strip band that s02 lays out is hidden by the same request | partial: the media card loses the stage; the strip band lands in s02 | JVM arbitration test |
+| E02-REQ-31, E02-REQ-32, E02-REQ-33, E02-REQ-34, E02-REQ-35 | One resident replaces another, then the higher one leaves | On a swap the loser exits for 180ms and the winner enters for 120ms (`STAGE_ENTER_MS`); an entry with no departing resident — the return after 600ms — fades in over 180ms (`CARD_ENTER_MS`) with an 8dp rise; the previous resident returns in its previous size; never two transitions at once | delivered | JVM arbitration test |
+| E02-REQ-36, E02-REQ-37, E02-REQ-46 | Nothing higher is active | The metrics row holds the stage, the stage is never empty, and every resident carries kind, priority, size class and source | delivered | JVM test |
+| E02-REQ-38, E02-REQ-39, E02-REQ-40, E02-REQ-41, E02-REQ-42, E02-REQ-43 | A test-only full-size card | 328dp wide, 28dp radius, `surface-over-map` at 0.92 with a 1dp hairline, centre 48dp below the screen centre, height capped at 360dp, bottom no deeper than the overlap limit (27% of the band, 63dp at the 780dp reference), shadow 0 8dp 24dp at 45% black | delivered | JVM measurement test and an emulator screenshot |
+| E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06 | Light system theme, gesture bar, 780dp content height | Four bands edge to edge, the rail below the system status bar, 16dp margins, a 12dp gap, portrait, no scroll and no drag | delivered | Emulator screenshots |
+| E02-REQ-07, E02-REQ-08, E02-REQ-09 | Any state | Every colour and size from the theme tokens, the accent only on the unit, active controls and the route line, the dark theme under a light system theme | delivered | Theme test and an emulator screenshot |
+| E02-REQ-10, E02-REQ-11, E02-REQ-44 | A tap on the speed, a call resident shown, a link drop | No reaction on the speed, no dialog, toast, snackbar or overlay above the bands, no connection error in the stage | delivered | JVM interaction test |
+| E02-REQ-45 | A call resident shown, the rider tries to open settings | No settings sheet opens while a call holds the stage | vacuous until s06: there is no sheet to open yet, and the rule is re-proven in s06 with the call resident present | deferred to s06 |
+| E02-REQ-76, E02-REQ-77, E02-REQ-78, E02-REQ-79, E02-REQ-80, E02-REQ-81, E02-REQ-82 | 1:12 and 24,8 km at 360dp width, then at 320dp | `1:12`, `24,8 км`, the average from distance over elapsed and marked derived in semantics, two columns below a 340dp screen width with the average dropped first | delivered | JVM format test |
+| E02-REQ-83, E02-REQ-84, E02-REQ-85 | Frames only, then a full-size card | Values change only with a frame; a card hides the metrics row entirely | delivered | JVM test and an emulator screenshot |
+| E02-REQ-86, E02-REQ-87, E02-REQ-88, E02-REQ-89, E02-REQ-90, E02-REQ-91 | Live, stale and no-link states, `P 84` and `C 61`, `C 12` | 32dp rail, 8dp dot in green, amber or red, frame age in whole seconds from 3 s, batteries as `P nn` and `C nn` with the danger token below 15%, GPS as no fix, 2D or 3D | delivered | JVM state test and an emulator screenshot |
+| E02-REQ-92 | A tap on the clock with no handler yet | The clock is shown as text and is not a target; no settings sheet opens | placed, not wired (s06): the sheet and the clock action arrive in s06 | JVM rail test (`targets exist only where a handler is wired`) and an emulator screenshot |
+| E02-REQ-93, E02-REQ-94, E02-REQ-95, E02-REQ-96 | No media pipeline, no missed call, taps outside the wired targets | No 44dp player button without a pipeline, the 28dp chip slot with a 44dp target stays reserved and empty, taps outside a wired target do nothing | delivered | JVM rail test and an emulator screenshot |
+| E02-REQ-97 | Link down with no fallback handler yet | 72dp rail with «Связи нет · N с»; the 48dp «Минимальный + свой GPS» button is laid out but not drawn | placed, not wired (s07): the button and the mode arrive in s07 | JVM state test and the emulator screenshot `e02-s01-link-down-expanded.png` |
+| E02-REQ-98, E02-REQ-99, E02-REQ-100 | The rail expanded, then incompatible versions | The map band stays at 30% and the extra 40dp comes from the center stage, the rail is never covered, and «Версии несовместимы» shows when the ranges do not overlap | delivered | JVM state test and an emulator screenshot |
 
-Verify: `gradlew.bat test` and `gradlew.bat lint` are green through the wrapper, the emulator shows the ride screen with both stages and the four bands, and the arbitration test passes on a clock that never sleeps.
+State vocabulary: delivered — the behaviour exists and is checked at this story's level; partial — part is delivered and the rest is named with the story that finishes it; placed, not wired — the element is laid out but has no handler, so the rail draws no target and no dead button (E02-REQ-134); vacuous — the rule cannot be exercised before its surface exists.
+
+Verify: `gradlew.bat test` and `gradlew.bat lint` are green through the wrapper, the emulator shows the ride screen with both stages and the four bands, the arbitration test passes on a clock that never sleeps, and the rail test proves that a target with no handler is no target: the clock stays plain text and the fallback button is laid out but not drawn.
 
 **Done when**
 
 - The ride screen opens from the shell with `RideUiState` on a `StateFlow`, the four bands and the theme taken from DESIGN.md tokens.
 - The stage test proves 148sp and 60sp change only by resident kind or a value that does not fit, and that the strip and the chip keep stage A.
-- The arbitration test proves the four priorities, the 120ms preempt, the 180 + 120ms sequential swap and the 600ms return in the previous size.
+- The arbitration test proves the four priorities, the 120ms preempt, the two entry durations (a swap entry over 120ms after the 180ms exit, an entry with no departing resident over 180ms) and the 600ms return in the previous size.
+- The acceptance table marks every requirement row as delivered, partial, placed but not wired or vacuous, and names the story that finishes the rest; the clock tap (s06) and the fallback button (s07) are never reported as checked here.
 - The band arithmetic test proves 32 + 260 + 242 + 12 + 234 = 780dp and the same total with the rail expanded to 72dp.
 - Emulator screenshots are attached to the PR: both stages, `104`, `0`, no clipped digit, the dark theme under a light system theme.
 - `gradlew.bat test`, `gradlew.bat lint` and `gradlew.bat assembleDebug` are green through the wrapper.
@@ -158,5 +166,7 @@ Verify: `gradlew.bat test` and `gradlew.bat lint` are green through the wrapper,
 
 - Decision: 2026-12-11 — the contract's eight-story split is adopted as written; this story keeps its 73 requirements and is not cut into a bands half and a slot half, because a band without the slot cannot be verified as a screen and the cut would divide a layout layer rather than a journey (`E02-AS-9` keeps that option open without a coverage change).
 - Decision: 2026-12-11 — `OKR-2` and `OKR-4` are claimed and measured by story 8; this story lays the first-draw path and the stage events that measurement reads, while the epic's OKR table names it as the owner of the behaviour.
+- Decision: 2026-12-11 — the card entry has two durations, and both DESIGN.md motion tokens are named in the criteria: an entry with no departing resident fades in over 180ms (`CARD_ENTER_MS`, `motion.card-enter`), an entry on a swap comes over 120ms after the 180ms exit (`STAGE_ENTER_MS`, `motion.stage-swap`). `E02-REQ-34` and `E02-REQ-33` are read together; the earlier wording of `E02-REQ-34` claimed 180ms for both cases and lost to the swap rule.
+- Decision: 2026-12-11 — the acceptance table carries a State column, because a delivered screen and a wired control are not the same fact: the clock and the fallback button are laid out here and wired in s06 and s07, so their rows read «placed, not wired» and never «delivered».
 - Assumption: the fake frame source and the loopback transport come from `E01` stories 3 and 8; this story adds only the fake data it needs and leaves `:protocol` untouched.
 - Extra check beyond the criteria (high risk): run the arbitration test with the loser's own timer already expired, so the stage cannot restore a resident that its source has dropped.

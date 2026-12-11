@@ -96,8 +96,8 @@ risk: medium
 - **E02-REQ-30 — Notification hides media:** WHEN a notification resident arrives while media is shown, the companion shall hide the full card and the strip. (INV-18, ADR-008)
 - **E02-REQ-31 — One transition:** The companion shall run no more than one center-stage transition at a time.
 - **E02-REQ-32 — Loser never partial:** WHILE a resident holds the center stage, the companion shall not render the losing resident partially or beside it.
-- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms.
-- **E02-REQ-34 — Card entry:** WHEN a resident enters the center stage, the companion shall fade it in over 180ms with an 8dp rise.
+- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms (`STAGE_ENTER_MS`).
+- **E02-REQ-34 — Card entry without a loser:** WHEN a resident enters the center stage with no departing resident, the companion shall fade it in over 180ms with an 8dp rise (`CARD_ENTER_MS`).
 - **E02-REQ-35 — Return in previous size:** WHEN the last higher resident leaves, the companion shall restore the previous resident after 600ms in its previous size.
 - **E02-REQ-36 — Metrics by default:** WHILE nothing higher is active, the companion shall render the metrics row in the center stage.
 - **E02-REQ-37 — Stage never empty:** The companion shall never render the center stage empty.
@@ -105,7 +105,7 @@ risk: medium
 - **E02-REQ-39 — Card material:** The companion shall fill a card with the surface-over-map token at 0.92 opacity and a 1dp hairline border.
 - **E02-REQ-40 — Card centre:** The companion shall place the card centre 48dp below the screen centre.
 - **E02-REQ-41 — Card max height:** The companion shall cap the card height at 360dp.
-- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom at or above the map top plus 64dp.
+- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom no deeper than the overlap limit below the map top.
 - **E02-REQ-43 — Card shadow:** The companion shall draw a card shadow of 0 8dp 24dp at 45% black.
 - **E02-REQ-44 — Forbidden in stage:** The companion shall not render a dialog, confirmation, banner, or connection error in the center stage. (INV-4)
 - **E02-REQ-45 — Settings over call:** WHILE a call resident is shown, the companion shall not open the settings sheet.
@@ -150,12 +150,12 @@ risk: medium
 
 ### Налезание карточки
 
-- **E02-REQ-69 — Overlap limit:** The companion shall keep card overlap on the map band at 27% of the band height or less. (INV-19)
-- **E02-REQ-70 — Reference overlap:** The companion shall cap the overlap at 64dp at a 780dp content height.
+- **E02-REQ-69 — Overlap limit:** The companion shall keep card overlap at or below `floor(0.27 × map band height)`. (INV-19)
+- **E02-REQ-70 — Reference overlap:** WHILE the content height is 780dp, the companion shall keep card overlap at the exact floor, 63dp.
 - **E02-REQ-71 — Puck never covered:** The companion shall never cover the puck zone with a center-stage resident. (INV-19)
 - **E02-REQ-72 — Attribution never covered:** The companion shall never cover the map attribution with a center-stage resident. (INV-19)
 - **E02-REQ-73 — Visible map floor:** The companion shall keep at least 73% of the map band visible in every state.
-- **E02-REQ-74 — Long text clamp:** WHEN a card text grows, the companion shall clamp the card at the map top plus 64dp.
+- **E02-REQ-74 — Long text clamp:** WHEN a card text grows, the companion shall clamp the card at the overlap limit.
 - **E02-REQ-75 — Overlap at scale:** WHILE the system font scale is above 1.3, the companion shall keep the card overlap within the limit.
 
 ### Метрики
@@ -166,7 +166,7 @@ risk: medium
 - **E02-REQ-79 — Distance format:** The companion shall show the distance in kilometres with one decimal and full units.
 - **E02-REQ-80 — Average derived:** The companion shall compute the average speed as distance divided by elapsed from primary frames. (AD-7)
 - **E02-REQ-81 — Derived marked:** The companion shall mark the average speed as derived in the accessibility semantics.
-- **E02-REQ-82 — Two columns:** WHILE the width is below 340dp, the companion shall show two columns and drop the average first.
+- **E02-REQ-82 — Two columns:** WHILE the screen width is below 340dp, the companion shall show two columns and drop the average first.
 - **E02-REQ-83 — Values from primary:** The companion shall take speed, distance, and elapsed time only from telemetry frames. (INV-13)
 - **E02-REQ-84 — No own metrics:** The companion shall not compute distance, speed, or elapsed time from its own sensors. (E02-INV-3)
 - **E02-REQ-85 — Metrics hidden:** WHILE a full-size card occupies the center stage, the companion shall hide the metrics row entirely.
@@ -295,7 +295,7 @@ risk: medium
 - Настройки райдера (тональность карты, высокий контраст, яркость) выбираются райдером и переживают перезапуск; `minimal-fallback` включается только кнопкой в полосе «связи нет» (INV-14, AD-7).
 - R6 подтверждён: конец поездки очищает живые значения, экран не показывает прошлую поездку как текущую.
 - V1: обе ступени, три знака скорости и ноль подтверждены скриншотами эмулятора, а правило ступени — тестом (E02-REQ-12..E02-REQ-26).
-- V2: арбитраж сцены подтверждён тестом — приоритеты, вытеснение за 120ms, последовательные 180 + 120ms, возврат в прежнем размере через 600ms (E02-REQ-27..E02-REQ-35).
+- V2: арбитраж сцены подтверждён тестом — приоритеты, вытеснение за 120ms, последовательные 180 + 120ms (вход на смене — 120ms, `STAGE_ENTER_MS`; вход без уходящего — 180ms, `CARD_ENTER_MS`), возврат в прежнем размере через 600ms (E02-REQ-27..E02-REQ-35).
 - V3: налезание и полоса 30% подтверждены дампом границ на эмуляторе (E02-REQ-56, E02-REQ-69).
 - V4: три настройки райдера переживают перезапуск процесса (E02-REQ-122).
 - V5: скорость никогда не обрезается, а прочерк «Нет данных» и метка «Устарело» различимы в скриншот-тесте (E02-REQ-136, E02-REQ-158, E02-REQ-159, E02-REQ-160).
@@ -343,6 +343,8 @@ risk: medium
 - Decision: 2026-12-11 — `E02-REQ-153..156` доказываются на проводе: `call (5)` входит в `NotificationEvent`, читатель отображает 4 → 800, 5 → 900 и любое другое значение → 800. Отправитель, который ставит `event` на живом звонке, живёт в конвейере уведомлений `E04` (граница эпика), поэтому s02 отдаёт значение, резолвер и безопасный дефолт, а `E04` подключает один вызов.
 - Decision: 2026-12-11 — `OKR-2` и `OKR-4` измеряет s08, хотя таблица OKR называет владельцем поведения s01: s01 пишет те же события `stage` и первый кадр, поэтому покрытие OKR не расходится, а число снимается один раз и в одном месте.
 - Assumption: s08 (замеры) опирается на журнал сессии, который появляется в `E01` (story 9); гейт эпика уже держит все истории E02 за `epic-e01-link-and-session`, отдельной строкой `after` это не дублируется.
+- Decision: 2026-12-11 — вход карточки разведён на два случая и оба токена DESIGN.md (`motion.card-enter` 180ms, `motion.stage-swap` 120ms) теперь названы: без уходящего жильца — 180ms (`CARD_ENTER_MS`, E02-REQ-34), на смене жильца после выхода 180ms — 120ms (`STAGE_ENTER_MS`, E02-REQ-33). Раньше E02-REQ-34 читалось как «вход всегда 180ms» и спорило с E02-REQ-33; UJ-3 и приёмка первой истории приведены к одной формулировке.
+- Decision: 2026-12-11 — в приёмке первой истории `E02-REQ-92` (часы открывают шторку) и `E02-REQ-97` (кнопка «Минимальный + свой GPS») помечены как «размещено, не связано»: цели рисуются только при живом обработчике, а обработчики приезжают в s06 и s07. Требование остаётся за историей, но её приёмка больше не заявляет эти два поведения проверенными.
 - Decision: 2026-12-11 — сцена принимает жильцов одним запросом, поэтому `E04` и `E05` добавляют карточки без переделки слота; тайминги 3 с и 8 с считает источник, а не сцена.
 - Decision: 2026-12-11 — E02-OQ-1 закрыт: `event = call` (5) аддитивно в существующем поле кадра `notification`, раскладка и major не меняются; `missed_call` (4) для пропущенного; без надёжного признака `event` остаётся `posted` и карточка идёт на 800. Запись в ADR-009 и каталог ведёт архитектор (E02-REQ-153..156).
 - Decision: 2026-12-11 — E02-OQ-2 закрыт: «Нет данных» — прочерк «—» в `colors.textMuted` без штриховки и чипа; «Устарело» — последнее значение, stale `#E8C766`, штриховка и чип в статус-строке; на одном показателе не встречаются (E02-REQ-136, E02-REQ-159, E02-REQ-160).

@@ -1,5 +1,6 @@
 package com.velocompanion.companion.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +31,7 @@ import com.velocompanion.companion.link.CompanionBondState
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.pairing.CompanionDegradation
 import com.velocompanion.companion.pairing.CompanionPairingState
+import com.velocompanion.companion.ride.RideSourceProvider
 
 /**
  * Экран `companion` в этой истории: поиск `primary`, ввод шестизначного PIN и
@@ -50,10 +52,27 @@ class CompanionActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    PairingScreen(graph)
+                    PairingScreen(
+                        graph = graph,
+                        // Кнопка есть только когда источник кадров зарегистрирован:
+                        // в release до E01 s08 экрана поездки нет (INV-13).
+                        onOpenRide = if (RideSourceProvider.isAvailable) {
+                            { openRide() }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
         }
+    }
+
+    /**
+     * Экран поездки — вторая поверхность оболочки (E02). Сопряжение не
+     * заменяется и не перестраивается: кнопка только открывает её.
+     */
+    private fun openRide() {
+        startActivity(Intent(this, RideActivity::class.java))
     }
 
     override fun onDestroy() {
@@ -63,7 +82,7 @@ class CompanionActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PairingScreen(graph: CompanionPairingGraph) {
+private fun PairingScreen(graph: CompanionPairingGraph, onOpenRide: (() -> Unit)?) {
     val state by graph.client.state.collectAsState()
     val degradation by graph.client.degradation.collectAsState()
     val refusal by graph.linkRefusal.collectAsState()
@@ -108,6 +127,11 @@ private fun PairingScreen(graph: CompanionPairingGraph) {
             text = stringResource(R.string.shell_placeholder),
             style = MaterialTheme.typography.bodySmall,
         )
+        onOpenRide?.let { openRide ->
+            Button(onClick = openRide) {
+                Text(text = stringResource(R.string.ride_open))
+            }
+        }
     }
 }
 

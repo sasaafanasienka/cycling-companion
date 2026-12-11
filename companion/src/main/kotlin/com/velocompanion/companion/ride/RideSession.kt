@@ -1,0 +1,159 @@
+package com.velocompanion.companion.ride
+
+import com.velocompanion.companion.platform.MonotonicClock
+import com.velocompanion.companion.ui.theme.VeloTimings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Сборка экрана поездки: кадры + часы + арбитр → один [RideUiState] на `StateFlow`
+ * (AD-14).
+ *
+ * Здесь нет ни Compose, ни `android.*`, поэтому тайминги проверяются на
+ * подставных часах: [clock] двигает тест, а не `SystemClock`. Периодический
+ * таймер ровно один и он 1 Гц (E02-REQ-143); переходы сцены доигрываются
+ * одиночными задержками на их собственные 120/180/600ms — это анимация, а не
+ * опрос, и других таймеров у раскладки нет.
+ */
+class RideSession(
+    private val clock: MonotonicClock,
+    private val frames: RideFrameSource,
+    private val wallClock: () -> String,
+) {
+
+    private val arbiter = CenterStageArbiter(clock)
+
+    private val _state = MutableStateFlow(initialState())
+    val state: StateFlow<RideUiState> = _state.asStateFlow()
+
+    private var latest: TelemetryFrame? = null
+    private var lastFrameAtMillis: Long? = null
+    private var scope: CoroutineScope? = null
+    private var started: Boolean = false
+
+    /** Запуск: кадры, состояние связи и единственный 1 Гц тикер возраста кадра. */
+    fun start(scope: CoroutineScope) {
+        if (started) return
+        started = true
+        this.scope = scope
+        scope.launch {
+            frames.telemetry.collect { frame -> onFrame(frame) }
+        }
+        scope.launch {
+            frames.link.collect { publish() }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(VeloTimings.RIDE_TICK_MS)
+                publish()
+            }
+        }
+    }
+
+    /**
+     * Запрос жильца — тот самый шов, через который `E04` и `E05` придут в сцену:
+     * новый вид — новый запрос, а не новый контейнер поверх экрана.
+     */
+    fun request(request: ResidentRequest): Boolean {
+        val accepted = arbiter.request(request)
+        if (accepted) publish()
+        return accepted
+    }
+
+    fun dismiss(kind: ResidentKind, reason: DismissReason): Boolean {
+        val accepted = arbiter.dismiss(kind, reason)
+        // -1 clear: даже отклонённый dismiss мог снять вытесненного жильца.
+        publish()
+        return accepted
+    }
+
+    /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
+    fun onFrame(frame: TelemetryFrame) {
+        latest = frame
+        lastFrameAtMillis = clock.nowMillis()
+        publish()
+    }
+
+    private fun publish() {
+        arbiter.advance()
+        val snapshot = arbiter.snapshot
+        val visible = snapshot.visible
+        val link = frames.link.value
+        val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
+        val indicator = StatusRailRules.linkIndicator(ageMillis, link.hasLink)
+        val ageSeconds = StatusRailRules.frameAgeSeconds(ageMillis)
+        val frame = latest
+
+        val rail = StatusRailState(
+            link = indicator,
+            frameAgeSeconds = ageSeconds,
+            primaryBattery = link.primaryBattery,
+            companionBattery = link.companionBattery,
+            gps = link.gps,
+            clock = wallClock(),
+            // Stale помечается точкой и чипом «УСТАРЕЛО · N с»: цвет без слова
+            // нарушил бы «не только цветом» (E02-REQ-105). Цвет значения и
+            // штриховка приходят в s05 вместе с порогом 3 с на значениях.
+            chip = StatusRailRules.chip(
+                staleSeconds = if (indicator == LinkIndicator.Stale) ageSeconds else null,
+                missedCallPending = false,
+            ),
+            playerButtonVisible = false,
+            versionIncompatible = link.versionIncompatible,
+        )
+
+        _state.value = RideUiState(
+            speed = frame?.let { SpeedValue.Digits(it.speedKmh) } ?: SpeedValue.Digits(0),
+            stage = SpeedStageRule.stage(visible),
+            rail = rail,
+            metrics = frame?.let {
+                RideMetrics(elapsedMillis = it.elapsedMillis, distanceMeters = it.distanceMeters)
+            } ?: RideMetrics.ZERO,
+            resident = visible,
+            phase = snapshot.phase,
+            map = MapBandState(),
+            stripVisible = false,
+        )
+
+        scheduleTransition()
+    }
+
+    /**
+     * Доигрывает текущий переход по его собственному сроку. Одна задержка на
+     * переход, не цикл: двух одновременных переходов не бывает по построению
+     * арбитра (E02-REQ-31).
+     */
+    private fun scheduleTransition() {
+        // Прошлый будильник не отменяется: он всё равно пересчитает состояние по
+        // часам, а `advance` не двигает фазу раньше её срока.
+        val deadline = arbiter.nextDeadlineMillis() ?: return
+        val currentScope = scope ?: return
+        val waitMillis = (deadline - clock.nowMillis()).coerceAtLeast(0L)
+        currentScope.launch {
+            delay(waitMillis)
+            publish()
+        }
+    }
+
+    private fun initialState(): RideUiState = RideUiState(
+        speed = SpeedValue.Digits(0),
+        stage = SpeedStage.A,
+        rail = StatusRailState(
+            link = LinkIndicator.NoLink,
+            frameAgeSeconds = null,
+            clock = wallClock(),
+        ),
+        metrics = RideMetrics.ZERO,
+        resident = Resident.Metrics,
+        phase = StagePhase.Steady(Resident.Metrics),
+    )
+
+    /** Для тестов: идёт ли сейчас переход. Их не бывает больше одного. */
+    internal fun transitioning(): Boolean = arbiter.snapshot.phase !is StagePhase.Steady
+}

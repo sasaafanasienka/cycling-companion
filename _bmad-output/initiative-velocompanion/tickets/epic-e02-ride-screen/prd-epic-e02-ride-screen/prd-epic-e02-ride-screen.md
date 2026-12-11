@@ -106,7 +106,7 @@ sources:
 Получает: ровно один элемент в центре и предсказуемый возврат того, что было.
 
 1. Метрики как штатный жилец с приоритетом 100 (E02-REQ-36).
-2. Приходит уведомление (800): метрики уходят, карточка входит за 180ms (E02-REQ-28, E02-REQ-34).
+2. Приходит уведомление (800): метрики уходят за 180ms, карточка входит за 120ms (E02-REQ-28, E02-REQ-33, E02-REQ-34).
 3. Пока карточка в центре, полная карточка плеера и полоска не видны ни частично, ни «хвостом» (E02-REQ-30, E02-REQ-32).
 4. Звонок (900) прерывает текущего жильца за 120ms (E02-REQ-29).
 5. После звонка прежний жилец возвращается через 600ms в том размере, в каком был (E02-REQ-35).
@@ -200,8 +200,8 @@ stateDiagram-v2
 - **E02-REQ-30 — Notification hides media:** WHEN a notification resident arrives while media is shown, the companion shall hide the full card and the strip. (INV-18, ADR-008)
 - **E02-REQ-31 — One transition:** The companion shall run no more than one center-stage transition at a time.
 - **E02-REQ-32 — Loser never partial:** WHILE a resident holds the center stage, the companion shall not render the losing resident partially or beside it.
-- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms.
-- **E02-REQ-34 — Card entry:** WHEN a resident enters the center stage, the companion shall fade it in over 180ms with an 8dp rise.
+- **E02-REQ-33 — Sequential swap:** WHEN one resident replaces another, the companion shall exit the loser for 180ms and then enter the winner for 120ms (`STAGE_ENTER_MS`).
+- **E02-REQ-34 — Card entry without a loser:** WHEN a resident enters the center stage with no departing resident, the companion shall fade it in over 180ms with an 8dp rise (`CARD_ENTER_MS`).
 - **E02-REQ-35 — Return in previous size:** WHEN the last higher resident leaves, the companion shall restore the previous resident after 600ms in its previous size.
 - **E02-REQ-36 — Metrics by default:** WHILE nothing higher is active, the companion shall render the metrics row in the center stage.
 - **E02-REQ-37 — Stage never empty:** The companion shall never render the center stage empty.
@@ -209,7 +209,7 @@ stateDiagram-v2
 - **E02-REQ-39 — Card material:** The companion shall fill a card with the surface-over-map token at 0.92 opacity and a 1dp hairline border.
 - **E02-REQ-40 — Card centre:** The companion shall place the card centre 48dp below the screen centre.
 - **E02-REQ-41 — Card max height:** The companion shall cap the card height at 360dp.
-- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom at or above the map top plus 64dp.
+- **E02-REQ-42 — Card floor:** The companion shall keep the card bottom no deeper than the overlap limit below the map top.
 - **E02-REQ-43 — Card shadow:** The companion shall draw a card shadow of 0 8dp 24dp at 45% black.
 - **E02-REQ-44 — Forbidden in stage:** The companion shall not render a dialog, confirmation, banner, or connection error in the center stage. (INV-4)
 - **E02-REQ-45 — Settings over call:** WHILE a call resident is shown, the companion shall not open the settings sheet.
@@ -254,15 +254,19 @@ stateDiagram-v2
 
 ### Налезание карточки
 
-- **E02-REQ-69 — Overlap limit:** The companion shall keep card overlap on the map band at 27% of the band height or less. (INV-19)
-- **E02-REQ-70 — Reference overlap:** The companion shall cap the overlap at 64dp at a 780dp content height.
+Один предел, один источник: связывает доля полосы — `floor(0.27 × band height)`. Число 64dp из PRD и EXPERIENCE — округление эталона 780dp, точное значение `234 × 0.27 = 63.18 → 63dp`; самостоятельным лимитом оно не является, поэтому второго предела в контракте нет (E02-REQ-42, E02-REQ-69, E02-REQ-74).
+
+- **E02-REQ-69 — Overlap limit:** The companion shall keep card overlap at or below `floor(0.27 × map band height)`. (INV-19)
+- **E02-REQ-70 — Reference overlap:** WHILE the content height is 780dp, the companion shall keep card overlap at the exact floor, 63dp.
 - **E02-REQ-71 — Puck never covered:** The companion shall never cover the puck zone with a center-stage resident. (INV-19)
 - **E02-REQ-72 — Attribution never covered:** The companion shall never cover the map attribution with a center-stage resident. (INV-19)
 - **E02-REQ-73 — Visible map floor:** The companion shall keep at least 73% of the map band visible in every state.
-- **E02-REQ-74 — Long text clamp:** WHEN a card text grows, the companion shall clamp the card at the map top plus 64dp.
+- **E02-REQ-74 — Long text clamp:** WHEN a card text grows, the companion shall clamp the card at the overlap limit.
 - **E02-REQ-75 — Overlap at scale:** WHILE the system font scale is above 1.3, the companion shall keep the card overlap within the limit.
 
 ### Метрики
+
+«Ширина экрана» здесь и в E02-REQ-82 — ширина окна приложения в dp, а не ширина контента внутри полей 16dp: на экране 360dp контент занимает 328dp, но колонок по-прежнему три, потому что порог 340dp считается от окна.
 
 - **E02-REQ-76 — Three values:** WHILE the metrics row is visible, the companion shall show elapsed time, distance, and average speed.
 - **E02-REQ-77 — Labels:** The companion shall label the metrics ВРЕМЯ, ДИСТАНЦИЯ, and СРЕДНЯЯ at 12sp in the secondary text token.
@@ -270,7 +274,7 @@ stateDiagram-v2
 - **E02-REQ-79 — Distance format:** The companion shall show the distance in kilometres with one decimal and full units.
 - **E02-REQ-80 — Average derived:** The companion shall compute the average speed as distance divided by elapsed from primary frames. (AD-7)
 - **E02-REQ-81 — Derived marked:** The companion shall mark the average speed as derived in the accessibility semantics.
-- **E02-REQ-82 — Two columns:** WHILE the width is below 340dp, the companion shall show two columns and drop the average first.
+- **E02-REQ-82 — Two columns:** WHILE the screen width is below 340dp, the companion shall show two columns and drop the average first.
 - **E02-REQ-83 — Values from primary:** The companion shall take speed, distance, and elapsed time only from telemetry frames. (INV-13)
 - **E02-REQ-84 — No own metrics:** The companion shall not compute distance, speed, or elapsed time from its own sensors. (E02-INV-3)
 - **E02-REQ-85 — Metrics hidden:** WHILE a full-size card occupies the center stage, the companion shall hide the metrics row entirely.
@@ -377,7 +381,8 @@ stateDiagram-v2
 | Уведомление при играющей музыке | Скрыты и полная карточка, и полоска; плеер не ставится на паузу | E02-REQ-30, E02-REQ-32 |
 | Жилец выше по приоритету ушёл | Прежний жилец возвращается через 600ms в прежнем размере | E02-REQ-35 |
 | Пришёл звонок во время карточки | Вытеснение за 120ms, шторка настроек не открывается | E02-REQ-29, E02-REQ-45 |
-| Длинный текст карточки | Карточка не опускается ниже `navTop + 64dp`, точка и атрибуция видны | E02-REQ-74, E02-REQ-71, E02-REQ-72 |
+| Длинный текст карточки | Карточка не опускается ниже предела налезания — 27% полосы, на эталоне 63dp; точка и атрибуция видны | E02-REQ-42, E02-REQ-69, E02-REQ-74, E02-REQ-71, E02-REQ-72 |
+| Налезание: 27% против 64dp из PRD | Связывает формула `floor(0.27 × band)`; 64dp — округление эталона, точное значение на 234dp равно 63dp | E02-REQ-69, E02-REQ-70 |
 | Карты ещё нет (до `E03`) | Честная заглушка вместо пустоты; спиннер не дольше 2 с | E02-REQ-62, E02-REQ-63, E02-REQ-66 |
 | Неизвестный вид жильца | Запрос отброшен, текущий жилец остаётся | E02-REQ-52 |
 | Версии несовместимы | Строка «Версии несовместимы», экран поездки остаётся доступным | E02-REQ-100 |
@@ -413,7 +418,7 @@ stateDiagram-v2
 |---|---|---|
 | golden-line журнала, `draw`, `stage`, `settings` (E02-REQ-151) | Скриншоты четырёх полос и обеих ступеней (E02-REQ-01, E02-REQ-12, E02-REQ-13) | Реальные 3 с до stale на разрыве, `G4` (E02-REQ-101) |
 | Метки «ждём данные» и stale в теме: прочерк в `textMuted`, цвет `#E8C766` без штриховки у прочерка (E02-REQ-136, E02-REQ-160) | Скриншот-тест двух состояний: «—» без штриховки и чипа против последнего значения со штриховкой и чипом «УСТАРЕЛО» в статус-строке (E02-REQ-102, E02-REQ-103, E02-REQ-104, E02-REQ-159) | — |
-| Арбитраж слота: приоритеты, вытеснение, возврат через 600ms (E02-REQ-27..E02-REQ-35) | Налезание: `uiautomator`-дамп границ карточки и карты (E02-REQ-69, E02-REQ-70) | Контраст на солнце, `G5` (E02-REQ-127, E02-REQ-128) |
+| Арбитраж слота: приоритеты, вытеснение, возврат через 600ms (E02-REQ-27..E02-REQ-35) | Налезание: `uiautomator`-дамп границ карточки, карты и полосы против `floor(0.27 × band)` (E02-REQ-42, E02-REQ-69, E02-REQ-70, E02-REQ-74) | Контраст на солнце, `G5` (E02-REQ-127, E02-REQ-128) |
 | Stale 3 с на инъецированных часах (E02-REQ-101) | Раствор 48dp и 24dp в высоком контрасте (E02-REQ-59, E02-REQ-60) | `OKR-2` p95 на эфире (E02-REQ-147) |
 | Формат чисел, средняя, две колонки (E02-REQ-78..E02-REQ-82) | Edge-to-edge и системные жесты (E02-REQ-03) | Первый кадр после холодного старта (E02-REQ-149) |
 | Настройки через `DataStore` и перезапуск процесса (E02-REQ-122) | Шторка настроек и её единственный уровень (E02-REQ-112, E02-REQ-113) | `G10`: полный разряд (E02-REQ-152) |
@@ -471,6 +476,7 @@ stateDiagram-v2
 | Что | Кому | Почему и что будет, если не принять |
 |---|---|---|
 | Признак входящего звонка: аддитивное значение `event = call` (5) в кадре `notification`, раскладка кадра и major не меняются; `missed_call` (4) — для пропущенного; без надёжного признака `event` остаётся `posted` и карточка идёт на 800 | архитектор: запись в `AD-9`, [ADR-009](../../../../arch-velocompanion/adr/ADR-009-notification-zone-payload.md) и каталог кадров — **принято владельцем 2026-12-11, ведёт архитектор** | Без значения уровень 900 существует только как контракт слота, а отдельной карточки звонка в `E04` не будет (E02-REQ-153..E02-REQ-156) |
+| Предел налезания: PRD `R14`/`R23` и [EXPERIENCE.md](../../../ux-system-companion-screen/EXPERIENCE.md#screen-bands-and-layout) называют «не больше 27%, то есть 64dp на эталоне 780dp» | Джон (PRD) и Sally (UX): 27% от 234dp — это 63dp, поэтому 64dp стоит переписать как округление | 1dp расхождения хватает, чтобы приёмка спорила о числе; контракт связывает 27%, а тест на эталоне проверяет 63dp (E02-REQ-69, E02-REQ-70) |
 | Прочерк «Нет данных» рисуется токеном `colors.textMuted`, который обязан появиться в палитре | Sally: в [DESIGN.md](../../../ux-system-companion-screen/DESIGN.md#colors) такого токена нет (есть `text-tertiary` с 4.36:1) | Прочерк стоит на месте значения поездки, поэтому ему нужен токен с контрастом не ниже 7:1, иначе на солнце он исчезнет и райдер не отличит «нет данных» от пустого места (E02-REQ-07, E02-REQ-160) |
 | Чип «УСТАРЕЛО» живёт в статус-строке, а не над строкой метрик | Sally: правило в [DESIGN.md](../../../ux-system-companion-screen/DESIGN.md#components) (`stale-mark`) и в [EXPERIENCE.md](../../../ux-system-companion-screen/EXPERIENCE.md#component-patterns) ставит его над строкой метрик — нужно привести к решению | Две разные точки на экране для одной метки; `E02` строит строку статуса, поэтому без правки вёрстка разойдётся с контрактом (E02-REQ-104) |
 | Обрезка скорости по ширине запрещена: знаки не режутся никогда, значение ужимается до 60sp, дальше — геометрия ступени B | Sally: [DESIGN.md](../../../ux-system-companion-screen/DESIGN.md#typography) при шрифте выше 1.3× разрешает «обрезку по ширине» — это правило отменяется решением владельца | Обрезанная цифра врёт о скорости, а ступень B посреди свободной сцены останется необъяснённой (E02-REQ-25, E02-REQ-157, E02-REQ-158) |
@@ -489,7 +495,7 @@ stateDiagram-v2
 | C-3 | Центральная сцена: один жилец, приоритеты 900/800/700/100, вытеснение и возврат, геометрия карточки | R9, R30 | INV-4, INV-18 | AD-8, AD-9 / ADR-008, ADR-009 | V2 | Арбитраж и геометрия на JVM; карточка-заглушка на эмуляторе | Нет |
 | C-4 | Шов расширения: один запрос жильца, класс размера, неизвестный вид, полоса полоски | — | INV-18 | AD-8, AD-9, AD-14 / ADR-008, ADR-009, ADR-014 | V2 | Модель запроса и полоса 56dp на JVM и эмуляторе | Нет |
 | C-5 | Полоса карты: ровно 30%, раствор 48dp и 24dp, заглушка, зоны точки и атрибуции | R33 | INV-19, E02-INV-1 | AD-13 / ADR-013 | V3, G1 | Арифметика 30% на JVM; 234dp, раствор и заглушка на эмуляторе | Нет |
-| C-6 | Налезание карточки: 27%, 64dp, точка и атрибуция, 73% видимой карты, кламп текста | R33 | INV-19 | AD-9 / ADR-009 | V3 | Дамп границ через `uiautomator` на эмуляторе | Нет |
+| C-6 | Налезание карточки: `floor(0.27 × band)` (63dp на эталоне), точка и атрибуция, 73% видимой карты, кламп текста | R33 | INV-19 | AD-9 / ADR-009 | V3 | Дамп границ через `uiautomator` на эмуляторе | Нет |
 | C-7 | Строка метрик: время, дистанция, средняя как производная, две колонки, подъём на 68dp | R9 | INV-13, E02-INV-3 | AD-7 / ADR-007 | V1 | Форматы, средняя и две колонки на JVM; строка на эмуляторе | Нет |
 | C-8 | Статус-строка: точка связи, возраст кадра, заряды, GPS, часы, слоты кнопки плеера и чипа | R3, R13 | INV-8, INV-9 | AD-9, AD-11 / ADR-009, ADR-011 | V2, G4 | Состояния и формат возраста на JVM; 32dp и 72dp на эмуляторе | Реальный возраст кадра |
 | C-9 | Stale через 3 с и очистка значений в конце поездки | R6 | INV-8, INV-9 | AD-7, AD-14 / ADR-007, ADR-014 | G4, V5 | Порог 3 с на подставных часах и очистка на JVM | Настоящий разрыв связи |
@@ -504,7 +510,7 @@ stateDiagram-v2
 
 Что появляется в репозитории: `companion/ride/` с состоянием экрана (`RideUiState` из `StateFlow`) и разметкой четырёх полос; `VelocompanionTheme` с токенами DESIGN.md (цвета, типографика, отступы, радиусы, прозрачности); полоса скорости с двумя ступенями и правилом fit; слот центральной сцены с моделью запроса жильца и арбитром приоритетов; строка метрик как жилец по умолчанию; статус-строка с точкой связи, возрастом кадра, зарядами, GPS и часами; карточный каркас для проверки слота; фейковый источник кадров и тестовые скриншоты.
 
-Приёмка истории: `gradlew.bat test` и `gradlew.bat lint` зелёные через wrapper; тест ступени доказывает, что 148sp и 60sp меняются только по виду жильца и по ширине значения, и что полоска и чип ступень не меняют; тест арбитража доказывает приоритеты, вытеснение за 120ms, последовательные 180 + 120ms и возврат в прежнем размере через 600ms; скриншоты эмулятора показывают обе ступени, три знака скорости, ноль и полное отсутствие обрезки цифры; тест арифметики подтверждает 32 + 260 + 242 + 12 + 234 = 780dp и те же числа при развёрнутой строке. Историю можно разрезать на «полосы и ступени» и «слот и строка», не меняя покрытия (E02-AS-9).
+Приёмка истории: `gradlew.bat test` и `gradlew.bat lint` зелёные через wrapper; тест ступени доказывает, что 148sp и 60sp меняются только по виду жильца и по ширине значения, и что полоска и чип ступень не меняют; тест арбитража доказывает приоритеты, вытеснение за 120ms, последовательные 180 + 120ms (вход на смене — 120ms, вход без уходящего — 180ms) и возврат в прежнем размере через 600ms; скриншоты эмулятора показывают обе ступени, три знака скорости, ноль и полное отсутствие обрезки цифры; тест арифметики подтверждает 32 + 260 + 242 + 12 + 234 = 780dp и те же числа при развёрнутой строке. Историю можно разрезать на «полосы и ступени» и «слот и строка», не меняя покрытия (E02-AS-9).
 
 ### Истории
 
@@ -515,7 +521,7 @@ stateDiagram-v2
 | `e02-s01-ride-shell-and-stage` | Экран поездки: четыре полосы, тёмная тема и токены, две ступени скорости, слот с одним жильцом и приоритетом, метрики как штатный жилец, статус-строка; проверяется на JVM и эмуляторе без BLE (V1, V2) | E02-UJ-1, E02-UJ-2, E02-UJ-3 | E02-REQ-01..46, E02-REQ-76..100, E02-REQ-157, E02-REQ-158 |
 | `e02-s02-slot-seam` | Шов расширения: один запрос жильца, класс размера, неизвестный вид, признак звонка на проводе и полоса полоски 56dp, которая центр не занимает | E02-UJ-2 (шаг 4), E02-UJ-3 | E02-REQ-47..55, E02-REQ-153..156 |
 | `e02-s03-map-band` | Полоса карты ровно 30% с раствором 48dp и 24dp, честная заглушка вместо пустоты, зарезервированные зона точки и атрибуция | E02-UJ-1 (шаг 3), E02-UJ-4 (шаг 3) | E02-REQ-56..68 |
-| `e02-s04-overlap-clamp` | Налезание карточки не больше 27% и 64dp: точка положения и атрибуция видны всегда (V3) | E02-UJ-3, E02-UJ-4 | E02-REQ-69..75 |
+| `e02-s04-overlap-clamp` | Налезание карточки не больше `floor(0.27 × band)` — 63dp на эталоне 780dp: точка положения и атрибуция видны всегда (V3) | E02-UJ-3, E02-UJ-4 | E02-REQ-69..75 |
 | `e02-s05-stale-and-ride-end` | Stale ровно через 3 с цветом, штриховкой и словом; конец поездки очищает значения (G4, V5) | E02-UJ-4, E02-UJ-6 | E02-REQ-101..111 |
 | `e02-s06-settings-and-contrast` | Шторка настроек: тональность карты независимо от темы, высокий контраст, яркость; всё переживает перезапуск; контраст значений не ниже 7:1 (V4, G5) | E02-UJ-5 | E02-REQ-112..131 |
 | `e02-s07-degradations-fallback` | Явные состояния отказа, прочерк «—» вместо нулей без штриховки и чипа, развёрнутая строка и режим `minimal-fallback` по одной кнопке | E02-UJ-1 (шаг 1), E02-UJ-4 (шаг 4) | E02-REQ-132..142, E02-REQ-159, E02-REQ-160 |

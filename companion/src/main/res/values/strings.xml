@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Velocompanion companion</string>
-    <!-- Заглушка экрана-оболочки; настоящие строки поездки приходят с E02. -->
+    <!-- Заглушка экрана-оболочки; настоящие строки поездки живут в RideCopy. -->
     <string name="shell_placeholder">Экран поездки появится в E02</string>
+    <string name="ride_open">Экран поездки</string>
 
     <string name="pairing_title">Сопряжение</string>
     <string name="pairing_intro">Сначала телефон предложит системное спаривание, потом введите шесть цифр с экрана основного телефона.</string>
