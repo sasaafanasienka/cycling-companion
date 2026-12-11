@@ -1,0 +1,124 @@
+# Stories of E02 — Ride screen, in build order (ids 1..8). One kind of table only: [[entry]].
+# Status never lives here: it goes to the ticket's plan.
+# Covers are explicit: every E02-REQ-* id is listed, never a range or a block.
+# verify leads with the gate and the level: jvm / emulator / device / both (jvm + emulator).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Ride shell and stage: four bands, two speed stages and one resident"
+description = "The ride screen appears whole and without a link: four bands, the dark theme on DESIGN.md tokens, the speed at 148sp or 60sp, exactly one center-stage resident by priority, the metrics row as the default resident, and a status rail with link dot, frame age, batteries, GPS and clock. Frames come from a fake source and the loopback transport, so the stage rule, the arbitration and the band arithmetic are proven on the JVM and on the emulator before any phone is in the loop."
+verify = "Gate V1 and V2, both (jvm + emulator): `gradlew.bat test` proves the stage rule (148sp and 60sp change only by resident kind or a value that does not fit; the strip and the chip keep stage A), the arbitration (900/800/700/100, the 120ms preempt, the 180 + 120ms swap, the 600ms return) and the band arithmetic 32 + 260 + 242 + 12 + 234 = 780; emulator screenshots show both stages, `104`, `0`, no clipped digit and the four bands edge to edge in the dark theme."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-18", "E02-REQ-19", "E02-REQ-20", "E02-REQ-21", "E02-REQ-22", "E02-REQ-23", "E02-REQ-24", "E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30", "E02-REQ-31", "E02-REQ-32", "E02-REQ-33", "E02-REQ-34", "E02-REQ-35", "E02-REQ-36", "E02-REQ-37", "E02-REQ-38", "E02-REQ-39", "E02-REQ-40", "E02-REQ-41", "E02-REQ-42", "E02-REQ-43", "E02-REQ-44", "E02-REQ-45", "E02-REQ-46", "E02-REQ-76", "E02-REQ-77", "E02-REQ-78", "E02-REQ-79", "E02-REQ-80", "E02-REQ-81", "E02-REQ-82", "E02-REQ-83", "E02-REQ-84", "E02-REQ-85", "E02-REQ-86", "E02-REQ-87", "E02-REQ-88", "E02-REQ-89", "E02-REQ-90", "E02-REQ-91", "E02-REQ-92", "E02-REQ-93", "E02-REQ-94", "E02-REQ-95", "E02-REQ-96", "E02-REQ-97", "E02-REQ-98", "E02-REQ-99", "E02-REQ-100", "E02-REQ-157", "E02-REQ-158"]
+okrs = []
+invariants = ["INV-4", "INV-9", "INV-13", "INV-18", "E02-INV-2", "E02-INV-3"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#speed-stages", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-007-primary-owns-ride-metrics.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "AGENTS.md"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Center-stage seam: one resident request, the size class and the media strip"
+description = "Every center-stage item arrives through one resident request — kind, priority, size class and source — so a new kind from `E04` or `E05` takes the stage without the stage learning where it came from. The size class decides the full-size set, an unknown kind is ignored, the media strip keeps its own 328x56dp band above the map, and the call signal rides on the existing `event` field so the `Call` resident at 900 is real on the wire."
+verify = "Gate V2, both (jvm + emulator): JVM tests route a notification, a call at 900 and a throwaway third kind through one request, ignore an unknown kind, keep the current resident, and classify only cards, calls and the full media card as full-size; the emulator screenshot shows the 328x56dp strip 12dp above the map while the speed stays at 148sp; a `notification` frame built with the new `call (5)` value decodes to the 900 resident."
+covers = ["E02-REQ-47", "E02-REQ-48", "E02-REQ-49", "E02-REQ-50", "E02-REQ-51", "E02-REQ-52", "E02-REQ-53", "E02-REQ-54", "E02-REQ-55", "E02-REQ-153", "E02-REQ-154", "E02-REQ-155", "E02-REQ-156"]
+okrs = []
+invariants = ["INV-18", "E02-INV-5"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Map band: exactly 30%, a fading top and an honest placeholder"
+description = "The map band takes exactly `floor(0.30 x content height)` in every state, including an expanded status rail, fades its top 48dp into the background and, while `E03` has no renderer, shows an honest placeholder: the sunken surface, a 4% hatch, «Нет карты» and the tethering hint. The puck zone and the attribution corner stay reserved, and the band carries no handle, no chrome and no spinner past 2 s."
+verify = "Gate V3 and G1, both (jvm + emulator): the JVM asserts that `floor(0.30 x height)` gives 234dp at 780dp and stays 234dp with the rail expanded to 72dp; the emulator screenshot shows the 234dp band, the 48dp fade and, before `E03`, the `surface-sunken` placeholder with the 4% hatch, «Нет карты» and the tethering hint, with no handle and no chrome."
+covers = ["E02-REQ-56", "E02-REQ-57", "E02-REQ-58", "E02-REQ-59", "E02-REQ-60", "E02-REQ-61", "E02-REQ-62", "E02-REQ-63", "E02-REQ-64", "E02-REQ-65", "E02-REQ-66", "E02-REQ-67", "E02-REQ-68"]
+okrs = []
+invariants = ["INV-14", "INV-19", "E02-INV-1"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#map-band-and-tone", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-013-map-tiles-over-own-http.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Card overlap: 27% of the map with the puck and attribution always visible"
+description = "A center-stage card may press onto the map band, but not past 27% of it and not past the map top plus 64dp: the puck zone and the attribution stay visible, at least 73% of the band remains, and the clamp holds when the text grows and when the system font scale passes 1.3x. A `uiautomator` bounds dump proves the numbers on the emulator."
+verify = "Gate V3, emulator: a `uiautomator` bounds dump with a long card shows the card bottom at or above `navTop + 64dp`, the overlap at or below 27% (64dp at 780dp), the puck zone and the attribution uncovered, at least 73% of the band visible, and the same limit at a 1.3x and 2.0x font scale."
+covers = ["E02-REQ-69", "E02-REQ-70", "E02-REQ-71", "E02-REQ-72", "E02-REQ-73", "E02-REQ-74", "E02-REQ-75"]
+okrs = []
+invariants = ["INV-19"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#layout--spacing", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md"]
+after = [1, 3]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Stale in 3 s and a clean ride end"
+description = "Values go stale exactly 3 s after the last applied frame, and the mark is three channels at once: the stale token, a 2dp diagonal hatch and the «УСТАРЕЛО» chip in the status rail; the last value stays in place and the first fresh frame removes all three. `ride_control(end)` empties the live values and clears the marks, so the previous ride never reads as the current one."
+verify = "Gate V5 and G4, both (jvm + emulator): a JVM test with injected monotonic time marks every value stale at 3 s and never at 2.9 s, keeps the last value, clears all marks on the first fresh frame, and empties speed, time and distance on `ride_control(end)`; the emulator screenshot pair shows the dash state and the stale state apart; `G4` on a real GATT drop stays open until two phones exist."
+covers = ["E02-REQ-101", "E02-REQ-102", "E02-REQ-103", "E02-REQ-104", "E02-REQ-105", "E02-REQ-106", "E02-REQ-107", "E02-REQ-108", "E02-REQ-109", "E02-REQ-110", "E02-REQ-111"]
+okrs = []
+invariants = ["INV-8", "INV-9"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#colors", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#no-data-and-stale", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-007-primary-owns-ride-metrics.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Settings sheet and 7:1 contrast: map tone, high contrast and brightness"
+description = "One settings sheet, opened from the clock, carries the rider's three settings: map tone dark or light independent of the interface theme, high contrast on or off, and screen brightness from 20% to 100% with 75% as the default. Each applies at once — the map crossfades over 240ms without moving a band — and each survives a process restart, with every ride value measured at 7:1 or higher."
+verify = "Gate V4 and G5, both (jvm + emulator): a JVM test changes map tone, high contrast and brightness, restarts the process and reads the same three values back; the emulator screenshots show one sheet at one level, the 240ms tone crossfade with no band moving, and every value pair measured at 7:1 or higher in both modes; `G5` in the sun stays open until two phones exist."
+covers = ["E02-REQ-112", "E02-REQ-113", "E02-REQ-114", "E02-REQ-115", "E02-REQ-116", "E02-REQ-117", "E02-REQ-118", "E02-REQ-119", "E02-REQ-120", "E02-REQ-121", "E02-REQ-122", "E02-REQ-123", "E02-REQ-124", "E02-REQ-125", "E02-REQ-126", "E02-REQ-127", "E02-REQ-128", "E02-REQ-129", "E02-REQ-130", "E02-REQ-131"]
+okrs = []
+invariants = ["INV-10"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#colors", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#settings", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "AGENTS.md"]
+after = [1, 3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Explicit degradations and minimal-fallback by one tap"
+description = "A denied permission or an unavailable capability shows its own line with one 48dp action and leaves the ride screen reachable, never a dead control. Before the first frame each value is an em dash in the muted token, and the `minimal-fallback` mode turns on only when the rider taps the button in the 72dp expanded rail, where every ride value stays stale while it runs."
+verify = "Gate V2 and G4, both (jvm + emulator): JVM tests feed denied and unavailable capabilities and show the named loss with one 48dp action, keep the ride layout reachable, hold every value stale in `minimal-fallback`, and prove the mode never turns itself on; the emulator screenshot shows the 72dp expanded rail with «Связи нет · N с» and the dash state without hatch or chip; a live denial stays open until two phones exist."
+covers = ["E02-REQ-132", "E02-REQ-133", "E02-REQ-134", "E02-REQ-135", "E02-REQ-136", "E02-REQ-137", "E02-REQ-138", "E02-REQ-139", "E02-REQ-140", "E02-REQ-141", "E02-REQ-142", "E02-REQ-159", "E02-REQ-160"]
+okrs = []
+invariants = ["INV-5", "INV-9", "INV-14", "E02-INV-4"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-007-primary-owns-ride-metrics.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md", "AGENTS.md"]
+after = [1, 5]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Energy envelope, first frame and the draw journal"
+description = "The screen keeps its energy envelope and makes itself measurable: no layout timer faster than 1 Hz, no map redraw while the screen is off, a drawn frame within 32ms, and one line per applied frame in the session journal (`draw`, `first_draw`, `stage`, `settings`, `overlap`). `OKR-2`, `OKR-4` and `G10` are read from that journal once the two-phone stand exists."
+verify = "Gate OKR-2 and OKR-4, both (jvm + emulator): a JVM test on injected frames proves one `draw` line per applied frame with `sampleAt`/`drawAt`, `first_draw` with `sinceStart`, a `stage` line per change, no layout timer faster than 1 Hz and no map redraw with the screen off, and the golden-line test stays green; the emulator run writes the same lines; `p95 <= 2000 ms`, `first_draw <= 8 s` and the `G10` discharge run stay open until the two-phone stand."
+covers = ["E02-REQ-143", "E02-REQ-144", "E02-REQ-145", "E02-REQ-146", "E02-REQ-147", "E02-REQ-148", "E02-REQ-149", "E02-REQ-150", "E02-REQ-151", "E02-REQ-152"]
+okrs = ["OKR-2", "OKR-3", "OKR-4"]
+invariants = ["INV-7"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "AGENTS.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true

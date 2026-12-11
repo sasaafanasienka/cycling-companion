@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -17,6 +17,7 @@
     --text:#F2F5EE;
     --sec:#A7B3A6;
     --ter:#6F7B70;
+    --muted:#7A867B;
     --stale:#E8C766;
     --danger:#FF8A80;
     --success:#66E39A;
@@ -84,7 +85,7 @@
     font-size:14px;font-weight:600;letter-spacing:.4px;color:var(--sec);
     z-index:4;transition:height .15s ease;
   }
-  .rail .l,.rail .r{display:flex;align-items:center;gap:10px}
+  .rail .l,.rail .r{display:flex;align-items:center;gap:8px}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 10px rgba(102,227,154,.35)}
   .dot.stale{background:var(--stale);box-shadow:none}
   .dot.off{background:var(--danger);box-shadow:none}
@@ -300,22 +301,23 @@
     content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;
     background:repeating-linear-gradient(45deg,var(--stale) 0 4px,transparent 4px 8px);
   }
-  .phone[data-state="stale"] .rail{height:72px;align-items:flex-start;padding-top:4px}
-  .phone[data-state="stale"] .speed{top:84px}
   .stale-banner{display:none}
-  .phone[data-state="stale"] .stale-banner{
-    display:flex;position:absolute;left:16px;right:16px;top:40px;height:40px;z-index:5;
-    align-items:center;justify-content:space-between;gap:10px;
-  }
   .stale-banner .msg{font-size:14px;font-weight:600;color:var(--stale);letter-spacing:.3px}
   .stale-banner button{
     height:40px;border-radius:12px;border:1px solid var(--stale);background:transparent;
     color:var(--stale);font-size:13px;font-weight:700;padding:0 12px;cursor:pointer;white-space:nowrap;
   }
-  .stale-chip{display:none;font-size:16px;font-weight:600;letter-spacing:.6px;color:var(--stale);
-    border:1px solid rgba(232,199,102,.45);border-radius:9999px;padding:3px 10px;white-space:nowrap}
-  .phone[data-state="stale"] .stale-chip{display:inline-block;position:absolute;left:16px;bottom:350px;z-index:2}
+  .stale-chip{display:none;font-size:12px;font-weight:600;letter-spacing:.5px;color:var(--stale);
+    border:1px solid rgba(232,199,102,.45);border-radius:9999px;padding:3px 7px;white-space:nowrap}
+  .phone[data-state="stale"] .stale-chip{display:inline-block}
+  .phone[data-state="stale"] .rail .age{display:none !important}
+  .phone[data-state="stale"] .miss-chip{display:none}
   .phone[data-state="stale"] .dot{background:var(--stale);box-shadow:none}
+
+  /* нет данных: прочерк, без штриховки, без чипа, без stale */
+  .phone[data-state="no-data"] .speed .num{color:var(--muted);font-size:84px;line-height:140px;letter-spacing:-2px}
+  .phone[data-state="speed-148"] .speed .num{font-size:132px}
+  .phone[data-state="no-data"] .metric .val{color:var(--muted)}
 
   /* разметка полос */
   .guides{position:absolute;inset:0;z-index:9;pointer-events:none;display:none}
@@ -365,7 +367,7 @@
   <header class="h">
     <span class="badge">Layout</span>
     <h1>Velocompanion — экран companion</h1>
-    <p>360 × 780 dp · карта 30% · ступень A 148sp / B 60sp · плеер 8 с, затем полоска</p>
+    <p>360 × 780 dp · карта 30% · ступень A 148sp / B 60sp · «—» ≠ «устарело» · плеер 8 с, затем полоска</p>
   </header>
 
   <div class="stage">
@@ -384,6 +386,7 @@
         <div class="l">
           <span class="dot" id="dot"></span>
           <span class="age" id="age" style="display:none"></span>
+          <span class="stale-chip" id="staleChip">УСТАРЕЛО · 4 с</span>
         </div>
         <div class="r">
           <span class="bat">P <b>84</b></span>
@@ -409,8 +412,6 @@
           <span class="unit">км/ч</span>
         </div>
       </div>
-
-      <div class="stale-chip">УСТАРЕЛО</div>
 
       <!-- метрики -->
       <div class="metrics">
@@ -512,13 +513,15 @@
     <h2>Состояния</h2>
     <div class="btns" id="states">
       <button data-state="metrics" aria-pressed="true">Нет карточек</button>
+      <button data-state="no-data" aria-pressed="false">Нет данных</button>
+      <button data-state="speed-148" aria-pressed="false">Скорость 148</button>
       <button data-state="notification" aria-pressed="false">Уведомление</button>
       <button data-state="media" aria-pressed="false">Музыка</button>
       <button data-state="media-strip" aria-pressed="false">Плеер-полоска</button>
       <button data-state="call" aria-pressed="false">Звонок</button>
       <button data-state="missed-call" aria-pressed="false">Пропущенный</button>
       <button data-state="missed-chip" aria-pressed="false">Чип пропущенного</button>
-      <button data-state="stale" aria-pressed="false">Stale</button>
+      <button data-state="stale" aria-pressed="false">Устарело</button>
     </div>
 
     <h2>Вид</h2>
@@ -530,8 +533,10 @@
     <div class="note">
       <p id="desc"><b>Нет карточек.</b> Скорость 148sp, под ней время, дистанция и средняя, снизу карта. Центр свободен — ступень A.</p>
       <div class="legend">
+        <div><span class="k">Нет данных</span>Прочерк «—» цветом text-muted: без штриховки, без чипа, без янтарного stale.</div>
+        <div><span class="k">Устарело</span>Значение было, кадр старше 3 с: янтарный #E8C766, штриховка и чип «УСТАРЕЛО» в статус-строке.</div>
         <div><span class="k">Плеер 8 с</span>Полная карточка 8 с, затем полоска 56dp: трек, исполнитель и play/pause 48dp.</div>
-        <div><span class="k">Полоска</span>Скорость снова 148sp, метрики видны; касание разворачивает карточку ещё на 8 с.</div>
+        <div><span class="k">Скорость 148</span>Три знака не обрезаются: ужимается до 60sp, дальше — геометрия ступени B.</div>
         <div><span class="k">Пропущенный</span>8 с карточкой, затем чип «!» 44dp у часов — висит, пока не коснутся.</div>
         <div><span class="k">Возврат</span>После уведомления плеер возвращается в прежнем размере; полная карточка снова на 8 с.</div>
       </div>
@@ -558,14 +563,18 @@
 
   const copy = {
     metrics: '<b>Нет карточек.</b> Скорость 148sp, под ней время, дистанция и средняя, снизу карта. Центр свободен — ступень A.',
+    'no-data': '<b>Нет данных.</b> Значение ещё ни разу не приходило: на месте цифры прочерк «—» цветом text-muted, без штриховки, без чипа и без янтарного stale. Спокойное «пока нечего показывать».',
+    'speed-148': '<b>Скорость 148.</b> Три знака: при 148sp цифра с единицей не влезает, поэтому кегль ужат по ширине примерно до 132sp — цифра не обрезана. Ниже 60sp не опускается: тогда включается геометрия ступени B.',
     notification: '<b>Уведомление.</b> Вытесняет и полную карточку плеера, и полоску. Через 3 с карточка уйдёт, и через 600 мс плеер вернётся в том размере, в каком был.',
     media: '<b>Музыка, полная карточка.</b> Живёт в центре 8 с, затем сворачивается в полоску; скорость возвращается на ступень A. Пауза размер не меняет — остаётся карточкой или полоской, кнопка показывает play.',
     'media-strip': '<b>Плеер-полоска.</b> Полная карточка свернулась через 8 с: трек, исполнитель и play/pause 48dp. Скорость снова 148sp, метрики видны. Касание полоски разворачивает карточку ещё на 8 с.',
     call: '<b>Звонок.</b> Вне очереди, прерывает всё. Кнопок ответа нет: телефония остаётся на основном телефоне.',
     'missed-call': '<b>Пропущенный звонок.</b> Карточка держится 8 с, затем уходит в чип «!» у часов — ничего не теряется молча.',
     'missed-chip': '<b>Чип пропущенного.</b> 44dp у часов висит, пока райдер не коснётся (тогда последний пропущенный откроется на 8 с) или пока не начнётся новый звонок.',
-    stale: '<b>Stale.</b> 3 с без кадров: значения получили цвет, штриховку и слово, статус-строка развернулась с кнопкой резервного режима. Экран не блокируется.'
+    stale: '<b>Устарело.</b> Значение было, но кадр старше 3 с: цифра остаётся на месте, получает #E8C766, штриховку, а чип «УСТАРЕЛО · 4 с» — в статус-строке. Размер цифры не меняется.'
   };
+
+  const metricDefaults = ['1:12', '24,8 км', '18,4'];
 
   function setState(name) {
     if (!copy[name]) return;
@@ -574,9 +583,13 @@
       x => x.setAttribute('aria-pressed', String(x.dataset.state === name))
     );
     desc.innerHTML = copy[name];
-    age.style.display = name === 'stale' ? 'inline' : 'none';
-    age.textContent = 'Связи нет · 4 с';
-    speed.textContent = '24';
+    age.style.display = 'none';
+
+    const noData = name === 'no-data';
+    speed.textContent = noData ? '—' : (name === 'speed-148' ? '148' : '24');
+    document.querySelectorAll('.metric .val .u').forEach((el, i) => {
+      el.textContent = noData ? '—' : metricDefaults[i];
+    });
   }
 
   document.getElementById('states').addEventListener('click', (e) => {
@@ -621,3 +634,5 @@
 </script>
 </body>
 </html>
+
+
