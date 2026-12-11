@@ -3,8 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Пустая оболочка `primary`: только запускаемая activity.
-      Сервисы, разрешения и BLE объявляют истории s04..s09, не эта.
+      Оболочка `primary`: экран сопряжения и GATT-сервер.
+      Сервисы и журнал объявляют истории s05..s09, не эта.
 
       INV-6 держится одним механизмом: android:allowBackup="false" выключает
       резервное копирование целиком. dataExtractionRules/fullBackupContent не
@@ -12,9 +12,20 @@
       политика выгрузки появится вместе с настройками (s09). Предупреждение
       lint о паре правил подавлено осознанно, а не по недосмотру.
 
-      Тема светлая: `primary` живёт в кармане, на экран смотрят в тени.
-      Настоящая тема (VelocompanionTheme) приходит с E02.
+      BLE (s04): `primary` объявляет сервис и принимает запись в характеристику
+      кадров. На API 31+ это runtime-разрешения ADVERTISE/CONNECT, до 31 —
+      установочные BLUETOOTH/BLUETOOTH_ADMIN; доступ спрашивается через
+      PermissionGateway, а не «на месте» (ADR-011).
     -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

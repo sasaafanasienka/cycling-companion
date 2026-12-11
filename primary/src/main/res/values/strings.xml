@@ -2,5 +2,27 @@
 <resources>
     <string name="app_name">Velocompanion primary</string>
     <!-- Заглушка экрана-оболочки; настоящие строки поездки приходят с E02. -->
-    <string name="shell_placeholder">primary</string>
+    <string name="shell_placeholder">Экран поездки появится в E02</string>
+
+    <string name="pairing_title">Сопряжение</string>
+    <string name="pairing_hint">Откройте окно сопряжения и введите этот PIN на телефоне на руле. Окно живёт %1$d мин, три отказа закрывают его.</string>
+    <string name="pairing_pin_label">PIN на экране руля</string>
+    <string name="pairing_window_open">Окно открыто ещё на %1$d мин</string>
+    <string name="pairing_window_expired">Окно истекло — откройте его заново</string>
+    <string name="pairing_window_closed">Окно закрыто после %1$d отказов. Открыть заново может только райдер</string>
+    <string name="pairing_failures">Отклонённых попыток: %1$d</string>
+    <string name="pairing_paired">Пара подтверждена, PIN больше не нужен</string>
+    <string name="pairing_pair_again">Нужно сопряжение заново: номер сессии сброшен</string>
+    <string name="pairing_foreign_peer">Подключился другой телефон: доказательство пары от него не принимается, текущая пара сохранена</string>
+    <string name="pairing_open_window">Открыть окно сопряжения</string>
+
+    <string name="degradation_permission">Сопряжение недоступно: %1$s</string>
+    <string name="degradation_bluetooth_off">Bluetooth выключен — включите его в настройках</string>
+    <string name="degradation_bluetooth_unavailable">Bluetooth недоступен на этом устройстве</string>
+
+    <string name="link_refused_permission">Нет разрешения на объявление BLE-сервиса</string>
+    <string name="link_refused_bluetooth_off">Bluetooth выключен</string>
+    <string name="link_refused_no_adapter">Нет Bluetooth-адаптера</string>
+    <string name="link_refused_no_advertiser">Это устройство не умеет объявлять BLE-сервис</string>
+    <string name="link_refused_start">Не удалось поднять GATT-сервер</string>
 </resources>

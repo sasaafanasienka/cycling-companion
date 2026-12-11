@@ -65,6 +65,18 @@ abstract class AppCopyParityTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val mirroredSrc: DirectoryProperty
 
+    /** Пакеты, где каждый файл `src/main` обязан быть зеркалом или файлом роли. */
+    @get:Input
+    abstract val coveredPrefixes: ListProperty<String>
+
+    /** Файлы `src/main`, существующие только на `primary` (роль, не копия). */
+    @get:Input
+    abstract val primaryOnly: ListProperty<String>
+
+    /** Файлы `src/main`, существующие только на `companion` (роль, не копия). */
+    @get:Input
+    abstract val companionOnly: ListProperty<String>
+
     @get:Internal
     abstract val rootDir: DirectoryProperty
 
@@ -84,14 +96,16 @@ abstract class AppCopyParityTask : DefaultTask() {
             side = "primary",
             appPackage = CANONICAL_PACKAGE,
             srcRoot = canonicalSrc.get().asFile,
-            declared = declared.map { (canonical, _) -> canonical },
+            // Сверка множества касается только `ble/`: пары вне его объявлены
+            // явно и проверяются содержимым, а не обходом каталога.
+            declared = declared.map { (canonical, _) -> canonical }.filter { it.contains(BLE_SEGMENT) },
         )
         checkFileSet(
             problems = problems,
             side = "companion",
             appPackage = MIRRORED_PACKAGE,
             srcRoot = mirroredSrc.get().asFile,
-            declared = declared.map { (_, mirrored) -> mirrored },
+            declared = declared.map { (_, mirrored) -> mirrored }.filter { it.contains(BLE_SEGMENT) },
         )
 
         declared.forEach { (canonicalPath, mirroredPath) ->
@@ -113,6 +127,23 @@ abstract class AppCopyParityTask : DefaultTask() {
 
             problems += describe(canonicalPath, mirroredPath, expected, actual)
         }
+
+        checkCoveredPrefixes(
+            problems = problems,
+            side = "primary",
+            appPackage = CANONICAL_PACKAGE,
+            srcRoot = canonicalSrc.get().asFile,
+            declared = declared.map { (canonical, _) -> canonical },
+            roleOnly = primaryOnly.get().toList(),
+        )
+        checkCoveredPrefixes(
+            problems = problems,
+            side = "companion",
+            appPackage = MIRRORED_PACKAGE,
+            srcRoot = mirroredSrc.get().asFile,
+            declared = declared.map { (_, mirrored) -> mirrored },
+            roleOnly = companionOnly.get().toList(),
+        )
 
         if (problems.isNotEmpty()) {
             throw GradleException(
@@ -163,6 +194,52 @@ abstract class AppCopyParityTask : DefaultTask() {
         }
     }
 
+    /**
+     * Покрытие объявленных пакетов (F-9): в `src/main` каждого приложения каждый
+     * `.kt` под [coveredPrefixes] обязан быть либо зеркалом из пар, либо файлом
+     * роли из списка. Так «файл появился только в `:companion`» и «добавили в
+     * оба, но забыли объявить» снова валят `check`, хотя содержимое ролей разное
+     * по определению.
+     */
+    private fun checkCoveredPrefixes(
+        problems: MutableList<String>,
+        side: String,
+        appPackage: String,
+        srcRoot: File,
+        declared: List<String>,
+        roleOnly: List<String>,
+    ) {
+        val mainRoot = File(srcRoot, "main")
+        if (!mainRoot.isDirectory) {
+            problems += "$side/src/main не найден: $mainRoot"
+            return
+        }
+        val prefixes = coveredPrefixes.get().toList()
+
+        val actual = mainRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { it.relativeTo(srcRoot).invariantSeparatorsPath }
+            .filter { path -> prefixes.any { path.contains("/$it") } }
+            .map { path -> anonymize(path, appPackage) }
+            .toSet()
+
+        val expected = (declared + roleOnly)
+            .filter { path -> prefixes.any { path.contains("/$it") } }
+            .map { path -> anonymize(path.substringAfter("$side/src/", path), appPackage) }
+            .toSet()
+
+        (actual - expected).sorted().forEach { path ->
+            problems += "$side: $path не заявлен ни в AppCopyParity.PAIRS, ни в списке роли — такой файл не сверяется"
+        }
+        (expected - actual).sorted().forEach { path ->
+            problems += "$side: $path заявлен парой или ролью, но файла нет"
+        }
+    }
+
+    /** Путь с обезличенным именем приложения, чтобы сравнивать стороны. */
+    private fun anonymize(path: String, appPackage: String): String =
+        path.replace("/com/velocompanion/$appPackage/", "/com/velocompanion/app/")
+
     /** Все `.kt` под `**\/ble/`, пути от `src` с обезличенным именем приложения. */
     private fun bleSources(srcRoot: File, appPackage: String): Set<String> =
         srcRoot.walkTopDown()
@@ -207,15 +284,26 @@ abstract class AppCopyParityTask : DefaultTask() {
     private fun normalizedLines(file: File): List<String> {
         val text = file.readText(Charsets.UTF_8).removePrefix(BOM)
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        return lines.map { line -> if (line.startsWith(PACKAGE_PREFIX)) PACKAGE_PREFIX else line }
-            .dropLastWhile { it.isEmpty() }
+        return lines.map { line ->
+            if (line.startsWith(PACKAGE_PREFIX)) {
+                PACKAGE_PREFIX
+            } else {
+                // Импорты и ссылки на собственный пакет приложения отличаются так
+                // же, как строка `package`: без обезличивания пара Keystore-обёртки
+                // не сверялась бы вовсе.
+                line.replace("com.velocompanion.$CANONICAL_PACKAGE", ANONYMOUS_APP)
+                    .replace("com.velocompanion.$MIRRORED_PACKAGE", ANONYMOUS_APP)
+            }
+        }.dropLastWhile { it.isEmpty() }
     }
 
     private companion object {
         const val PAIR_SEPARATOR: Char = '|'
         const val PACKAGE_PREFIX: String = "package "
         const val BOM: String = "\uFEFF"
+        const val BLE_SEGMENT: String = "/ble/"
         const val CANONICAL_PACKAGE: String = "primary"
         const val MIRRORED_PACKAGE: String = "companion"
+        const val ANONYMOUS_APP: String = "com.velocompanion.app"
     }
 }

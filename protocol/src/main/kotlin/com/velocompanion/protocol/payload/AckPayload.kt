@@ -11,6 +11,13 @@ object AckStatus {
     const val VERSION_MISMATCH: Int = 4
     const val PROOF_REJECTED: Int = 5
     const val REPLAY: Int = 6
+
+    /**
+     * Пир не тот, что записан в паре: чужой `deviceId` или чужой BLE-адрес
+     * (ADR-006, правило идентичности). Доказательство не принимается, запись не
+     * трогается, поток не открывается.
+     */
+    const val PEER_IDENTITY_MISMATCH: Int = 7
 }
 
 /**

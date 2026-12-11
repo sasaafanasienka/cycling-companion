@@ -88,7 +88,8 @@ Bulk-класс: `notification`, `icon`, `media_metadata`, `pair_request`,
 ### `ack` (0x03) — ровно 7 байт, payload 3
 
 `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command,
-2 not-ready, 3 rejected-by-state, 4 version-mismatch, 5 proof-rejected, 6 replay.
+2 not-ready, 3 rejected-by-state, 4 version-mismatch, 5 proof-rejected, 6 replay,
+7 peer-identity-mismatch (чужой `deviceId` или чужой BLE-адрес пира).
 
 ### `hello` (0x04) — ровно 19 байт, payload 15, форма заморожена
 
@@ -140,10 +141,26 @@ TRUNCATED`, и `companion` дописывает «…». Обрезка не р�
 `[protoMin:u8][protoMax:u8][ephemeralPub:65][proof:8]`;
 `proof = HMAC-SHA256(pbkdf2(pin), transcript)[0..7]`.
 
+Параметры `pbkdf2` (ADR-006, AS-2) — часть схемы, а не деталь реализации:
+
+| Параметр | Значение |
+|---|---|
+| функция | `PBKDF2WithHmacSHA256` |
+| итераций | **210 000** |
+| соль | `deviceIdPrimary` (8 байт) ‖ `deviceIdCompanion` (8 байт) — 16 байт, те же два `deviceId`, что несёт `hello`, отдельного поля нет |
+| длина ключа | 32 байта (256 бит) |
+
+Транскрипт `pair_request`: `"vc/pair/v1/request" ‖ protoMin ‖ protoMax ‖
+deviceIdCompanion ‖ deviceIdPrimary ‖ ephemeralPubCompanion`.
+
 ### `pair_reply` (0x31) — bulk ровно 78 байт, payload 74
 
 `[status:u8][ephemeralPub:65][confirm:8]`; `status` 0 ok, 1 proof-rejected,
 2 window-closed.
+
+`confirm = HMAC-SHA256(pbkdf2(pin), "vc/pair/v1/confirm" ‖ protoMin ‖ protoMax ‖
+deviceIdCompanion ‖ deviceIdPrimary ‖ ephemeralPubCompanion ‖
+ephemeralPubPrimary)[0..7]` — им `primary` доказывает, что вывел тот же ключ.
 
 ### `pair_proof` (0x32) — bulk ровно 32 байта, payload 28
 
@@ -154,6 +171,9 @@ TRUNCATED`, и `companion` дописывает «…». Обрезка не р�
 | 16–31 | `tag` | 16 байт | `HMAC-SHA256(pairingKey, "vc/proof/v1" ‖ sessionId ‖ nonce ‖ protoMajor ‖ protoMinor)[0..15]` |
 
 Тег проверяется только по собранному сообщению; по кадру-фрагменту — никогда.
+Порядок проверки на `primary`: сначала тег за постоянное время, затем
+`sessionId` (`<` сохранённого — replay и пара недействительна, `==` —
+идемпотентный повтор той же сессии).
 
 ## Версии и неизвестные кадры (AD-5, ADR-005)
 

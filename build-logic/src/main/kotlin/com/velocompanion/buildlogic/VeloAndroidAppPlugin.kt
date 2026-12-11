@@ -63,6 +63,20 @@ class VeloAndroidAppPlugin : Plugin<Project> {
             AppCopyParity.register(project)
         }
 
+        // ADR-011: Build.VERSION разрешён только в platform/ своего приложения.
+        // Задача висит на `check` обоих приложений, потому что порог API у каждого
+        // свой; namespace известен только после вычисления build-файла, поэтому
+        // передаётся провайдером и читается при исполнении.
+        val platformSources = project.fileTree(project.layout.projectDirectory.dir("src/main"))
+        platformSources.include("**/*.kt", "**/*.java")
+        val platformGuard = project.tasks.register("checkPlatformGuard", PlatformGuardTask::class.java) {
+            group = "verification"
+            description = "Скан приложения: Build.VERSION вне пакета platform/ запрещён (ADR-011)."
+            sources.from(platformSources)
+            appPackage.set(project.provider { android.namespace ?: "" })
+        }
+        project.tasks.named("check").configure { dependsOn(platformGuard) }
+
         project.afterEvaluate {
             val missing = buildList {
                 if (android.namespace == null) add("namespace")

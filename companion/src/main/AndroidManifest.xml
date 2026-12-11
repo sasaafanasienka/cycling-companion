@@ -3,8 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Пустая оболочка `companion`: только запускаемая activity.
-      Связка, карта и зона уведомлений объявляют истории s05..s09, не эта.
+      Оболочка `companion`: экран сопряжения и GATT-клиент.
+      Карта и зона уведомлений объявляются историями E03..E04, сервисы — s07.
 
       INV-6 держится одним механизмом: android:allowBackup="false" выключает
       резервное копирование целиком. dataExtractionRules/fullBackupContent не
@@ -12,10 +12,27 @@
       политика выгрузки появится вместе с настройками (s09). Предупреждение
       lint о паре правил подавлено осознанно, а не по недосмотру.
 
+      BLE (s04): `companion` ищет сервис `primary` и подключается. На API 31+
+      это runtime-разрешения SCAN/CONNECT; на 26–30 скан без локации не отдаёт
+      результатов, поэтому ACCESS_FINE_LOCATION объявлена до 30 включительно
+      (E01-REQ-70, ADR-011). Запрос показывается онбордингом s06.
+
       Тема тёмная намеренно: `companion` висит на руле под солнцем, тёмный фон
       даёт меньше блика и меньше расхода OLED, а читаемость держится на
       контрасте текста (INV-10). Настоящая тема (VelocompanionTheme) — в E02.
     -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

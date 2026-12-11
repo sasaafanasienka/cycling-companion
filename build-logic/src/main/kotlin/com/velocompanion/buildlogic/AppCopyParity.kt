@@ -34,6 +34,49 @@ internal object AppCopyParity {
         pair("ble/TestFrames.kt", testSource = true),
         pair("ble/FrameQueueTest.kt", testSource = true),
         pair("ble/LoopbackFrameTransportTest.kt", testSource = true),
+        // Лимиты сопряжения, запись пары, аудит и одноразовые ключи: расхождение
+        // здесь означало бы разные ключи у двух концов пары.
+        pair("pairing/PairingContract.kt", testSource = false),
+        // Модель разрешений, часы и Bluetooth-статус: фича видит одни и те же
+        // возможности на обоих концах, иначе отказ читается по-разному.
+        pair("platform/PlatformContract.kt", testSource = false),
+        // UUID сервиса и характеристик: сервер и клиент обязаны считать их
+        // одинаково, иначе связь не поднимется вообще.
+        pair("link/LinkUuids.kt", testSource = false),
+        // Обёртка Keystore одинакова: роль в ней не участвует, а расхождение
+        // дало бы разные способы хранить один и тот же ключ.
+        pair("platform/keystore/AndroidPairingStore.kt", testSource = false),
+        // Владелец линка: одна и та же жизнь транспорта на обоих концах (F-5).
+        pair("link/LinkSlot.kt", testSource = false),
+        // Причина отказа линка — общий словарь, а не два разных набора значений.
+        pair("link/LinkStartResult.kt", testSource = false),
+    )
+
+    /**
+     * Пакеты, где каждый `.kt` в `src/main` обязан быть объяснён: либо он в
+     * [PAIRS] (зеркало, содержимое сверяется), либо в списке роли ниже
+     * (роль, а не копия). Так файл, добавленный только в одно приложение, не
+     * проскакивает мимо сверки (F-9).
+     */
+    val COVERED_PREFIXES: List<String> = listOf("pairing/", "link/", "platform/")
+
+    /** Файлы, которые существуют только на `primary` и не зеркалируются. */
+    val PRIMARY_ONLY: List<String> = listOf(
+        only("primary", "pairing/PairingState.kt"),
+        only("primary", "pairing/PairingCoordinator.kt"),
+        only("primary", "pairing/ProofGatedSender.kt"),
+        only("primary", "link/BlePrimaryTransport.kt"),
+        only("primary", "platform/AndroidPlatform.kt"),
+    )
+
+    /** Файлы, которые существуют только на `companion` и не зеркалируются. */
+    val COMPANION_ONLY: List<String> = listOf(
+        only("companion", "pairing/CompanionPairingState.kt"),
+        only("companion", "pairing/PairingClient.kt"),
+        only("companion", "link/BleCompanionTransport.kt"),
+        // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
+        only("companion", "link/PeerSelector.kt"),
+        only("companion", "platform/AndroidPlatform.kt"),
     )
 
     fun register(project: Project) {
@@ -42,15 +85,20 @@ internal object AppCopyParity {
         PAIRS.forEach { (canonical, mirrored) ->
             inputs.from(root.file(canonical), root.file(mirrored))
         }
+        PRIMARY_ONLY.forEach { inputs.from(root.file(it)) }
+        COMPANION_ONLY.forEach { inputs.from(root.file(it)) }
 
         val parity = project.tasks.register(TASK_NAME, AppCopyParityTask::class.java) {
             group = "verification"
-            description = "Сверка копий :companion с каноном :primary: множество и содержимое."
+            description = "Сверка копий :companion с каноном :primary: множество, содержимое и покрытие пакетов."
             pairs.set(PAIRS.map { (canonical, mirrored) -> "$canonical$SEPARATOR$mirrored" })
             files.from(inputs)
             canonicalSrc.set(root.layout.projectDirectory.dir("$PRIMARY_ROOT"))
             mirroredSrc.set(root.layout.projectDirectory.dir("$COMPANION_ROOT"))
             rootDir.set(root.layout.projectDirectory)
+            coveredPrefixes.set(COVERED_PREFIXES)
+            primaryOnly.set(PRIMARY_ONLY)
+            companionOnly.set(COMPANION_ONLY)
         }
         project.tasks.named("check").configure { dependsOn(parity) }
     }
@@ -60,6 +108,10 @@ internal object AppCopyParity {
         val mirroredPackage = if (testSource) COMPANION_TEST_PACKAGE else COMPANION_PACKAGE
         return "$PRIMARY_ROOT/$canonicalPackage/$file" to "$COMPANION_ROOT/$mirroredPackage/$file"
     }
+
+    /** Путь файла `src/main` одного приложения от корня сборки. */
+    private fun only(module: String, file: String): String =
+        "$module/src/main/kotlin/com/velocompanion/$module/$file"
 
     private const val SEPARATOR: Char = '|'
 }

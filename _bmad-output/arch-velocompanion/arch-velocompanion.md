@@ -207,7 +207,7 @@ flowchart TB
 
 - **Binds:** `E01`, `all`.
 - **Prevents:** per-frame AES-GCM, который не влезает в 20 байт; PIN, который «где-то проверяется» без вывода ключа; ключи в SharedPreferences в открытом виде; второй PIN (системный и приложенческий), который пользователь не отличит.
-- **Rule:** конфиденциальность и целостность провода даёт LE Secure Connections с bond на уровне ОС: характеристики кадров объявлены с `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`, поэтому ОС отказывает в доступе до шифрования — обойти это кодом нельзя (INV-12 выполняется структурно). Поверх связи `:protocol` выполняет рукопожатие: `pair_request`/`pair_reply` несут одноразовые ECDH-ключи P-256, а PIN участвует в выводе долговременного `pairingKey = HKDF-SHA256(ecdhShared ‖ PBKDF2-HMAC-SHA256(pin, salt), salt = deviceIdPrimary ‖ deviceIdCompanion, info = "velocompanion/pair/v1")`. `pairingKey` хранится обёрнутым ключом Android Keystore (`AndroidKeyStore`, AES/GCM, non-exportable) на обоих устройствах и никогда не покидает их (INV-6). Повторные сессии PIN не спрашивают: после `hello` `companion` отправляет отдельный кадр `pair_proof` (`0x32`, payload `[sessionId:u32][nonce:8][tag:16]`, `tag` — усечённый HMAC-SHA256 долговременного `pairingKey`), и `primary` открывает поток только после успешной проверки (R1 «pair once», INV-12). `sessionId` монотонно растёт и хранится в записи пары: значение меньше сохранённого — это `replay`, пара считается недействительной. Три отказа подряд в открытом окне сопряжения закрывают окно; обе стороны считают отказы и умеют отвергнуть доказательство. Per-frame AEAD не применяется.
+- **Rule:** конфиденциальность и целостность провода даёт LE Secure Connections с bond на уровне ОС: характеристики кадров объявлены с `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`, поэтому ОС отказывает в доступе до шифрования — обойти это кодом нельзя (INV-12 выполняется структурно). Поверх связи `:protocol` выполняет рукопожатие: `pair_request`/`pair_reply` несут одноразовые ECDH-ключи P-256, а PIN участвует в выводе долговременного `pairingKey = HKDF-SHA256(ecdhShared ‖ PBKDF2-HMAC-SHA256(pin, salt), salt = deviceIdPrimary ‖ deviceIdCompanion, info = "velocompanion/pair/v1")`. `pairingKey` хранится обёрнутым ключом Android Keystore (`AndroidKeyStore`, AES/GCM, non-exportable) на обоих устройствах и никогда не покидает их (INV-6). Повторные сессии PIN не спрашивают: после `hello` `companion` отправляет отдельный кадр `pair_proof` (`0x32`, payload `[sessionId:u32][nonce:8][tag:16]`, `tag` — усечённый HMAC-SHA256 долговременного `pairingKey`), и `primary` открывает поток только после успешной проверки (R1 «pair once», INV-12). Проверки идут строго по порядку: сначала идентичность пира (адрес из линка и `deviceId` из `hello` совпадают с записью пары, иначе `ack(7 peer-identity-mismatch)`), затем `tag` за постоянное время (`ack(5)` при неверном), и только потом `sessionId`: `>` — принять и сохранить, `==` — идемпотентно переотправить `ack(0)` без инвалидации (восстановление после потерянного `ack`), `<` — `ack(6 replay)` и инвалидация пары. Три отказа (тег, `<`, чужой пир) в открытом окне сопряжения закрывают окно; идемпотентный повтор отказом не считается. **Требование к реализации:** при существующей записи `companion` пинит скан к `peerAddress` из записи и не подключается к первому найденному сервису; при отсутствии записи (первое сопряжение) — прежнее поведение, выбор из найденных устройств. Per-frame AEAD не применяется.
 - **Why:** 20-байтный кадр телеметрии физически не может нести 16-байтный GCM-тег (12 байт полезной нагрузки + 16 тега = 28 > 20), а урезанный 4-байтный тег добавил бы эфирное время, не добавив модели угроз поверх уже аутентифицированного SC-канала. PIN при этом не декоративен: он входит в вывод долговременного ключа, а не в сравнение строк, и его перебор невозможен офлайн — обмен идёт внутри зашифрованной SC-связи.
 - **Граница minSdk 26:** доступно без guarded path — `KeyPairGenerator("EC")` с `secp256r1`, `KeyAgreement("ECDH")`, `Mac("HmacSHA256")`, `Cipher("AES/GCM/NoPadding")`, `SecretKeyFactory("PBKDF2WithHmacSHA256")` (именно с API 26), `AndroidKeyStore`. Guarded: `setIsStrongBoxBacked` (API 28+, необязателен), `KeyProperties.SECURITY_LEVEL` (API 34+, только для журнала). HKDF реализуется в `:protocol` на HMAC — `KDF`-API не нужен и не guarded.
 
@@ -399,7 +399,7 @@ flowchart TB
 
 | Кадр | Payload |
 |---|---|
-| `ack` (0x03) | `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command, 2 not-ready, 3 rejected-by-state, 4 version-mismatch, 5 proof-rejected, 6 replay |
+| `ack` (0x03) | `[ackedSeq:u8][status:u8][detail:u8]`; `status` 0 ok, 1 unknown-command, 2 not-ready, 3 rejected-by-state, 4 version-mismatch, 5 proof-rejected, 6 replay, 7 peer-identity-mismatch |
 | `hello` (0x04) | `[protoMin:u8][protoMax:u8][role:u8][caps:u16][deviceId:8][appVersion:u16]`; `role` 1 primary, 2 companion. Ровно 19 байт, форма заморожена |
 | `time_sync` (0x05) | `[t0:u32][t1:u32]`; `companion` шлёт `t0` = свои часы, `primary` возвращает `t0` и `t1` = свои; смещение считается по минимальному RTT из 4 обменов |
 | `media_command` (0x20) | `[command:u8][commandId:u8]`; `command` 1 play, 2 pause, 3 next, 4 previous |
@@ -432,12 +432,12 @@ flowchart TB
 
 1. `companion` подключается, читает характеристику обнаружения, отправляет `hello`.
 2. `primary` отвечает `hello` (ровно 19 байт) и **не отправляет ни одного STREAM/EVENT кадра**.
-3. `companion` отправляет `pair_proof` с монотонно растущим `sessionId` (хранится в записи пары, переживает перезапуск) и случайным `nonce`.
-4. `primary` проверяет `tag` за постоянное время и `sessionId` больше сохранённого. Успех — `ack(status=0)` и поток открывается; отказ — `ack(status=5 proof-rejected)` или `ack(status=6 replay)`, счётчик отказов растёт.
-5. Три отказа в одном окне сопряжения — окно закрывается (`pair_reply(status=2)` при попытке нового `pair_request`), требуется действие райдера на `primary`. `companion` после трёх отрицательных `ack` прекращает попытки и показывает «пара не подтверждена» (INV-5).
-6. `sessionId` меньше сохранённого (переустановка, сброс данных) — это `replay`: пара считается недействительной, нужно повторное сопряжение по PIN.
+3. `companion` до отправки доказательства проверяет, что подключённый GATT-сервер — записанный `primary`: адрес из соединения (identity address после bonding) и `hello.deviceId` совпадают с записью пары. При существующей записи скан пиннится к `peerAddress` из неё; при отсутствии записи (первое сопряжение) — прежнее поведение, выбор из найденных устройств. Не совпало — доказательство не отправляется, состояние «это не та пара».
+4. `companion` отправляет `pair_proof`: `sessionId` из записи пары (новая сессия — +1; повтор после потерянного `ack` — тот же номер) и случайный `nonce`.
+5. `primary` проверяет строго в этом порядке: **(а)** идентичность пира — адрес клиента и `hello.deviceId` из записи, иначе `ack(status=7 peer-identity-mismatch)`; **(б)** `tag` за постоянное время, иначе `ack(status=5 proof-rejected)`; **(в)** `sessionId`: `>` — принять и сохранить, `==` — идемпотентно переотправить `ack(status=0)` и не трогать запись, `<` — `ack(status=6 replay)` и инвалидация пары. Поток открывается только на `ack(0)`.
+6. Отказы (5, 6, 7) считаются: три в одном окне сопряжения — окно закрыто (`pair_reply(status=2)` при попытке нового `pair_request`), нужно действие райдера на `primary`. Идемпотентный повтор отказом не считается и счётчик не двигает. После `<` пара недействительна — только повторное сопряжение по PIN.
 
-Гейт данных — часть контракта, а не рекомендация: ни `telemetry`, ни `position`, ни `notification`, ни `media_metadata` не уходят получателю, не подтвердившему пару. Задержка рукопожатия — один RTT (30–100 мс), в бюджет OKR-4 она не входит: холодный старт меряется от запуска до первого кадра уже после подтверждённой пары.
+Гейт данных — часть контракта, а не рекомендация: ни `telemetry`, ни `position`, ни `notification`, ни `media_metadata`, ни `icon` не уходят получателю, не подтвердившему пару. `icon` гейтится потому, что он — часть уведомления: по иконке видно, какое приложение прислало уведомление и что происходит на телефоне, то есть это ровно тот класс данных, который до подтверждения пары границу пересекать не должен. Задержка рукопожатия — один RTT (30–100 мс), в бюджет OKR-4 она не входит: холодный старт меряется от запуска до первого кадра уже после подтверждённой пары.
 
 ### MTU и фрагментация
 
@@ -531,8 +531,11 @@ Kotlin применяется как `org.jetbrains.kotlin.android` (KGP), а н
 ```text
 cycling-companion/
 ├── AGENTS.md
-├── docs/product-concept.md
+├── docs/
+│   ├── product-concept.md
+│   └── link-queue-v1.md               ← политика очереди (производна от ADR-004)
 ├── _bmad-output/
+│   ├── initiative-velocompanion/      ← PRD эпика E01 и истории
 │   ├── prd-velocompanion/
 │   └── arch-velocompanion/            ← этот документ и adr/
 ├── settings.gradle.kts                  ← foojay 1.0.0 как settings-плагин
@@ -547,44 +550,41 @@ cycling-companion/
 │   ├── settings.gradle.kts
 │   ├── build.gradle.kts                  ← блок gradlePlugin { } регистрирует три плагина
 │   └── src/main/kotlin/com/velocompanion/buildlogic/
-│       ├── AndroidAppPlugin.kt           ← id "velocompanion.android.app"
-│       ├── AndroidComposePlugin.kt       ← id "velocompanion.android.compose"
-│       └── KotlinJvmPlugin.kt            ← id "velocompanion.kotlin.jvm"
+│       ├── VeloAndroidAppPlugin.kt       ← id "velocompanion.android.app"
+│       ├── VeloAndroidComposePlugin.kt   ← id "velocompanion.android.compose"
+│       ├── VeloKotlinJvmPlugin.kt        ← id "velocompanion.kotlin.jvm"
+│       ├── VeloBuild.kt, VeloAppExtension.kt, Catalog.kt
+│       └── AppCopyParityTask.kt, PlatformGuardTask.kt, ProtocolPurityTask.kt
 ├── protocol/
 │   ├── SCHEMA-v1.md                   ← канонический реестр кадров
 │   ├── build.gradle.kts
 │   └── src/{main,test}/kotlin/com/velocompanion/protocol/
-│       ├── Frame.kt, FrameCodec.kt, FrameType.kt, Version.kt
-│       ├── payload/{Telemetry,Position,Ack,Hello,TimeSync,Notification,Icon,Media,RideControl,Pair,PairProof}Payload.kt
-│       └── crypto/{Hkdf.kt, PinKdf.kt, KeyConfirmation.kt}
+│       ├── Frame.kt, FrameCodec.kt, FrameType.kt, FrameFlags.kt, Version.kt
+│       ├── Fragmentation.kt, Utf8.kt, HelloRateLimiter.kt
+│       ├── payload/{Frame,Telemetry,Position,Ack,Hello,TimeSync,Notification,Icon,Media,RideControl,Pair,PairProof}Payload.kt, ByteIo.kt
+│       └── crypto/{EcdhP256.kt, Hkdf.kt, PinKdf.kt, PairingKey.kt, PairingTranscript.kt, KeyConfirmation.kt}
 ├── primary/
 │   ├── build.gradle.kts
 │   └── src/main/kotlin/com/velocompanion/primary/
-│       ├── app/{PrimaryApp.kt, AppGraph.kt}
-│       ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, ForegroundServices.kt}
-│       ├── ble/{GattServer.kt, LinkSupervisor.kt, FrameQueue.kt, PairingCoordinator.kt}
-│       ├── session/{RideSessionRepository.kt, MetricCalculator.kt}
-│       ├── journal/{SessionJournal.kt, JournalFormat.kt}
-│       ├── location/{LocationSource.kt}
-│       ├── notifications/{NotificationBridge.kt, NotificationFilter.kt, IconEncoder.kt}
-│       ├── media/{MediaBridge.kt, SessionBinder.kt}
-│       ├── network/{NetworkProbe.kt}
-│       ├── settings/{SettingsRepository.kt, PairingRecordStore.kt}
-│       └── ui/
+│       ├── app/PrimaryPairingGraph.kt
+│       ├── link/{LinkUuids.kt, BlePrimaryTransport.kt}
+│       ├── ble/{FrameTransport.kt, FrameQueue.kt}
+│       ├── pairing/{PairingContract.kt, PairingCoordinator.kt, PairingState.kt, ProofGatedSender.kt}
+│       ├── platform/{PlatformContract.kt, AndroidPlatform.kt}
+│       ├── platform/keystore/AndroidPairingStore.kt
+│       ├── ui/PrimaryActivity.kt
+│       └── план E02+: session/, journal/, location/, notifications/, media/, network/, settings/
 └── companion/
     ├── build.gradle.kts
     └── src/main/kotlin/com/velocompanion/companion/
-        ├── app/{CompanionApp.kt, AppGraph.kt}
-        ├── platform/{PlatformCapabilities.kt, PermissionGateway.kt, KeepScreenOn.kt}
-        ├── ble/{GattClient.kt, LinkSupervisor.kt, ReconnectPolicy.kt, FrameQueue.kt, PairProofSender.kt}
-        ├── journal/{SessionJournal.kt, JournalFormat.kt}
-        ├── ride/{RideViewModel.kt, RideUiState.kt, ProfileRegistry.kt}
-        ├── map/{MapScreen.kt, MapStyleSource.kt, MapStyleConfig.kt, TileCache.kt, MapAvailability.kt}
-        ├── notifications/{NotificationZoneState.kt, IconCache.kt}
-        ├── media/{MediaRemoteState.kt}
-        ├── fallback/{OwnFixSource.kt, FallbackGate.kt}
-        ├── settings/{SettingsRepository.kt}
-        └── ui/
+        ├── app/CompanionPairingGraph.kt
+        ├── link/{LinkUuids.kt, BleCompanionTransport.kt, LinkStartResult.kt}
+        ├── ble/{FrameTransport.kt, FrameQueue.kt}
+        ├── pairing/{PairingContract.kt, PairingClient.kt, CompanionPairingState.kt}
+        ├── platform/{PlatformContract.kt, AndroidPlatform.kt}
+        ├── platform/keystore/AndroidPairingStore.kt
+        ├── ui/CompanionActivity.kt
+        └── план E03+: ride/, map/, journal/, notifications/, media/, fallback/, settings/
 ```
 
 `settings.gradle.kts` — форма, которую кладёт E01:
@@ -742,7 +742,7 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 |---|---|---|
 | G1 — сборка | E01 | `gradlew.bat assembleDebug`, `gradlew.bat test`, `gradlew.bat lint` зелёные; сборка только через wrapper; `gradlew.bat --version` = 9.8.1; с s02 — и с закоммиченным `gradle/verification-metadata.xml` |
 | G2 — контракт | E01 | `:protocol:test`: 22 обязательных golden-вектора (таблица ниже) + round-trip `encode(decode(x)) == x` на каждый тип |
-| G3 — шифрование | E01 | На двух устройствах: до bond запись в характеристику кадров отклоняется ОС; после bond — принимается; PIN-неверный `pair_request` отклоняется; `pair_proof` с чужим тегом и с `sessionId` не больше сохранённого отвергается (`ack` 5 и 6, проверяется unit-тестом `PairingCoordinator` и на стенде); три отказа закрывают окно |
+| G3 — шифрование | E01 | На двух устройствах: до bond запись в характеристику кадров отклоняется ОС; после bond — принимается; PIN-неверный `pair_request` отклоняется; `pair_proof` с чужим тегом → `ack(5)`, с меньшим `sessionId` → `ack(6)` и инвалидация пары, с равным `sessionId` и верным тегом → `ack(0)` идемпотентно без инвалидации; чужой пир (адрес или `deviceId`) → `ack(7)`; три отказа закрывают окно (unit-тесты `PairingCoordinator`/`PairingClient` плюс прогон на стенде) |
 | G4 — свежесть | E02 | Принудительный разрыв: значения помечаются stale ровно через 3 с (INV-8), экран не блокируется (INV-9) |
 | G5 — контраст | E02 | Скриншот high-contrast, измеренный контраст ≥ 7:1 для всех обязательных значений (INV-10) |
 | G6 — уведомления | E04 | p95 ≤ 3 с по журналу; ни одного оверлея (скриншот-дифф), фильтр «только звонки» пропускает звонки и молчит про остальное |
@@ -770,15 +770,15 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 
 | Contract | Status | Owning epic | Canonical path |
 |---|---|---|---|
-| Frame schema v1 (реестр типов, раскладки, масштабы) | planned | E01 | `protocol/SCHEMA-v1.md` + `protocol/src/main/kotlin/com/velocompanion/protocol/` |
-| Валидация и версии кадров | planned | E01 | `protocol/.../FrameCodec.kt`, `Version.kt` |
-| Криптопримитивы и вывод ключей | planned | E01 | `protocol/.../crypto/` |
-| Транспортный шов `FrameTransport` | planned | E01 | `*/ble/FrameTransport.kt` (интерфейс — в каждом приложении, реализация одна) |
+| Frame schema v1 (реестр типов, раскладки, масштабы) | implemented | E01 | `protocol/SCHEMA-v1.md` + `protocol/src/main/kotlin/com/velocompanion/protocol/` |
+| Валидация и версии кадров | implemented | E01 | `protocol/.../FrameCodec.kt`, `Version.kt`, `Fragmentation.kt` |
+| Криптопримитивы и вывод ключей | implemented | E01 | `protocol/.../crypto/` (`Hkdf`, `PinKdf`, `PairingKey`, `PairingTranscript`, `KeyConfirmation`, `EcdhP256`) |
+| Транспортный шов `FrameTransport` | implemented | E01 | `*/ble/FrameTransport.kt` (интерфейс — в каждом приложении, реализация — `*/link/Ble*Transport.kt`) |
 | Формат строки журнала сессии | planned | E01 | `docs/journal-format-v1.md` (одна спецификация) + `primary/.../journal/JournalFormat.kt` и `companion/.../journal/JournalFormat.kt` (два писателя, общий golden-line тест) |
-| Гейт рукопожатия (`pair_proof` + счётчик отказов) | planned | E01 | `primary/.../ble/PairingCoordinator.kt`, `companion/.../ble/PairProofSender.kt` |
+| Гейт рукопожатия (`pair_proof`, счётчик отказов, проверка идентичности пира) | implemented | E01 | `primary/.../pairing/PairingCoordinator.kt`, `companion/.../pairing/PairingClient.kt` |
 | Контракт источника карты (`MapStyleSource`) | proposed | E03 | `companion/.../map/MapStyleSource.kt` |
 | Реестр профилей (5 штук) | planned | E02 | `companion/.../ride/ProfileRegistry.kt` |
-| Матрица разрешений и деградаций | planned | E01 | `*/platform/PermissionGateway.kt` |
+| Матрица разрешений и деградаций | planned | E01+ | `*/platform/PlatformContract.kt`; гейты добавляются историями, `PermissionGateway` появится с первым запросом разрешения |
 
 ## Capability map
 
