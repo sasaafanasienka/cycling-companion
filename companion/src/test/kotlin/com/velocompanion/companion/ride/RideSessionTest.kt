@@ -205,6 +205,83 @@ class RideSessionTest {
         assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
     }
 
+    @Test
+    fun `the strip comes from its owner and the bands reserve 68 dp for it`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        session.setStripVisible(true)
+        runCurrent()
+
+        val state = session.state.value
+        assertTrue(state.stripVisible, "полоска — просьба её владельца, а не жильца сцены")
+        val bands = BandLayout.bands(
+            contentHeightDp = 780,
+            geometry = SpeedGeometry.A,
+            railExpanded = state.rail.expanded,
+            stripVisible = state.stripVisible,
+        )
+        assertEquals(68, bands.stripDp, "56dp полосы и 12dp до карты")
+        assertEquals(174, bands.stageDp, "центр отдаёт полоске 68dp")
+        assertEquals(234, bands.mapDp, "карта остаётся на 30%")
+        assertEquals(780, bands.totalDp, "полосы сходятся с высотой контента")
+        assertEquals(
+            780 - 234 - 12 - 68,
+            BandLayout.metricsBottomFromTopDp(780, stripVisible = state.stripVisible),
+            "метрики поднимаются на 68dp и остаются видимыми",
+        )
+        assertEquals(ResidentKind.Metrics, state.resident.kind, "полоска центр не занимает")
+        assertEquals(SpeedStage.A, state.stage, "полоска ступень не меняет")
+    }
+
+    @Test
+    fun `a full-size card hides the strip while the owner's request stays in force`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        session.setStripVisible(true)
+        runCurrent()
+        assertTrue(session.state.value.stripVisible)
+        assertTrue(session.state.value.stripRequested, "намерение владельца записано")
+
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Notification, source = ResidentSource.NotificationPipeline),
+            ),
+        )
+        // Ни одного тика не прошло: полоска исчезла тем же кадром, что и вход
+        // карточки, то есть заведомо раньше 120ms (E02-REQ-51).
+        assertFalse(session.state.value.stripVisible, "полноразмерная карточка прячет полоску сразу")
+        assertTrue(
+            session.state.value.stripRequested,
+            "сцена не затирает намерение: E05 увидит, что просьба в силе",
+        )
+        assertTrue(session.transitioning(), "сцена уже перестраивается под карточку")
+
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+        assertEquals(ResidentKind.Notification, session.state.value.resident.kind)
+        assertFalse(session.state.value.stripVisible, "пока карточка на сцене, полоски нет")
+        assertTrue(session.state.value.stripRequested)
+
+        // Карточка ушла: полоска возвращается вместе с метриками, потому что
+        // просьба так и не была снята, — вторым вызовом E05 её не покупает.
+        assertTrue(session.dismiss(ResidentKind.Notification, DismissReason.TimerExpired))
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+        assertTrue(session.state.value.stripVisible, "полоска вернулась сама")
+        assertTrue(session.state.value.stripRequested)
+
+        // Сессия закончилась — владелец снимает намерение, и полоска уходит.
+        session.setStripVisible(false)
+        runCurrent()
+        assertFalse(session.state.value.stripVisible)
+        assertFalse(session.state.value.stripRequested)
+    }
+
     private fun TestScope.newSession(frames: TestFrameSource): RideSession =
         RideSession(
             clock = VirtualClock(testScheduler),

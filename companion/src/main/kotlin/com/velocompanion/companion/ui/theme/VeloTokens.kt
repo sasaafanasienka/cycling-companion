@@ -181,6 +181,7 @@ object VeloDimens {
 
     const val MEDIA_STRIP_DP = 56
     const val MEDIA_STRIP_GAP_DP = 12
+    const val MEDIA_STRIP_CORNER_DP = 16
     const val METRICS_RAISE_WITH_STRIP_DP = 68
 }
 

@@ -49,6 +49,22 @@ class BandLayoutTest {
     }
 
     @Test
+    fun `the strip band is 328 by 56 with a 12 dp gap and it never moves the speed band`() {
+        val without = BandLayout.bands(contentHeightDp = 780, geometry = SpeedGeometry.A)
+        val with = BandLayout.bands(contentHeightDp = 780, geometry = SpeedGeometry.A, stripVisible = true)
+
+        assertEquals(328, VeloDimens.CARD_WIDTH_DP, "ширина полоски — ширина карточки по DESIGN.md")
+        assertEquals(56, VeloDimens.MEDIA_STRIP_DP)
+        assertEquals(12, VeloDimens.MEDIA_STRIP_GAP_DP, "12dp до карты")
+        assertEquals(16, VeloDimens.MEDIA_STRIP_CORNER_DP)
+        assertEquals(68, VeloDimens.METRICS_RAISE_WITH_STRIP_DP, "56 + 12 — подъём метрик")
+        assertEquals(without.speedDp, with.speedDp, "полоска полосу скорости не сжимает")
+        assertEquals(without.railDp, with.railDp)
+        assertEquals(without.gapDp, with.gapDp)
+        assertEquals(without.stageDp - 68, with.stageDp, "68dp уходят из центральной сцены")
+    }
+
+    @Test
     fun `the media strip takes 68 dp from the centre and nobody moves the map`() {
         val bands = BandLayout.bands(
             contentHeightDp = 780,

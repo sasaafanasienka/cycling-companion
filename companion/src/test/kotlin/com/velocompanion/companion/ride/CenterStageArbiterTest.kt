@@ -330,6 +330,71 @@ class CenterStageArbiterTest {
         }
     }
 
+    @Test
+    fun `a kind the stage was never told about is ignored and the resident stays`() {
+        show(ResidentKind.Notification)
+
+        assertFalse(
+            arbiter.request(
+                ResidentRequest(
+                    kind = ResidentKind("test_card", priority = 800, sizeClass = SizeClass.FullSize),
+                    source = ResidentSource.NotificationPipeline,
+                ),
+            ),
+        )
+        assertEquals(ResidentKind.Notification, arbiter.visible.kind)
+        assertTrue(arbiter.snapshot.phase is StagePhase.Steady, "переход не начался")
+    }
+
+    @Test
+    fun `a declared third kind is drawn by its size class with no change to the stage`() {
+        // Третий вид объявляет тест, а не сцена: арбитру его передают набором, и
+        // ни одна строка арбитража от этого не меняется (E02-REQ-54).
+        val card = ResidentKind("test_card", priority = 800, sizeClass = SizeClass.FullSize)
+        val cardStage = CenterStageArbiter(clock, ResidentKind.CANONICAL + card)
+        assertTrue(cardStage.request(ResidentRequest(card, source = ResidentSource.NotificationPipeline)))
+        clock.advanceBy(VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS)
+        cardStage.advance()
+        assertEquals(card, cardStage.visible.kind)
+        assertEquals(SizeClass.FullSize, cardStage.visible.sizeClass)
+        assertEquals(SpeedStage.B, SpeedStageRule.stage(cardStage.visible), "класс решает ступень, а не вид")
+
+        val inline = ResidentKind("test_inline", priority = 700, sizeClass = SizeClass.Inline)
+        val inlineClock = FakeMonotonicClock()
+        val inlineStage = CenterStageArbiter(inlineClock, ResidentKind.CANONICAL + inline)
+        assertTrue(inlineStage.request(ResidentRequest(inline, source = ResidentSource.NotificationPipeline)))
+        inlineClock.advanceBy(VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS)
+        inlineStage.advance()
+        assertEquals(inline, inlineStage.visible.kind)
+        assertEquals(SpeedStage.A, SpeedStageRule.stage(inlineStage.visible), "компактный вид ступень не меняет")
+    }
+
+    @Test
+    fun `a declared kind may not invent a priority outside the canonical ladder`() {
+        val odd = ResidentKind("test_odd", priority = 750, sizeClass = SizeClass.FullSize)
+        val stage = CenterStageArbiter(clock, ResidentKind.CANONICAL + odd)
+
+        assertFalse(
+            stage.request(ResidentRequest(odd, source = ResidentSource.NotificationPipeline)),
+            "уровни сцены — 900/800/700/100, пятый не изобретается",
+        )
+        assertEquals(ResidentKind.Metrics, stage.visible.kind)
+    }
+
+    @Test
+    fun `dismissing a displaced resident never brings it back`() {
+        show(ResidentKind.Media)
+        show(ResidentKind.Notification)
+
+        // Плеер вытеснен и снят источником, пока карточка держит сцену.
+        assertFalse(arbiter.dismiss(ResidentKind.Media, DismissReason.RemovedBySource))
+        assertTrue(arbiter.dismiss(ResidentKind.Notification, DismissReason.TimerExpired))
+
+        clock.advanceBy(VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS + VeloTimings.RETURN_DELAY_MS)
+        arbiter.advance()
+        assertEquals(ResidentKind.Metrics, arbiter.visible.kind, "вытесненного плеера больше нет")
+    }
+
     /** Довести сцену до устойчивого состояния на текущем жильце. */
     private fun show(kind: ResidentKind) {
         arbiter.request(requestFor(kind))
@@ -349,6 +414,8 @@ class CenterStageArbiterTest {
         ResidentKind.MissedCall -> ResidentRequest(ResidentKind.MissedCall, source = ResidentSource.NotificationPipeline)
         ResidentKind.Media -> media()
         ResidentKind.Metrics -> metricsRequest()
+        // Вид, которого тест не объявлял, — не повод молча подставить метрики.
+        else -> error("тест не объявлял вид $kind")
     }
 
     private fun call() = ResidentRequest(ResidentKind.Call, source = ResidentSource.CallPipeline)

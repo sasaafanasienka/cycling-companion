@@ -83,6 +83,23 @@ internal object TestFrames {
         ),
     )
 
+    /**
+     * Тот же кадр с `event = call (5)`: значение вписано литералом, а не
+     * константой, чтобы смена `NotificationEvent.CALL` ломала вектор, а не
+     * подстраивала его под себя (E02-REQ-153).
+     */
+    fun notificationCall(seq: Int = 23): Frame = Frame(
+        seq = seq,
+        payload = NotificationPayload(
+            event = 5,
+            verdict = 2,
+            notifId = 0x1234,
+            iconId = 7,
+            sender = NOTIFICATION_SENDER,
+            text = NOTIFICATION_TEXT,
+        ),
+    )
+
     fun icon(seq: Int = 7): Frame = Frame(
         seq = seq,
         payload = IconPayload(

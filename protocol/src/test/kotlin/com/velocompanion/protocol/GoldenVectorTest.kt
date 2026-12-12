@@ -7,9 +7,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * G2: двадцать два обязательных golden-вектора. Каждый кейс — фиксированный
+ * G2: двадцать три обязательных golden-вектора. Каждый кейс — фиксированный
  * вход и фиксированное ожидаемое значение; значения не вычисляются кодом под
- * тестом. Parameterized-runner печатает все 22 кейса в отчёте `:protocol:test`.
+ * тестом. Parameterized-runner печатает все 23 кейса в отчёте `:protocol:test`.
  */
 @RunWith(Parameterized::class)
 class GoldenVectorTest(private val vector: GoldenVector) {
@@ -27,11 +27,11 @@ class GoldenVectorTest(private val vector: GoldenVector) {
     }
 }
 
-/** Набор из ровно 22 векторов — сам по себе проверка полноты G2. */
+/** Набор из ровно 23 векторов — сам по себе проверка полноты G2. */
 class GoldenVectorSetTest {
 
     @Test
-    fun `exactly twenty two mandatory vectors are declared`() {
+    fun `exactly twenty three mandatory vectors are declared`() {
         val vectors = GoldenVectors.all()
         assertEquals(GoldenVectors.EXPECTED_COUNT, vectors.size, "число golden-векторов G2")
         assertEquals(

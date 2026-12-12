@@ -115,9 +115,16 @@ object StagePresentation {
  *   не будет: `dismiss` снимает совпадающего даже когда держатель другой.
  *
  * Время приходит из [MonotonicClock]; часы подставные, поэтому тест не спит.
+ *
+ * @param acceptedKinds виды, которые сцена знает. По умолчанию — пять
+ *   канонических; `E04`/`E05` приходят со своими видами, объявляя их набором, а не
+ *   правкой этого класса (E02-REQ-52, 54). Набор расширяет **виды**, но не
+ *   лестницу уровней: она принадлежит сцене (900/800/700/100, E02-REQ-28), и новый
+ *   вид занимает один из этих уровней, а не изобретает пятый.
  */
 class CenterStageArbiter(
     private val clock: MonotonicClock,
+    private val acceptedKinds: Set<ResidentKind> = ResidentKind.CANONICAL,
 ) {
 
     private var phase: StagePhase = StagePhase.Steady(Resident.Metrics)
@@ -147,13 +154,19 @@ class CenterStageArbiter(
 
     /**
      * Запрос жильца. `true` — сцена приняла его и перестраивается; `false` —
-     * запрос отброшен (неизвестный уровень или жилец не выше текущего).
+     * запрос отброшен (неизвестный вид, чужой уровень или жилец не выше текущего).
+     *
+     * Порядок проверок — от расширяемости к канону: сначала вид (знает ли сцена
+     * его вовсе), потом честность источника (совпадают ли приоритет и класс с
+     * объявлением вида), потом уровень (из канонической лестницы ли он) и только
+     * затем собственно арбитраж.
      */
     fun request(request: ResidentRequest): Boolean {
         advance()
-        if (request.priority !in RESIDENT_PRIORITIES) return false
+        if (request.kind !in acceptedKinds) return false
         if (request.priority != request.kind.priority) return false
         if (request.sizeClass != request.kind.sizeClass) return false
+        if (request.kind.priority !in ResidentKind.LEVELS) return false
         if (request.kind == holder.kind) return false
         if (request.priority <= holder.priority) return false
 

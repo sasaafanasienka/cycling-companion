@@ -8,6 +8,7 @@ package com.velocompanion.companion.ride
  */
 data class RideSourceOptions(
     val demoCard: Boolean = false,
+    val demoStrip: Boolean = false,
     val versionIncompatible: Boolean = false,
     val noLink: Boolean = false,
 )

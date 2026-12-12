@@ -38,6 +38,7 @@ class RideActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val options = RideSourceOptions(
             demoCard = intent.getBooleanExtra(EXTRA_DEMO_CARD, false),
+            demoStrip = intent.getBooleanExtra(EXTRA_DEMO_STRIP, false),
             versionIncompatible = intent.getBooleanExtra(EXTRA_VERSION_INCOMPATIBLE, false),
             noLink = intent.getBooleanExtra(EXTRA_NO_LINK, false),
         )
@@ -56,7 +57,11 @@ class RideActivity : ComponentActivity() {
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val ride = RideGraph(frames = frames, demoCard = options.demoCard)
+        val ride = RideGraph(
+            frames = frames,
+            demoCard = options.demoCard,
+            demoStrip = options.demoStrip,
+        )
         graph = ride
         ride.start()
 
@@ -83,6 +88,9 @@ class RideActivity : ComponentActivity() {
 
         /** Проверочные флаги эмулятора; в release их никто не выставляет. */
         const val EXTRA_DEMO_CARD: String = "demo_card"
+
+        /** Полоса плеера без содержимого: проверка её места, а не трека (E02-REQ-49). */
+        const val EXTRA_DEMO_STRIP: String = "demo_strip"
 
         const val EXTRA_VERSION_INCOMPATIBLE: String = "version_incompatible"
 

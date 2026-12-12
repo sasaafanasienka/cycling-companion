@@ -19,10 +19,10 @@ data class GoldenVector(
     override fun toString(): String = "$id $name"
 }
 
-/** Двадцать два обязательных вектора контракта (G2). */
+/** Двадцать три обязательных вектора контракта (G2). */
 object GoldenVectors {
 
-    const val EXPECTED_COUNT: Int = 22
+    const val EXPECTED_COUNT: Int = 23
 
     private const val TELEMETRY_HEX = "10010100d20431d40000100e000015cd5b07570a"
     private const val POSITION_HEX = "10020200e07236034ba2a4015203230a16cd5b07"
@@ -31,6 +31,13 @@ object GoldenVectors {
     private const val TIME_SYNC_HEX = "100505000403020108070605"
     private const val NOTIFICATION_HEX =
         "10100600010234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
+
+    /**
+     * Тот же кадр, но `event = call (5)`: доказывает, что новое значение живёт в
+     * существующем байте, а раскладка не поехала (E02-REQ-153, AD-5).
+     */
+    private const val NOTIFICATION_CALL_HEX =
+        "10101700050234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
     private const val ICON_HEX =
         "1011070007efbe01000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
     private const val MEDIA_METADATA_HEX = "10120800010753706f7469667905547261636b06417274697374"
@@ -151,6 +158,7 @@ object GoldenVectors {
                 emoji.toByteArray(Charsets.UTF_8).size == 4
             "$cyrillic|$emoji|validUtf8=$valid"
         },
+        frameVector("V23", "notification with event = call (5)", NOTIFICATION_CALL_HEX, TestFrames.notificationCall()),
     )
 
     private fun frameVector(id: String, name: String, expected: String, frame: Frame): GoldenVector =

@@ -40,9 +40,14 @@ data class RideUiState(
     val phase: StagePhase = StagePhase.Steady(Resident.Metrics),
     val map: MapBandState = MapBandState(),
     /**
-     * Полоска плеера — отдельная полоса, не жилец сцены (E02-REQ-49). Ставит её
-     * `E05`; здесь она уже участвует в арифметике полос и в подъёме метрик, чтобы
-     * E05 не меняла подписи.
+     * Намерение владельца полоски: `true`, пока медиасессия жива (ставит `E05`
+     * через `RideSession.setStripVisible`). Намерение не затирается сценой.
+     */
+    val stripRequested: Boolean = false,
+    /**
+     * Что рисуется: `stripRequested` без полноразмерного жильца на сцене
+     * (E02-REQ-51). Полоска — отдельная полоса, не жилец сцены (E02-REQ-49), а
+     * подъём метрик на 68dp и арифметика полос живут на этом флаге.
      */
     val stripVisible: Boolean = false,
 ) {

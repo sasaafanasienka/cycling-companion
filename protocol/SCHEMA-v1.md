@@ -105,7 +105,10 @@ Bulk-класс: `notification`, `icon`, `media_metadata`, `pair_request`,
 ### `notification` (0x10) — bulk ≤ 180 байт, payload 7…176, максимальная форма 127 (payload 123)
 
 `[event:u8][verdict:u8][notifId:u16][iconId:u8][senderLen:u8][sender…][textLen:u8][text…]`;
-`event` 1 posted, 2 updated, 3 removed, 4 missed_call. Отправитель ≤ 20 байт
+`event` 1 posted, 2 updated, 3 removed, 4 missed_call, 5 call (входящий звонок,
+ringing; аддитивное значение решения 2026-12-11, раскладка кадра и major не
+меняются — AD-5, ADR-009; читатель, не знающий 5, трактует его как `posted` и
+считает `unknown_event` — ADR-005). Отправитель ≤ 20 байт
 UTF-8, текст ≤ 96 байт UTF-8; максимальная форма — 7 + 20 + 96 = 123 payload,
 127 байт кадра. Обрезка по границе символа выставляет `TRUNCATED`.
 

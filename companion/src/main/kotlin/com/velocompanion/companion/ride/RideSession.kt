@@ -3,7 +3,6 @@ package com.velocompanion.companion.ride
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.companion.ui.theme.VeloTimings
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,14 +19,18 @@ import kotlinx.coroutines.launch
  * таймер ровно один и он 1 Гц (E02-REQ-143); переходы сцены доигрываются
  * одиночными задержками на их собственные 120/180/600ms — это анимация, а не
  * опрос, и других таймеров у раскладки нет.
+ *
+ * @param acceptedKinds виды, которые принимает сцена; по умолчанию канонические
+ *   (`E02-REQ-52`, `E02-REQ-54`).
  */
 class RideSession(
     private val clock: MonotonicClock,
     private val frames: RideFrameSource,
     private val wallClock: () -> String,
+    acceptedKinds: Set<ResidentKind> = ResidentKind.CANONICAL,
 ) {
 
-    private val arbiter = CenterStageArbiter(clock)
+    private val arbiter = CenterStageArbiter(clock, acceptedKinds)
 
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<RideUiState> = _state.asStateFlow()
@@ -36,6 +39,7 @@ class RideSession(
     private var lastFrameAtMillis: Long? = null
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
+    private var stripRequested: Boolean = false
 
     /** Запуск: кадры, состояние связи и единственный 1 Гц тикер возраста кадра. */
     fun start(scope: CoroutineScope) {
@@ -73,6 +77,21 @@ class RideSession(
         return accepted
     }
 
+    /**
+     * Полоска плеера — не жилец сцены и не её таймер (E02-REQ-49, 50, 51).
+     *
+     * Здесь живёт **намерение** владельца: сессия активна — `true`, сессия
+     * закончилась — `false`. Видимость сцена выводит сама: полноразмерный жилец
+     * прячет полоску (E02-REQ-51), поэтому `stripVisible` в состоянии — это
+     * `stripRequested` без полноразмерного жильца на сцене. Намерение при этом не
+     * затирается: `E05` видит его в состоянии и не обязана угадывать, почему
+     * полоска исчезла, — как и не платит за это вторым вызовом.
+     */
+    fun setStripVisible(visible: Boolean) {
+        stripRequested = visible
+        publish()
+    }
+
     /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
     fun onFrame(frame: TelemetryFrame) {
         latest = frame
@@ -83,6 +102,14 @@ class RideSession(
     private fun publish() {
         arbiter.advance()
         val snapshot = arbiter.snapshot
+        // Видимость полоски выводится из намерения и сцены: полноразмерный
+        // победитель прячет её тем же кадром (E02-REQ-51), а пока полноразмерный
+        // проигравший ещё гаснет — тоже нет, чтобы полоска не легла под карточку.
+        // Намерение владельца при этом не трогается.
+        val paintedResident = StagePresentation.painted(snapshot.phase, progress = 1f).resident
+        val stageHasCard = arbiter.holder.sizeClass == SizeClass.FullSize ||
+            paintedResident.sizeClass == SizeClass.FullSize
+        val stripVisible = stripRequested && !stageHasCard
         val visible = snapshot.visible
         val link = frames.link.value
         val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
@@ -118,7 +145,8 @@ class RideSession(
             resident = visible,
             phase = snapshot.phase,
             map = MapBandState(),
-            stripVisible = false,
+            stripRequested = stripRequested,
+            stripVisible = stripVisible,
         )
 
         scheduleTransition()

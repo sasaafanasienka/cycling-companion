@@ -30,10 +30,14 @@ import kotlinx.coroutines.launch
  *
  * @param demoCard только для проверки слота: через 2,6 с в сцену приходит
  *   полноразмерный жилец, чтобы эмулятор показал ступень B (E02-AS-2).
+ * @param demoStrip только для проверки полосы плеера: экран просит полосу у сцены
+ *   так же, как это будет делать `E05`, — тем же `setStripVisible`, без правок
+ *   раскладки (E02-REQ-49).
  */
 class RideGraph(
     frames: RideFrameSource,
     private val demoCard: Boolean = false,
+    private val demoStrip: Boolean = false,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -57,6 +61,9 @@ class RideGraph(
 
     fun start() {
         session.start(scope)
+        if (demoStrip) {
+            session.setStripVisible(true)
+        }
         if (demoCard && demoJob == null) {
             demoJob = scope.launch {
                 delay(DEMO_CARD_DELAY_MS)

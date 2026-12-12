@@ -3,12 +3,22 @@ package com.velocompanion.protocol.payload
 import com.velocompanion.protocol.FrameType
 import com.velocompanion.protocol.Utf8
 
-/** Типы событий зоны уведомлений (AD-9). */
+/**
+ * Типы событий кадра `notification` (AD-9).
+ *
+ * Значение [CALL] добавлено решением владельца 2026-12-11 аддитивно: оно живёт в
+ * существующем байте `event`, раскладка кадра и major не меняются (AD-5). Читатель,
+ * который значения не знает, обязан трактовать его как [POSTED] и посчитать
+ * `unknown_event` (ADR-005, ADR-009).
+ */
 object NotificationEvent {
     const val POSTED: Int = 1
     const val UPDATED: Int = 2
     const val REMOVED: Int = 3
     const val MISSED_CALL: Int = 4
+
+    /** Входящий звонок (ringing): единственная причина поднять жильца до 900 (E02-REQ-153). */
+    const val CALL: Int = 5
 }
 
 /**

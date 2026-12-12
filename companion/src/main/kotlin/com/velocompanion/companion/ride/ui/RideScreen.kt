@@ -1,10 +1,6 @@
 package com.velocompanion.companion.ride.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,14 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -39,12 +33,9 @@ import com.velocompanion.companion.ride.SpeedPlan
 import com.velocompanion.companion.ride.SpeedStage
 import com.velocompanion.companion.ride.SpeedStageRule
 import com.velocompanion.companion.ride.SpeedValue
-import com.velocompanion.companion.ride.StagePhase
-import com.velocompanion.companion.ride.StagePresentation
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.LocalVeloTypography
 import com.velocompanion.companion.ui.theme.VeloDimens
-import com.velocompanion.companion.ui.theme.VeloTimings
 import com.velocompanion.companion.ui.theme.VeloType
 
 /**
@@ -148,16 +139,20 @@ fun RideScreen(
                 screenWidthDp = screenWidthDp,
                 fontScale = fontScale,
                 reduceMotion = reduceMotion,
+                // Единственная точка, где вид жильца превращается в содержимое
+                // карточки. Сегодня это каркас E02-AS-2 для любого вида; E04 и
+                // E05 добавляют ветку здесь, а не в слоте (E02-REQ-54).
+                cardContent = { CenterCardStub() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(stageHeight)
                     .zIndex(1f),
             )
-            // Слот полоски плеера. Пока это резерв 56dp + 12dp: саму полоску
-            // приносит E05, и ей останется занять этот слот, а не пересобирать
-            // колонку (E02-REQ-49, 50).
+            // Полоса плеера: 56dp и зазор 12dp уже вычтены из высоты сцены, а
+            // содержимое приносит E05 через `MediaStripBand.content`
+            // (E02-REQ-49, 50).
             if (state.stripVisible) {
-                Box(
+                MediaStripBand(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(stripHeight),

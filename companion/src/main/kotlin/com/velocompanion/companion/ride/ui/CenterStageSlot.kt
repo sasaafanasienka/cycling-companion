@@ -23,10 +23,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.ride.MetricColumns
+import com.velocompanion.companion.ride.Resident
 import com.velocompanion.companion.ride.RideUiState
-import com.velocompanion.companion.ride.SizeClass
+import com.velocompanion.companion.ride.StageContent
 import com.velocompanion.companion.ride.StagePhase
 import com.velocompanion.companion.ride.StagePresentation
+import com.velocompanion.companion.ride.StageSlotRule
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.VeloDimens
 import com.velocompanion.companion.ui.theme.VeloOpacity
@@ -43,6 +45,11 @@ import com.velocompanion.companion.ui.theme.VeloOpacity
  * Метрики стоят внизу сцены, в 12dp над полосой карты; карточка центрируется на
  * 48dp ниже центра экрана и может налезать на карту не глубже 27% её высоты —
  * её верх уже посчитан `CardPlacement`, здесь только смещение внутри полосы.
+ *
+ * Слот владеет размером, входом, выходом и возвратом, но не содержимым карточки:
+ * его приносит вид через [cardContent], поэтому `E04` и `E05` добавляют карточку,
+ * не трогая ни эту функцию, ни геометрию (E02-REQ-47, 48, 54). По умолчанию
+ * рисуется каркас `E02-AS-2`, чтобы слот оставался проверяемым сам по себе.
  */
 @Composable
 fun CenterStageSlot(
@@ -52,6 +59,7 @@ fun CenterStageSlot(
     fontScale: Float,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    cardContent: @Composable (Resident) -> Unit = { CenterCardStub() },
 ) {
     val phase = state.phase
     val progress = remember { Animatable(1f) }
@@ -87,8 +95,8 @@ fun CenterStageSlot(
     val painted = StagePresentation.painted(phase, progress.value)
 
     Box(modifier = modifier.alpha(painted.alpha)) {
-        if (painted.resident.sizeClass == SizeClass.Inline) {
-            MetricsRow(
+        when (StageSlotRule.content(painted.resident)) {
+            StageContent.Metrics -> MetricsRow(
                 metrics = state.metrics,
                 columns = MetricColumns.forWidth(screenWidthDp, fontScale),
                 modifier = Modifier
@@ -96,12 +104,15 @@ fun CenterStageSlot(
                     .padding(horizontal = VeloDimens.SCREEN_EDGE_DP.dp)
                     .padding(bottom = VeloDimens.METRICS_GAP_ABOVE_MAP_DP.dp),
             )
-        } else {
-            CenterCardStub(
+
+            // Размещение и подъём — забота слота, содержимое — забота вида.
+            StageContent.Card -> Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (cardTopOffsetDp + painted.riseDp).dp),
-            )
+            ) {
+                cardContent(painted.resident)
+            }
         }
     }
 }
