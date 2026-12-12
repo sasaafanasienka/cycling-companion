@@ -1,7 +1,5 @@
 package com.velocompanion.companion.ride
 
-import com.velocompanion.companion.ui.theme.VeloDimens
-
 /** Значение скорости: цифры или честный прочерк «нет данных» (DESIGN, `no-data`). */
 sealed interface SpeedValue {
 
@@ -17,11 +15,25 @@ sealed interface SpeedValue {
 
 /** Полоса карты: до E03 — честная заглушка, а не пустота и не спиннер (E02-REQ-62). */
 data class MapBandState(
-    val placeholder: Boolean = true,
-    val fadeHeightDp: Int = VeloDimens.MAP_FADE_DP,
+    val content: MapBandContent = MapBandContent.Placeholder,
     val title: String = RideCopy.MAP_NO_MAP,
     val hint: String = RideCopy.MAP_TETHERING_HINT,
-)
+) {
+
+    val placeholder: Boolean get() = content == MapBandContent.Placeholder
+}
+
+/**
+ * Что полоса карты показывает прямо сейчас.
+ *
+ * Ровно два состояния — заглушка и последний кадр. Третьего, «загружается», нет
+ * и не будет: полоса либо показывает явное состояние, либо карту, поэтому
+ * спиннер не появляется даже на 2 с (E02-REQ-66).
+ */
+enum class MapBandContent {
+    Placeholder,
+    LastFrame,
+}
 
 /**
  * Одно состояние экрана поездки на `StateFlow` (ADR-014).
@@ -50,6 +62,12 @@ data class RideUiState(
      * подъём метрик на 68dp и арифметика полос живут на этом флаге.
      */
     val stripVisible: Boolean = false,
+    /**
+     * Высокий контраст: раствор карты 24dp вместо 48dp и линии 2dp вместо 1dp
+     * (E02-REQ-60). Настройка райдера приходит в s06, поэтому флаг один на всё
+     * состояние, а не копия в полосе карты.
+     */
+    val highContrast: Boolean = false,
 ) {
 
     /**

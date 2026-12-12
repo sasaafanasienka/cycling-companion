@@ -88,6 +88,15 @@ object VeloType {
     const val MAP_TITLE_SP = 24f
     const val MAP_HINT_SP = 16f
 
+    /**
+     * Межстрочный интервал заглушки. Нужен числами, а не «на глаз»: резерв под
+     * текст считается как `(28 + 20) × fontScale + 8dp`, поэтому при системном
+     * масштабе 1.3× блок — 70.4dp, а не 56dp, и зона точки не занимается
+     * (E02-REQ-63, 65).
+     */
+    const val MAP_TITLE_LINE_SP = 28f
+    const val MAP_HINT_LINE_SP = 20f
+
     const val SPEED_WEIGHT = 800
     const val UNIT_WEIGHT = 600
     const val METRIC_VALUE_WEIGHT = 700
@@ -166,6 +175,18 @@ object VeloDimens {
     const val MAP_FADE_HIGH_CONTRAST_DP = 24
     const val MAP_ATTRIBUTION_INSET_DP = 8
     const val MAP_HATCH_STROKE_DP = 1
+
+    /**
+     * Штриховка в высоком контрасте: линии 2dp вместо 1dp (EXPERIENCE.md,
+     * `high-contrast`: «те же размеры; α карточки 0.98, линии 2dp, раствор 24dp»).
+     * Шаг пересчитывается от доли площади, поэтому 4% остаются 4%.
+     */
+    const val MAP_HATCH_STROKE_HIGH_CONTRAST_DP = 2
+
+    /** Зона атрибуции: 96 × 14dp — ширина строки и `nav-attribution` 11sp/14sp. */
+    const val MAP_ATTRIBUTION_WIDTH_DP = 96
+    const val MAP_ATTRIBUTION_HEIGHT_DP = 14
+
     const val MAP_TITLE_BLOCK_DP = 56
 
     const val PUCK_ZONE_RADIUS_DP = 56

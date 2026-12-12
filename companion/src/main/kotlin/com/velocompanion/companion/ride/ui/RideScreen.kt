@@ -66,6 +66,11 @@ fun RideScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            // Теги зон (`map-band`, `map-puck-zone`, `map-attribution`) видны
+            // `uiautomator` только с этим флагом: ими `E02-REQ-64/65` проверяются
+            // дампом границ, а не скриншотом «на глаз». Экспериментальный API и
+            // его opt-in живут в одном именованном модификаторе.
+            .exposeTestTagsAsResourceIds()
             .background(colors.background),
     ) {
         val screenWidthDp = maxWidth.value
@@ -158,9 +163,10 @@ fun RideScreen(
                         .height(stripHeight),
                 )
             }
-            MapBandPlaceholder(
+            MapBandSlot(
                 state = state.map,
                 bandHeightDp = bands.mapDp,
+                highContrast = state.highContrast,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(mapHeight),

@@ -282,6 +282,61 @@ class RideSessionTest {
         assertFalse(session.state.value.stripRequested)
     }
 
+    @Test
+    fun `without a renderer the band is an explicit placeholder in every state`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        val down = session.state.value.map
+        assertEquals(MapBandContent.Placeholder, down.content, "нет рендерера — честная заглушка (E02-REQ-62)")
+        assertEquals("Нет карты", down.title)
+        assertTrue(down.placeholder)
+
+        frames.emit(TelemetryFrame(speedKmh = 24, distanceMeters = 24_800.0, elapsedMillis = 4_320_000, sampledAtMillis = 0))
+        runCurrent()
+        assertEquals(down, session.state.value.map, "кадр телеметрии — не кадр карты: полоса не меняется")
+
+        advanceTimeBy(VeloTimings.STALE_AFTER_MS)
+        runCurrent()
+        assertEquals(down, session.state.value.map, "разрыв не заменяет полосу заглушкой и не двигает её (E02-REQ-67)")
+    }
+
+    @Test
+    fun `incompatible versions do not touch the band`() = runTest {
+        val plain = newSession(TestFrameSource())
+        plain.start(backgroundScope)
+        runCurrent()
+
+        val incompatible = newSession(TestFrameSource(versionIncompatible = true))
+        incompatible.start(backgroundScope)
+        runCurrent()
+
+        assertTrue(incompatible.state.value.rail.versionIncompatible, "строке статуса есть что сказать")
+        assertEquals(plain.state.value.map, incompatible.state.value.map, "полоса от версий не зависит (E02-REQ-100)")
+    }
+
+    @Test
+    fun `high contrast switches the band to the short fade`() = runTest {
+        val session = newSession(TestFrameSource())
+        session.start(backgroundScope)
+        runCurrent()
+
+        assertFalse(session.state.value.highContrast)
+        assertEquals(48, MapBand.fadeHeightDp(session.state.value.highContrast))
+
+        session.setHighContrast(true)
+        runCurrent()
+        assertTrue(session.state.value.highContrast)
+        assertEquals(24, MapBand.fadeHeightDp(session.state.value.highContrast), "раствор 24dp (E02-REQ-60)")
+        assertEquals(MapBandContent.Placeholder, session.state.value.map.content, "контраст не включает карту")
+
+        session.setHighContrast(false)
+        runCurrent()
+        assertEquals(48, MapBand.fadeHeightDp(session.state.value.highContrast))
+    }
+
     private fun TestScope.newSession(frames: TestFrameSource): RideSession =
         RideSession(
             clock = VirtualClock(testScheduler),

@@ -41,6 +41,7 @@ class RideActivity : ComponentActivity() {
             demoStrip = intent.getBooleanExtra(EXTRA_DEMO_STRIP, false),
             versionIncompatible = intent.getBooleanExtra(EXTRA_VERSION_INCOMPATIBLE, false),
             noLink = intent.getBooleanExtra(EXTRA_NO_LINK, false),
+            highContrast = intent.getBooleanExtra(EXTRA_HIGH_CONTRAST, false),
         )
         val frames = RideSourceProvider.create(options)
         if (frames == null) {
@@ -61,6 +62,7 @@ class RideActivity : ComponentActivity() {
             frames = frames,
             demoCard = options.demoCard,
             demoStrip = options.demoStrip,
+            highContrast = options.highContrast,
         )
         graph = ride
         ride.start()
@@ -95,5 +97,8 @@ class RideActivity : ComponentActivity() {
         const val EXTRA_VERSION_INCOMPATIBLE: String = "version_incompatible"
 
         const val EXTRA_NO_LINK: String = "no_link"
+
+        /** Высокий контраст: 24dp раствор и 2dp линии полосы карты (E02-REQ-60). */
+        const val EXTRA_HIGH_CONTRAST: String = "high_contrast"
     }
 }

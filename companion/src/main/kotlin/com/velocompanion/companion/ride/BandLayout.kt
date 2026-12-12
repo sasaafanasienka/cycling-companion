@@ -2,6 +2,7 @@ package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.ui.theme.VeloDimens
 import com.velocompanion.companion.ui.theme.VeloOpacity
+import com.velocompanion.companion.ui.theme.VeloType
 import kotlin.math.sqrt
 
 /**
@@ -77,6 +78,29 @@ object BandLayout {
 }
 
 /**
+ * Прямоугольная зона в координатах полосы карты: отсчёт от её левого верхнего
+ * угла, единицы — dp.
+ *
+ * Одна форма на все зарезервированные места полосы, чтобы «зона точки не
+ * пересекается с зоной атрибуции и с текстом заглушки» было арифметикой, а не
+ * обещанием (E02-REQ-64, 65; INV-19).
+ */
+data class BandZone(
+    val leftDp: Float,
+    val topDp: Float,
+    val rightDp: Float,
+    val bottomDp: Float,
+) {
+    val widthDp: Float get() = rightDp - leftDp
+    val heightDp: Float get() = bottomDp - topDp
+
+    /** Пересекаются ли зоны: касание краями пересечением не считается. */
+    fun intersects(other: BandZone): Boolean =
+        leftDp < other.rightDp && other.leftDp < rightDp &&
+            topDp < other.bottomDp && other.topDp < bottomDp
+}
+
+/**
  * Зоны полосы карты, зарезервированные под точку положения и атрибуцию.
  *
  * Точка — круг радиусом 56dp с центром на 62% высоты полосы; её верх на 89dp
@@ -86,10 +110,13 @@ object BandLayout {
 data class MapBandGeometry(
     val bandHeightDp: Int,
     val fadeHeightDp: Int,
+    val hatchStrokeDp: Float,
     val puckCenterFromTopDp: Float,
     val puckRadiusDp: Int,
     val puckTopDp: Float,
     val attributionInsetDp: Int,
+    val attributionWidthDp: Int,
+    val attributionHeightDp: Int,
 )
 
 object MapBand {
@@ -98,34 +125,157 @@ object MapBand {
         bandHeightDp: Int,
         highContrast: Boolean = false,
     ): MapBandGeometry {
-        val fade = if (highContrast) {
-            VeloDimens.MAP_FADE_HIGH_CONTRAST_DP
-        } else {
-            VeloDimens.MAP_FADE_DP
-        }
         val center = bandHeightDp * VeloDimens.PUCK_ZONE_CENTER_FRACTION
         return MapBandGeometry(
             bandHeightDp = bandHeightDp,
-            fadeHeightDp = fade,
+            fadeHeightDp = fadeHeightDp(highContrast),
+            hatchStrokeDp = hatchStrokeDp(highContrast),
             puckCenterFromTopDp = center,
             puckRadiusDp = VeloDimens.PUCK_ZONE_RADIUS_DP,
-            puckTopDp = center - VeloDimens.PUCK_ZONE_RADIUS_DP,
+            puckTopDp = puckTopDp(bandHeightDp),
             attributionInsetDp = VeloDimens.MAP_ATTRIBUTION_INSET_DP,
+            attributionWidthDp = VeloDimens.MAP_ATTRIBUTION_WIDTH_DP,
+            attributionHeightDp = VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP,
         )
     }
 
     /**
-     * Шаг диагональной штриховки по x для заданной доли площади: линия толщиной
-     * `stroke` идёт под 45°, поэтому перпендикулярный шаг — это `stroke / area`,
-     * а шаг по x — он же, умноженный на `√2`.
+     * Верх зоны точки: одна формула на геометрию, зону и текст заглушки, иначе
+     * три места разошлись бы на dp и круг перестал бы быть кругом
+     * (E02-REQ-65).
+     */
+    fun puckTopDp(bandHeightDp: Int): Float =
+        bandHeightDp * VeloDimens.PUCK_ZONE_CENTER_FRACTION - VeloDimens.PUCK_ZONE_RADIUS_DP
+
+    /** Раствор кверху: 48dp, в высоком контрасте 24dp (E02-REQ-59, 60). */
+    fun fadeHeightDp(highContrast: Boolean): Int = if (highContrast) {
+        VeloDimens.MAP_FADE_HIGH_CONTRAST_DP
+    } else {
+        VeloDimens.MAP_FADE_DP
+    }
+
+    /** Толщина линии штриховки: 1dp, в высоком контрасте 2dp (E02-REQ-60). */
+    fun hatchStrokeDp(highContrast: Boolean): Float = if (highContrast) {
+        VeloDimens.MAP_HATCH_STROKE_HIGH_CONTRAST_DP.toFloat()
+    } else {
+        VeloDimens.MAP_HATCH_STROKE_DP.toFloat()
+    }
+
+    /**
+     * Шаг диагональной штриховки по x для заданной доли площади.
      *
-     * Пример: 1dp и 4 % дают ≈17.7dp по x, то есть ровно 4 % заливки, а не
-     * «шаг 24dp», который даёт 5.9 %.
+     * Авторитетное утверждение одно: штриховка закрывает [area] площади, и это
+     * 4 %. Линия толщиной `stroke` идёт под 45°, поэтому перпендикулярный шаг —
+     * `stroke / area`, а шаг по x — он же, умноженный на `√2`. Для 1dp и 4 % это
+     * ≈35.4dp по x (2dp в высоком контрасте дают вдвое больший шаг при тех же
+     * 4 %); «шаг 24dp» дал бы 5.9 % и не является этой формулой.
      */
     fun hatchStepDp(
         strokeDp: Float = VeloDimens.MAP_HATCH_STROKE_DP.toFloat(),
         area: Float = VeloOpacity.MAP_HATCH_AREA,
     ): Float = if (area <= 0f) 0f else strokeDp / area * sqrt(2f)
+
+    /**
+     * Высота блока заглушки при текущем системном масштабе шрифта: две строки
+     * (`nav`-кегли из токенов) плюс зазор 8dp между ними.
+     *
+     * Считается от масштабированного текста, а не от константы 56dp: при 1.3×
+     * блок — 70.4dp, и резерв в 56dp оставил бы 1.5dp зазора до зоны точки при
+     * полосе 234dp и 0.4dp при 192dp, то есть круг оказался бы занят текстом
+     * (E02-REQ-63, 65).
+     */
+    fun placeholderBlockDp(fontScale: Float): Float =
+        (VeloType.MAP_TITLE_LINE_SP + VeloType.MAP_HINT_LINE_SP) * fontScale +
+            VeloDimens.SPACING_2_DP
+
+    /** Сколько места есть над зоной точки под текст, за вычетом зазора 8dp. */
+    fun placeholderAvailableDp(bandHeightDp: Int): Float =
+        (puckTopDp(bandHeightDp) - VeloDimens.SPACING_2_DP).coerceAtLeast(0f)
+
+    /**
+     * Во сколько раз ужать блок, чтобы он целиком поместился выше зоны точки.
+     *
+     * На эталоне и на 640dp при обычном шрифте блок влезает целиком (scale 1);
+     * при 1.3× на низком экране места меньше, чем нужно тексту, и блок ужимается
+     * целиком, как цифра скорости ужимается до 60sp вместо обрезки (E02-REQ-25,
+     * 65): лучше меньший текст, чем текст в зарезервированном круге.
+     */
+    fun placeholderScale(blockHeightDp: Float, bandHeightDp: Int): Float {
+        val available = placeholderAvailableDp(bandHeightDp)
+        if (blockHeightDp <= 0f || blockHeightDp <= available) return 1f
+        return available / blockHeightDp
+    }
+
+    /**
+     * Верх текстового блока заглушки: он заканчивается выше зоны точки, чтобы
+     * круг радиусом 56dp остался свободным (E02-REQ-65).
+     *
+     * Блок прижат к зоне точки снизу вверх и не опускается ниже нуля полосы.
+     */
+    fun placeholderTextTopDp(
+        bandHeightDp: Int,
+        blockHeightDp: Float = VeloDimens.MAP_TITLE_BLOCK_DP.toFloat(),
+    ): Float = (
+        puckTopDp(bandHeightDp) -
+            VeloDimens.SPACING_2_DP -
+            blockHeightDp
+        ).coerceAtLeast(0f)
+
+    /** Зона точки положения: круг 56dp вокруг центра на 62% высоты полосы. */
+    fun puckZone(bandWidthDp: Float, bandHeightDp: Int): BandZone {
+        val centreX = bandWidthDp / 2f
+        val radius = VeloDimens.PUCK_ZONE_RADIUS_DP.toFloat()
+        val top = puckTopDp(bandHeightDp)
+        return BandZone(
+            leftDp = centreX - radius,
+            topDp = top,
+            rightDp = centreX + radius,
+            bottomDp = top + radius * 2f,
+        )
+    }
+
+    /** Зона раствора: верхние 48dp (24dp в высоком контрасте) во всю ширину. */
+    fun fadeZone(bandWidthDp: Float, bandHeightDp: Int, highContrast: Boolean): BandZone =
+        BandZone(
+            leftDp = 0f,
+            topDp = 0f,
+            rightDp = bandWidthDp,
+            bottomDp = fadeHeightDp(highContrast).toFloat(),
+        )
+
+    /**
+     * Зона атрибуции: правый нижний угол, 8dp от края и 8dp над навигационной
+     * полосой (E02-REQ-64). Текст приходит вместе с картой в `E03`; здесь место.
+     */
+    fun attributionZone(
+        bandWidthDp: Float,
+        bandHeightDp: Int,
+        navBarInsetDp: Float,
+    ): BandZone {
+        val inset = VeloDimens.MAP_ATTRIBUTION_INSET_DP.toFloat()
+        return BandZone(
+            leftDp = bandWidthDp - inset - VeloDimens.MAP_ATTRIBUTION_WIDTH_DP,
+            topDp = bandHeightDp - navBarInsetDp - inset - VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP,
+            rightDp = bandWidthDp - inset,
+            bottomDp = bandHeightDp - navBarInsetDp - inset,
+        )
+    }
+
+    /** Зона текста заглушки: по центру, с полями 16dp и выше зоны точки. */
+    fun placeholderZone(
+        bandWidthDp: Float,
+        bandHeightDp: Int,
+        blockHeightDp: Float = VeloDimens.MAP_TITLE_BLOCK_DP.toFloat(),
+    ): BandZone {
+        val edge = VeloDimens.SCREEN_EDGE_DP.toFloat()
+        val top = placeholderTextTopDp(bandHeightDp, blockHeightDp)
+        return BandZone(
+            leftDp = edge,
+            topDp = top,
+            rightDp = bandWidthDp - edge,
+            bottomDp = top + blockHeightDp,
+        )
+    }
 }
 
 /**

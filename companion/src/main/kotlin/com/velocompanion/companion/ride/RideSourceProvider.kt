@@ -11,6 +11,11 @@ data class RideSourceOptions(
     val demoStrip: Boolean = false,
     val versionIncompatible: Boolean = false,
     val noLink: Boolean = false,
+    /**
+     * Высокий контраст: раствор карты 24dp и линии 2dp (E02-REQ-60). В продуктовой
+     * сборке флаг ставит настройка райдера из s06, а не интент.
+     */
+    val highContrast: Boolean = false,
 )
 
 /**

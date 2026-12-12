@@ -40,6 +40,7 @@ class RideSession(
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
     private var stripRequested: Boolean = false
+    private var highContrast: Boolean = false
 
     /** Запуск: кадры, состояние связи и единственный 1 Гц тикер возраста кадра. */
     fun start(scope: CoroutineScope) {
@@ -99,6 +100,17 @@ class RideSession(
         publish()
     }
 
+    /**
+     * Высокий контраст: раствор карты 24dp и линии 2dp вместо 48dp и 1dp
+     * (E02-REQ-60). Флаг ставит шторка настроек (s06) и отладочная проводка;
+     * полоса читает его из одного [RideUiState.highContrast], а не хранит копию.
+     */
+    fun setHighContrast(enabled: Boolean) {
+        if (highContrast == enabled) return
+        highContrast = enabled
+        publish()
+    }
+
     private fun publish() {
         arbiter.advance()
         val snapshot = arbiter.snapshot
@@ -144,9 +156,13 @@ class RideSession(
             } ?: RideMetrics.ZERO,
             resident = visible,
             phase = snapshot.phase,
-            map = MapBandState(),
+            // До E03 рендерера нет: полоса показывает явную заглушку, а не карту.
+            // `E03` передаст сюда свой рендерер и последний кадр, и то же правило
+            // отдаст `LastFrame` — экран при этом не меняется (E02-REQ-62, 67).
+            map = MapBandRule.stateFor(),
             stripRequested = stripRequested,
             stripVisible = stripVisible,
+            highContrast = highContrast,
         )
 
         scheduleTransition()
@@ -180,6 +196,7 @@ class RideSession(
         metrics = RideMetrics.ZERO,
         resident = Resident.Metrics,
         phase = StagePhase.Steady(Resident.Metrics),
+        map = MapBandRule.stateFor(),
     )
 
     /** Для тестов: идёт ли сейчас переход. Их не бывает больше одного. */

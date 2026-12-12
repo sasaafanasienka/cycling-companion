@@ -200,4 +200,229 @@ class BandLayoutTest {
 
         assertEquals(VeloDimens.CARD_MAX_HEIGHT_DP, capped.heightDp)
     }
+
+    @Test
+    fun `every content height from 640 to 900 dp keeps the band at the exact floor`() {
+        (640..900).forEach { height ->
+            val expected = height * 30 / 100
+            SpeedGeometry.entries.forEach { geometry ->
+                listOf(false, true).forEach { expanded ->
+                    listOf(false, true).forEach { strip ->
+                        val bands = BandLayout.bands(height, geometry, expanded, strip)
+                        assertEquals(expected, bands.mapDp, "h=$height $geometry rail=$expanded strip=$strip")
+                        // Не сумма: `stageDp` — остаток, он сходится всегда. Проверяем
+                        // явные константы полос и то, что центру остаётся место.
+                        assertEquals(
+                            height - bands.railDp - bands.speedDp - bands.gapDp - bands.stripDp - bands.mapDp,
+                            bands.stageDp,
+                            "сцена — остаток после явных полос при h=$height",
+                        )
+                        assertTrue(bands.stageDp > 0, "центр не схлопывается при h=$height rail=$expanded")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the reference children are the named constants and nothing is a remainder`() {
+        val normal = BandLayout.bands(780, SpeedGeometry.A)
+        assertEquals(listOf(32, 12, 260, 242, 0, 234), normal.children())
+
+        assertEquals(
+            listOf(72, 12, 260, 202, 0, 234),
+            BandLayout.bands(780, SpeedGeometry.A, railExpanded = true).children(),
+            "развёрнутая строка берёт 40dp у сцены",
+        )
+        assertEquals(
+            listOf(32, 12, 92, 410, 0, 234),
+            BandLayout.bands(780, SpeedGeometry.B).children(),
+            "ступень B отдаёт центру 410dp",
+        )
+        assertEquals(
+            listOf(32, 12, 260, 174, 68, 234),
+            BandLayout.bands(780, SpeedGeometry.A, stripVisible = true).children(),
+            "полоска 56 + 12dp забирает 68dp у сцены",
+        )
+
+        assertEquals(780, 32 + 12 + 260 + 242 + 0 + 234, "эталон складывается явными константами")
+        assertEquals(780, 72 + 12 + 260 + 202 + 0 + 234)
+        assertEquals(780, 32 + 12 + 92 + 410 + 0 + 234)
+        assertEquals(780, 32 + 12 + 260 + 174 + 68 + 234)
+    }
+
+    private fun RideBands.children(): List<Int> =
+        listOf(railDp, gapDp, speedDp, stageDp, stripDp, mapDp)
+
+    @Test
+    fun `the band top never moves when the rail expands or the strip appears`() {
+        listOf(640, 780, 900).forEach { height ->
+            val tops = SpeedGeometry.entries.flatMap { geometry ->
+                listOf(false, true).flatMap { expanded ->
+                    listOf(false, true).map { strip ->
+                        height - BandLayout.bands(height, geometry, expanded, strip).mapDp
+                    }
+                }
+            }
+            assertEquals(1, tops.distinct().size, "верх карты один и тот же во всех состояниях при h=$height")
+            assertEquals(height - height * 30 / 100, tops.first())
+        }
+    }
+
+    @Test
+    fun `at the overlap limit at least 73 percent of the band stays visible`() {
+        (640..900).forEach { height ->
+            val band = BandLayout.mapHeightDp(height)
+            val overlap = band * VeloDimens.CARD_OVERLAP_PERCENT / 100
+            val visible = band - overlap
+            assertTrue(
+                visible * 100 >= band * 73,
+                "видно $visible из $band при h=$height, это меньше 73%",
+            )
+        }
+    }
+
+    @Test
+    fun `the fade is 48 dp and 24 dp in high contrast and never reaches the puck`() {
+        assertEquals(48, MapBand.fadeHeightDp(highContrast = false))
+        assertEquals(24, MapBand.fadeHeightDp(highContrast = true))
+
+        listOf(false, true).forEach { highContrast ->
+            listOf(234, 192).forEach { band ->
+                val fade = MapBand.fadeZone(360f, band, highContrast)
+                val puck = MapBand.puckZone(360f, band)
+
+                assertEquals(MapBand.fadeHeightDp(highContrast).toFloat(), fade.heightDp)
+                assertTrue(
+                    !fade.intersects(puck),
+                    "раствор не задевает зону точки: полоса $band, highContrast=$highContrast",
+                )
+                assertTrue(fade.bottomDp < puck.topDp, "верх круга ниже низа раствора")
+            }
+        }
+    }
+
+    @Test
+    fun `high contrast doubles the hatch stroke and keeps the area at four percent`() {
+        val normal = MapBand.hatchStrokeDp(highContrast = false)
+        val contrast = MapBand.hatchStrokeDp(highContrast = true)
+
+        assertEquals(1f, normal)
+        assertEquals(2f, contrast)
+        assertEquals(35.36f, MapBand.hatchStepDp(normal), 0.01f, "1dp через ≈35.4dp по x — это 4%")
+        assertEquals(
+            VeloOpacity.MAP_HATCH_AREA,
+            coverage(normal, MapBand.hatchStepDp(normal)),
+            0.0001f,
+        )
+        assertEquals(
+            VeloOpacity.MAP_HATCH_AREA,
+            coverage(contrast, MapBand.hatchStepDp(contrast)),
+            0.0001f,
+            "линия 2dp с шагом от толщины даёт те же 4%, а не 8%",
+        )
+        assertEquals(
+            0.0589f,
+            coverage(normal, 24f),
+            0.001f,
+            "шаг 24dp по x — это 17dp перпендикулярно и 5.9%, а не 4%: шаг выводится из площади",
+        )
+    }
+
+    /**
+     * Доля площади при линии `stroke` и шаге `step` по x: линия идёт под 45°,
+     * поэтому перпендикулярный шаг — `step / √2`, а заливка — `stroke / он`.
+     * Живёт в тесте: продуктовый код не обязан уметь считать обратную величину.
+     */
+    private fun coverage(strokeDp: Float, stepDp: Float): Float =
+        if (stepDp <= 0f) 0f else strokeDp / (stepDp / kotlin.math.sqrt(2f))
+
+    @Test
+    fun `the placeholder block is measured from the scaled text, not from 56 dp`() {
+        assertEquals(56f, MapBand.placeholderBlockDp(fontScale = 1f), 0.01f, "28 + 20 + 8 = 56dp")
+        assertEquals(56f, VeloDimens.MAP_TITLE_BLOCK_DP.toFloat(), 0.01f, "номинал токена совпадает")
+        assertEquals(70.4f, MapBand.placeholderBlockDp(fontScale = 1.3f), 0.01f, "при 1.3× блок 70.4dp")
+    }
+
+    @Test
+    fun `the placeholder text keeps its clearance at the system font scale of 1_3`() {
+        listOf(1f, 1.3f).forEach { fontScale ->
+            listOf(780 to 234, 640 to 192).forEach { (content, band) ->
+                val nominal = MapBand.placeholderBlockDp(fontScale)
+                val scale = MapBand.placeholderScale(nominal, band)
+                val block = nominal * scale
+                val text = MapBand.placeholderZone(360f, band, block)
+                val puck = MapBand.puckZone(360f, band)
+
+                assertTrue(scale > 0f && scale <= 1f, "блок только ужимается: scale=$scale")
+                assertTrue(text.topDp >= 0f, "блок в полосе при контенте $content fontScale=$fontScale")
+                assertTrue(
+                    text.bottomDp <= puck.topDp,
+                    "низ блока ${text.bottomDp} выше верха круга ${puck.topDp} " +
+                        "при контенте $content fontScale=$fontScale",
+                )
+                assertTrue(!text.intersects(puck), "блок не занимает зону точки")
+                assertTrue(
+                    puck.topDp - text.bottomDp >= VeloDimens.SPACING_2_DP - 0.01f,
+                    "зазор не меньше 8dp: ${puck.topDp - text.bottomDp}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the placeholder text ends above the puck circle at the reference and on a low screen`() {
+        listOf(780 to 234, 640 to 192).forEach { (content, band) ->
+            val geometry = MapBand.geometry(band)
+            val nominal = MapBand.placeholderBlockDp(fontScale = 1f)
+            val block = nominal * MapBand.placeholderScale(nominal, band)
+            val text = MapBand.placeholderZone(360f, band, block)
+            val puck = MapBand.puckZone(360f, band)
+
+            assertEquals(
+                band * VeloDimens.PUCK_ZONE_CENTER_FRACTION - VeloDimens.PUCK_ZONE_RADIUS_DP,
+                geometry.puckTopDp,
+                0.01f,
+            )
+            assertTrue(text.topDp >= 0f, "блок не выходит за верх полосы при контенте $content")
+            assertTrue(
+                text.bottomDp <= puck.topDp,
+                "низ блока ${text.bottomDp} выше верха круга ${puck.topDp} при контенте $content",
+            )
+            assertTrue(!text.intersects(puck), "блок не занимает зону точки")
+        }
+    }
+
+    @Test
+    fun `the attribution corner sits above the gesture bar and clear of the puck`() {
+        val attribution = MapBand.attributionZone(bandWidthDp = 360f, bandHeightDp = 234, navBarInsetDp = 24f)
+        val puck = MapBand.puckZone(360f, 234)
+
+        assertEquals(VeloDimens.MAP_ATTRIBUTION_WIDTH_DP.toFloat(), attribution.widthDp)
+        assertEquals(VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP.toFloat(), attribution.heightDp)
+        assertEquals(360f - VeloDimens.MAP_ATTRIBUTION_INSET_DP, attribution.rightDp)
+        assertEquals(234f - 24f - VeloDimens.MAP_ATTRIBUTION_INSET_DP, attribution.bottomDp)
+        assertTrue(attribution.bottomDp <= 234f, "зона внутри полосы")
+        assertTrue(!attribution.intersects(puck), "атрибуция не задевает точку")
+        assertTrue(
+            !attribution.intersects(MapBand.placeholderZone(360f, 234)),
+            "атрибуция не задевает текст заглушки",
+        )
+    }
+
+    @Test
+    fun `the geometry reports the tokens the band draws with`() {
+        val normal = MapBand.geometry(234)
+        val contrast = MapBand.geometry(234, highContrast = true)
+
+        assertEquals(48, normal.fadeHeightDp)
+        assertEquals(24, contrast.fadeHeightDp)
+        assertEquals(1f, normal.hatchStrokeDp)
+        assertEquals(2f, contrast.hatchStrokeDp)
+        assertEquals(8, normal.attributionInsetDp)
+        assertEquals(VeloDimens.MAP_ATTRIBUTION_WIDTH_DP, normal.attributionWidthDp)
+        assertEquals(VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP, normal.attributionHeightDp)
+        assertEquals(56, normal.puckRadiusDp)
+        assertEquals(234 * 0.62f, normal.puckCenterFromTopDp, 0.01f)
+    }
 }

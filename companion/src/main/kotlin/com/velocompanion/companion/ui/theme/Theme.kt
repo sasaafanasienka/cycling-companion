@@ -162,12 +162,14 @@ fun veloTypography(digits: FontFamily, text: FontFamily): VeloTypography = VeloT
         fontFamily = text,
         fontSize = VeloType.MAP_TITLE_SP.sp,
         fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
+        lineHeight = VeloType.MAP_TITLE_LINE_SP.sp,
         fontFeatureSettings = VeloType.TABULAR_FIGURES,
     ),
     mapHint = TextStyle(
         fontFamily = text,
         fontSize = VeloType.MAP_HINT_SP.sp,
         fontWeight = FontWeight(400),
+        lineHeight = VeloType.MAP_HINT_LINE_SP.sp,
     ),
 )
 

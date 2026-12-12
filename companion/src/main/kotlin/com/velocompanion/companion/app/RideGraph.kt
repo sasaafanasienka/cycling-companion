@@ -33,11 +33,14 @@ import kotlinx.coroutines.launch
  * @param demoStrip только для проверки полосы плеера: экран просит полосу у сцены
  *   так же, как это будет делать `E05`, — тем же `setStripVisible`, без правок
  *   раскладки (E02-REQ-49).
+ * @param highContrast только для проверки высокого контраста: тот же
+ *   `setHighContrast`, который в s06 позовёт шторка настроек (E02-REQ-60).
  */
 class RideGraph(
     frames: RideFrameSource,
     private val demoCard: Boolean = false,
     private val demoStrip: Boolean = false,
+    private val highContrast: Boolean = false,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -63,6 +66,9 @@ class RideGraph(
         session.start(scope)
         if (demoStrip) {
             session.setStripVisible(true)
+        }
+        if (highContrast) {
+            session.setHighContrast(true)
         }
         if (demoCard && demoJob == null) {
             demoJob = scope.launch {
