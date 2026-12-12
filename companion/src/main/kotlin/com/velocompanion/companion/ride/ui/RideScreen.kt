@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -24,7 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.velocompanion.companion.ride.BandLayout
-import com.velocompanion.companion.ride.CardPlacement
+import com.velocompanion.companion.ride.CardOverlap
+import com.velocompanion.companion.ride.Resident
 import com.velocompanion.companion.ride.RideActions
 import com.velocompanion.companion.ride.RideCopy
 import com.velocompanion.companion.ride.RideFormat
@@ -56,12 +58,14 @@ fun RideScreen(
     state: RideUiState,
     actions: RideActions,
     modifier: Modifier = Modifier,
+    cardContent: @Composable (Resident) -> Unit = { CenterCardStub() },
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
     val density = LocalDensity.current
     val reduceMotion = rememberReduceMotion()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     BoxWithConstraints(
         modifier = modifier
@@ -98,9 +102,18 @@ fun RideScreen(
             stripVisible = state.stripVisible,
         )
         val stageTopDp = bands.railDp + bands.gapDp + bands.speedDp
-        val cardTopInStageDp = CardPlacement
-            .place(contentHeightDp = contentHeight.value.toInt(), cardHeightDp = VeloDimens.CARD_STUB_HEIGHT_DP)
-            .topDp - stageTopDp
+        // Бюджет карточки — из одного правила `CardOverlap`: центр на 48dp ниже
+        // центра экрана и высота не больше той, что оставляет предел
+        // `floor(0.27 × band)` над зарезервированными зонами (E02-REQ-69, 71, 72).
+        // Слоту он передаётся в координатах сцены: центр минус её верх, предел
+        // высоты и низ карточки смещаются вместе.
+        val cardBudget = CardOverlap
+            .budget(
+                contentHeightDp = contentHeight.value.toInt(),
+                bandHeightDp = bands.mapDp,
+                navBarInsetDp = navInset.value,
+            )
+            .let { budget -> budget.copy(centreDp = budget.centreDp - stageTopDp) }
 
         // Значения снимаются до входа в Column: DSL-маркер ColumnScope не даёт
         // читать `maxWidth` внешнего BoxWithConstraints изнутри.
@@ -140,14 +153,14 @@ fun RideScreen(
             )
             CenterStageSlot(
                 state = state,
-                cardTopOffsetDp = cardTopInStageDp,
+                cardBudget = cardBudget,
                 screenWidthDp = screenWidthDp,
                 fontScale = fontScale,
                 reduceMotion = reduceMotion,
                 // Единственная точка, где вид жильца превращается в содержимое
                 // карточки. Сегодня это каркас E02-AS-2 для любого вида; E04 и
                 // E05 добавляют ветку здесь, а не в слоте (E02-REQ-54).
-                cardContent = { CenterCardStub() },
+                cardContent = cardContent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(stageHeight)

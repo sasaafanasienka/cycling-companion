@@ -244,6 +244,18 @@ object MapBand {
         )
 
     /**
+     * Верх зоны атрибуции, dp от верха полосы: `band − navigationBars − 8dp − 14dp`.
+     *
+     * Одна формула на зону и на запрет налезания ([com.velocompanion.companion.ride.CardOverlap]):
+     * иначе карточка могла бы остановиться на dp ниже, чем начинается атрибуция,
+     * и зона оказалась бы закрыта (E02-REQ-72).
+     */
+    fun attributionTopDp(bandHeightDp: Int, navBarInsetDp: Float): Float =
+        bandHeightDp - navBarInsetDp -
+            VeloDimens.MAP_ATTRIBUTION_INSET_DP -
+            VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP
+
+    /**
      * Зона атрибуции: правый нижний угол, 8dp от края и 8dp над навигационной
      * полосой (E02-REQ-64). Текст приходит вместе с картой в `E03`; здесь место.
      */
@@ -253,11 +265,12 @@ object MapBand {
         navBarInsetDp: Float,
     ): BandZone {
         val inset = VeloDimens.MAP_ATTRIBUTION_INSET_DP.toFloat()
+        val top = attributionTopDp(bandHeightDp, navBarInsetDp)
         return BandZone(
             leftDp = bandWidthDp - inset - VeloDimens.MAP_ATTRIBUTION_WIDTH_DP,
-            topDp = bandHeightDp - navBarInsetDp - inset - VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP,
+            topDp = top,
             rightDp = bandWidthDp - inset,
-            bottomDp = bandHeightDp - navBarInsetDp - inset,
+            bottomDp = top + VeloDimens.MAP_ATTRIBUTION_HEIGHT_DP,
         )
     }
 
@@ -281,9 +294,17 @@ object MapBand {
 /**
  * Геометрия полноразмерной карточки (E02-REQ-38..43).
  *
- * Центр карточки — на 48dp ниже центра экрана; низ не опускается ниже
- * `mapTop + floor(0.27 × band)` — проценты связывающие, 64dp остаётся справочным
- * значением эталона (E02-REQ-69, 70). Высота не больше 360dp.
+ * Центр карточки — на 48dp ниже центра экрана; высота идёт по содержимому, но не
+ * выше 360dp и не выше того, что оставляет свободным предел налезания
+ * ([CardOverlap]). Поэтому карточка не съезжает вверх под длинный текст и не
+ * растягивается вниз в зону точки: она упирается в бюджет высоты, а лишнее
+ * содержимое обрезается внутри неё (E02-REQ-69, 70, 74).
+ *
+ * Бюджет (центр, предел высоты, предел налезания) живёт в
+ * [CardOverlap.budget]; здесь — размещение карточки известной высоты.
+ *
+ * Проценты связывающие, 64dp — справочное значение эталона, а не второй предел:
+ * предел считается только в [CardOverlap] (E02-REQ-70).
  */
 object CardPlacement {
 
@@ -291,28 +312,44 @@ object CardPlacement {
         val topDp: Int,
         val heightDp: Int,
         val widthDp: Int,
+        val centreDp: Int,
+        val bottomDp: Int,
+        /** Фактическое налезание: сколько полосы карта закрывает в этом размещении. */
         val overlapDp: Int,
+        /** Предел для этой полосы: `floor(0.27 × band)`. */
+        val limitDp: Int,
+        /** `true`, если содержимое хотело больше бюджета и было обрезано. */
         val clamped: Boolean,
     )
 
+    /**
+     * Разместить карточку известной высоты: её бюджет — из [CardOverlap], здесь
+     * только выбор высоты и верха.
+     *
+     * Слот этот путь не использует: он измеряет содержимое и ставит его по
+     * [CardOverlap.CardBudget]. `place` остаётся правилом для карточки, чья
+     * высота известна заранее (например, четыре строки текста), и тем, чем
+     * проверяется бюджет (E02-REQ-69, 74).
+     */
     fun place(
         contentHeightDp: Int,
         cardHeightDp: Int,
         mapHeightDp: Int = BandLayout.mapHeightDp(contentHeightDp),
+        navBarInsetDp: Float = 0f,
     ): Placement {
-        val height = cardHeightDp.coerceIn(0, VeloDimens.CARD_MAX_HEIGHT_DP)
-        val centre = contentHeightDp / 2 + VeloDimens.CARD_CENTER_OFFSET_DP
-        val desiredTop = centre - height / 2
-        val overlap = mapHeightDp * VeloDimens.CARD_OVERLAP_PERCENT / 100
-        val mapTop = contentHeightDp - mapHeightDp
-        val lowestTop = mapTop + overlap - height
-        val top = minOf(desiredTop, lowestTop)
+        val budget = CardOverlap.budget(contentHeightDp, mapHeightDp, navBarInsetDp)
+        val wanted = cardHeightDp.coerceAtLeast(0)
+        val height = minOf(wanted, budget.maxHeightDp)
+        val top = CardOverlap.topDp(contentHeightDp, height)
         return Placement(
             topDp = top,
             heightDp = height,
             widthDp = VeloDimens.CARD_WIDTH_DP,
-            overlapDp = overlap,
-            clamped = top != desiredTop,
+            centreDp = budget.centreDp,
+            bottomDp = top + height,
+            overlapDp = CardOverlap.overlapDp(contentHeightDp, height, mapHeightDp),
+            limitDp = budget.limitDp,
+            clamped = height < wanted,
         )
     }
 }

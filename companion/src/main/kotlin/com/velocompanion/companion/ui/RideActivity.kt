@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import com.velocompanion.companion.app.RideGraph
 import com.velocompanion.companion.ride.RideSourceOptions
 import com.velocompanion.companion.ride.RideSourceProvider
+import com.velocompanion.companion.ride.ui.CenterCardStub
 import com.velocompanion.companion.ride.ui.RideScreen
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.VelocompanionTheme
@@ -67,6 +68,11 @@ class RideActivity : ComponentActivity() {
         graph = ride
         ride.start()
 
+        // Каркас карточки с длинным текстом: только для проверки предела
+        // налезания на эмуляторе (E02-REQ-74). Содержимое карточки приходит в E04
+        // через тот же параметр, поэтому раскладка от этой ветки не зависит.
+        val longCard = intent.getBooleanExtra(EXTRA_LONG_CARD, false)
+
         setContent {
             VelocompanionTheme {
                 val state by ride.state.collectAsState()
@@ -74,7 +80,13 @@ class RideActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = LocalVeloColors.current.background,
                 ) {
-                    RideScreen(state = state, actions = ride.actions)
+                    RideScreen(
+                        state = state,
+                        actions = ride.actions,
+                        cardContent = {
+                            CenterCardStub(lines = if (longCard) LONG_CARD_LINES else 0)
+                        },
+                    )
                 }
             }
         }
@@ -100,5 +112,20 @@ class RideActivity : ComponentActivity() {
 
         /** Высокий контраст: 24dp раствор и 2dp линии полосы карты (E02-REQ-60). */
         const val EXTRA_HIGH_CONTRAST: String = "high_contrast"
+
+        /**
+         * Длинный текст в карточке: проверка предела налезания на эмуляторе
+         * (E02-REQ-74). Содержимое карточки остаётся каркасом `E02-AS-2`.
+         */
+        const val EXTRA_LONG_CARD: String = "long_card"
+
+        /**
+         * Сколько строк-заполнителей рисует каркас в этой проверке.
+         *
+         * Двенадцать строк кеглем темы — это ≈400dp: выше бюджета и на эталонной
+         * высоте (342dp), и на низком экране (262dp), поэтому кламп виден и на
+         * скриншоте, и в дампе границ.
+         */
+        const val LONG_CARD_LINES: Int = 12
     }
 }

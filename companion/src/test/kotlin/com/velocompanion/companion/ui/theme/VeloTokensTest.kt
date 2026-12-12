@@ -138,6 +138,7 @@ class VeloTokensTest {
         assertEquals(48, VeloDimens.CARD_CENTER_OFFSET_DP)
         assertEquals(64, VeloDimens.CARD_OVERLAP_MAX_DP)
         assertEquals(27, VeloDimens.CARD_OVERLAP_PERCENT)
+        assertEquals(73, VeloDimens.MAP_VISIBLE_MIN_PERCENT)
         assertEquals(196, VeloDimens.CARD_STUB_HEIGHT_DP)
         assertEquals(84, VeloDimens.METRICS_ROW_DP)
         assertEquals(48, VeloDimens.MAP_FADE_DP)

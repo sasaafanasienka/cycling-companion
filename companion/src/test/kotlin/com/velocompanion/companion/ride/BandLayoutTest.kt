@@ -195,10 +195,16 @@ class BandLayoutTest {
     }
 
     @Test
-    fun `a card taller than the maximum is capped at 360 dp`() {
+    fun `a card taller than the overlap budget is cut there, before the 360 dp cap`() {
         val capped = CardPlacement.place(contentHeightDp = 780, cardHeightDp = 520)
 
-        assertEquals(VeloDimens.CARD_MAX_HEIGHT_DP, capped.heightDp)
+        // Потолок 360dp остаётся правилом (E02-REQ-41), но на эталоне его
+        // опережает предел налезания: 2 × (609 − 438) = 342dp (E02-REQ-69).
+        assertEquals(VeloDimens.CARD_MAX_HEIGHT_DP, 360)
+        assertEquals(342, capped.heightDp)
+        assertEquals(609, capped.bottomDp, "низ на mapTop + 63dp")
+        assertTrue(capped.heightDp < VeloDimens.CARD_MAX_HEIGHT_DP)
+        assertTrue(capped.clamped)
     }
 
     @Test
@@ -273,10 +279,10 @@ class BandLayoutTest {
     fun `at the overlap limit at least 73 percent of the band stays visible`() {
         (640..900).forEach { height ->
             val band = BandLayout.mapHeightDp(height)
-            val overlap = band * VeloDimens.CARD_OVERLAP_PERCENT / 100
+            val overlap = CardOverlap.limitDp(band)
             val visible = band - overlap
             assertTrue(
-                visible * 100 >= band * 73,
+                visible * 100 >= band * VeloDimens.MAP_VISIBLE_MIN_PERCENT,
                 "видно $visible из $band при h=$height, это меньше 73%",
             )
         }
