@@ -13,6 +13,7 @@ import com.velocompanion.companion.platform.PlatformCapabilities
 import com.velocompanion.companion.platform.RuntimePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -331,6 +332,72 @@ class CompanionOnboardingTest {
         assertTrue(state.buttons.isEmpty())
     }
 
+    // --- the progress of the handshake (R43, INV-5) -----------------------
+
+    @Test
+    fun `a running handshake shows a spinner and the growing seconds`() {
+        val state = ready(
+            state = CompanionPairingState.Bonded(PEER),
+            handshakeSeconds = 3L,
+        )
+
+        assertTrue(state.handshakeInProgress)
+        assertEquals(3L, state.handshakeSeconds)
+        assertEquals(CompanionNotice.Bonded(PEER, 3L), state.notice)
+    }
+
+    @Test
+    fun `an error state has no spinner even when seconds are handed in`() {
+        // A stale number must not leave a spinning wheel under «Не отвечает».
+        val state = ready(
+            state = CompanionPairingState.NoResponse(PEER),
+            handshakeSeconds = 6L,
+        )
+
+        assertFalse(state.handshakeInProgress)
+        assertNull(state.handshakeSeconds)
+        assertEquals(CompanionNotice.NoResponse(PEER), state.notice)
+    }
+
+    @Test
+    fun `the diagnostics row names the handshake facts`() {
+        val handshake = DiagnosticHandshake(
+            helloCount = 2,
+            acknowledged = false,
+            bonded = true,
+            subscribed = true,
+        )
+        val state = ready(
+            state = CompanionPairingState.Bonded(PEER),
+            handshakeSeconds = 1L,
+            handshake = handshake,
+        )
+
+        assertEquals(handshake, state.diagnostics.handshake)
+        assertEquals(
+            "hello отправлен 2 раза · ack нет · bond: есть · подписка на кадры: есть",
+            handshakeDiagnosticsText(state.diagnostics.handshake),
+        )
+    }
+
+    @Test
+    fun `the handshake line counts one and zero and five in russian`() {
+        assertEquals(
+            "hello отправлен 0 раз · ack нет · bond: нет · подписка на кадры: нет",
+            handshakeDiagnosticsText(DiagnosticHandshake()),
+        )
+        assertEquals(
+            "hello отправлен 1 раз · ack получен · bond: есть · подписка на кадры: нет",
+            handshakeDiagnosticsText(
+                DiagnosticHandshake(helloCount = 1, acknowledged = true, bonded = true),
+            ),
+        )
+        assertEquals(
+            "hello отправлен 5 раз · ack нет · bond: есть · подписка на кадры: нет",
+            handshakeDiagnosticsText(DiagnosticHandshake(helloCount = 5, bonded = true)),
+        )
+    }
+
     // --- Refusals: identity and versions (INV-20, ADR-005) ----------------
 
     @Test
@@ -433,6 +500,8 @@ class CompanionOnboardingTest {
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
+        handshakeSeconds: Long? = null,
+        handshake: DiagnosticHandshake = DiagnosticHandshake(),
     ): CompanionOnboardingState.Ready = assertIs(
         companionOnboarding(
             input(
@@ -447,6 +516,8 @@ class CompanionOnboardingTest {
                 linkStage = linkStage,
                 recordedAddress = recordedAddress,
                 limits = limits,
+                handshakeSeconds = handshakeSeconds,
+                handshake = handshake,
             ),
         ),
     )
@@ -463,6 +534,8 @@ class CompanionOnboardingTest {
         linkStage: LinkState = LinkState.Idle,
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
+        handshakeSeconds: Long? = null,
+        handshake: DiagnosticHandshake = DiagnosticHandshake(),
     ) = CompanionOnboardingInput(
         capabilities = capabilities,
         missingPermissions = missing,
@@ -475,6 +548,8 @@ class CompanionOnboardingTest {
         linkStage = linkStage,
         recordedAddress = recordedAddress,
         limits = limits,
+        handshakeSeconds = handshakeSeconds,
+        handshake = handshake,
     )
 
     private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =

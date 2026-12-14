@@ -73,7 +73,54 @@ data class PairingDiagnostics(
     val recordedAddress: String?,
     val lastErrorCode: Int? = null,
     val lastErrorCause: LinkStartFailure? = null,
+    /** Где именно оборвалось рукопожатие — по одному скриншоту. */
+    val handshake: DiagnosticHandshake = DiagnosticHandshake(),
 )
+
+/**
+ * Факты рукопожатия для строки «Рукопожатие» (R43, INV-5).
+ *
+ * Владелец присылает один скриншот вместо `logcat`, поэтому значения — это
+ * ровно те четыре вопроса, по которым видно место обрыва: ушёл ли `hello`
+ * (и сколько раз), ответило ли рукопожатие, есть ли системный bond и принята ли
+ * подписка на кадры. Пока все четыре «есть», рукопожатие обязано было
+ * завершиться; если `hello` ушёл, а ответа нет — обрыв на другой стороне.
+ */
+data class DiagnosticHandshake(
+    /** Сколько кадров `hello` реально ушло в линк за этот запуск приложения. */
+    val helloCount: Int = 0,
+    /** `true` — рукопожатие отвечено: `hello` руля проверено и `ack(ok)` ушёл. */
+    val acknowledged: Boolean = false,
+    /** `true` — ОС подтвердила системный bond с этим телефоном. */
+    val bonded: Boolean = false,
+    /** `true` — руль подписался на характеристику кадров: линк шифрован. */
+    val subscribed: Boolean = false,
+)
+
+/**
+ * Строка «Рукопожатие» одной строкой текста.
+ *
+ * Собирается здесь, а не в composable, чтобы её можно было проверить на JVM:
+ * это единственное место, где владелец читает причину обрыва, и «2 раза» вместо
+ * «2 раз» — мелочь, которую видно только на телефоне.
+ */
+fun handshakeDiagnosticsText(handshake: DiagnosticHandshake): String = buildString {
+    append("hello отправлен ").append(handshake.helloCount).append(' ').append(helloWord(handshake.helloCount))
+    append(" · ").append(if (handshake.acknowledged) "ack получен" else "ack нет")
+    append(" · bond: ").append(if (handshake.bonded) "есть" else "нет")
+    append(" · подписка на кадры: ").append(if (handshake.subscribed) "есть" else "нет")
+}
+
+/** «раз», «раза» или «раз» — как по-русски, а не как получится у `%d раз`. */
+private fun helloWord(count: Int): String {
+    val tail = count % 100
+    if (tail in 11..14) return "раз"
+    return when (count % 10) {
+        1 -> "раз"
+        2, 3, 4 -> "раза"
+        else -> "раз"
+    }
+}
 
 /** Разрешения для диагностики: выданы все или перечислены недостающие. */
 data class DiagnosticPermissions(val missing: List<DiagnosticPermission>) {
@@ -172,7 +219,8 @@ sealed interface PairingNotice {
 
     data class Found(val peer: PairingPeer) : PairingNotice
     data class Bonding(val peer: PairingPeer) : PairingNotice
-    data class CheckingIdentity(val peer: PairingPeer) : PairingNotice
+    /** Bonded; the handshake is running, [seconds] — since when. */
+    data class CheckingIdentity(val peer: PairingPeer, val seconds: Long? = null) : PairingNotice
     data class BondFailed(val peer: PairingPeer) : PairingNotice
     data class Connected(val peer: PairingPeer) : PairingNotice
     data class IdentityMismatch(val peer: PairingPeer) : PairingNotice
@@ -204,6 +252,15 @@ data class PairingScreenInput(
     /** The address the pair record holds, for the diagnostics line; `null` — no pair. */
     val recordedAddress: String? = null,
     /**
+     * Seconds of the running handshake; `null` — nothing is being checked.
+     *
+     * A value rather than a flag, because the screen shows the seconds and the
+     * spinner only while this is non-null: an error state has no progress at all.
+     */
+    val handshakeSeconds: Long? = null,
+    /** Facts of the handshake for the diagnostics row (R43, INV-5). */
+    val handshake: DiagnosticHandshake = DiagnosticHandshake(),
+    /**
      * The numbers the screen applies; passed in, so a test can shrink the search
      * window to one second and hit the same branch the device hits at thirty.
      */
@@ -225,6 +282,13 @@ sealed interface PairingScreenState {
         val searchingSeconds: Long? = null,
         /** Facts for the collapsible «Диагностика» block; never blocks anything. */
         val diagnostics: PairingDiagnostics,
+        /**
+         * `true` while the handshake is running: the screen draws the
+         * indeterminate spinner next to the seconds and nothing else.
+         */
+        val handshakeInProgress: Boolean = false,
+        /** Seconds of the handshake, or `null` when it is not running. */
+        val handshakeSeconds: Long? = null,
     ) : PairingScreenState
 }
 
@@ -262,6 +326,9 @@ fun pairingScreen(input: PairingScreenInput): PairingScreenState {
     val permissionsGranted = input.missingPermissions.isEmpty()
     val deniedForGood = !permissionsGranted && input.permissionsAsked && !input.rationaleVisible
     val current = currentStep(input, permissionsGranted)
+    // Progress belongs to the checking state and nowhere else: an error state with
+    // a spinner is a screen that claims work it is not doing.
+    val handshakeSeconds = if (input.state is PairingState.Bonded) input.handshakeSeconds else null
 
     return PairingScreenState.Ready(
         current = current,
@@ -270,6 +337,8 @@ fun pairingScreen(input: PairingScreenInput): PairingScreenState {
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
         diagnostics = diagnosticsFor(input),
+        handshakeInProgress = handshakeSeconds != null,
+        handshakeSeconds = handshakeSeconds,
     )
 }
 
@@ -295,6 +364,7 @@ fun diagnosticsFor(input: PairingScreenInput): PairingDiagnostics = PairingDiagn
     recordedAddress = input.recordedAddress,
     lastErrorCode = input.advertiseRefusal?.code,
     lastErrorCause = input.advertiseRefusal?.cause,
+    handshake = input.handshake,
 )
 
 /** Имя разрешения платформы — в слово, которое райдер поймёт в диагностике. */
@@ -409,7 +479,7 @@ private fun noticeFor(
 
     PairingStep.Bond -> when (val state = input.state) {
         is PairingState.Bonding -> PairingNotice.Bonding(state.peer)
-        is PairingState.Bonded -> PairingNotice.CheckingIdentity(state.peer)
+        is PairingState.Bonded -> PairingNotice.CheckingIdentity(state.peer, input.handshakeSeconds)
         is PairingState.NoResponse -> PairingNotice.NoResponse(state.peer)
         is PairingState.Connected -> PairingNotice.Connected(state.peer)
         else -> PairingNotice.ReadyToConnect
@@ -479,12 +549,16 @@ private fun buttonsFor(
         }
     }
 
-    // A silent peer gets the same two exits as a failed bond: try the bond again
-    // (the link may simply need the rider to look at both phones) or start over.
+    // A silent peer gets the same two exits as a failed bond: repeat the
+    // handshake on the live link (a fresh `hello` — the bars answer in kind), or
+    // start over from the record. Both are real actions, no dead button (R48).
     PairingStep.Bond -> when (input.state) {
-        is PairingState.BondFailed,
-        is PairingState.NoResponse,
-        -> buildList {
+        is PairingState.NoResponse -> buildList {
+            add(PairingButton(PairingAction.Retry, primary = true))
+            add(PairingButton(PairingAction.ForgetPair))
+        }
+
+        is PairingState.BondFailed -> buildList {
             add(PairingButton(PairingAction.Pair, primary = true))
             add(PairingButton(PairingAction.ForgetPair))
         }

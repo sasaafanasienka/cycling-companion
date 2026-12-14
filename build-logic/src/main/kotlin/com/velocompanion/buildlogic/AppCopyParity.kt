@@ -70,6 +70,10 @@ internal object AppCopyParity {
         only("primary", "pairing/PairingState.kt"),
         only("primary", "pairing/PairingCoordinator.kt"),
         only("primary", "pairing/PrimaryPairingScreen.kt"),
+        // Отладочные сценарии экрана сопряжения: у эмулятора нет ни рекламы, ни
+        // системного bond, поэтому состояния «проверяем связь» и «не отвечает»
+        // иначе не снять (инструмент разработки, в release его нет).
+        only("primary", "pairing/PairingDemo.kt"),
         only("primary", "pairing/GatedSender.kt"),
         only("primary", "link/BlePrimaryTransport.kt"),
         // Коды `AdvertiseCallback`: словарь сервера, у клиента своего скана нет
@@ -95,6 +99,10 @@ internal object AppCopyParity {
         // чистую функцию и проверяется на JVM.
         only("companion", "pairing/RetryPolicy.kt"),
         only("companion", "link/BleCompanionTransport.kt"),
+        // Решение о переподписке на CCCD после bond: значение, а не `if` в
+        // колбэке — иначе момент, когда подписка теряется, виден только на
+        // телефоне (hotfix 0.3.4).
+        only("companion", "link/BondSubscription.kt"),
         // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
         only("companion", "link/PeerSelector.kt"),
         // Коды `ScanCallback` и бюджет пяти запусков в 30 секунд: словарь

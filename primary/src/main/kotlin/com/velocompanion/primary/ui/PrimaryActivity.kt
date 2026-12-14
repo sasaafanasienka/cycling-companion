@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,7 @@ import com.velocompanion.primary.pairing.DiagnosticPermissions
 import com.velocompanion.primary.pairing.DiagnosticRadio
 import com.velocompanion.primary.pairing.PairingAction
 import com.velocompanion.primary.pairing.PairingButton
+import com.velocompanion.primary.pairing.PairingDemo
 import com.velocompanion.primary.pairing.PairingDiagnostics
 import com.velocompanion.primary.pairing.PairingNotice
 import com.velocompanion.primary.pairing.PairingScreenInput
@@ -58,6 +62,7 @@ import com.velocompanion.primary.pairing.PairingStep
 import com.velocompanion.primary.pairing.PairingStepStatus
 import com.velocompanion.primary.pairing.PairingStepView
 import com.velocompanion.primary.pairing.PairingSystemScreen
+import com.velocompanion.primary.pairing.handshakeDiagnosticsText
 import com.velocompanion.primary.pairing.nextConnectStep
 import com.velocompanion.primary.pairing.pairingScreen
 import com.velocompanion.primary.pairing.PairingPeer
@@ -135,6 +140,10 @@ class PrimaryActivity : ComponentActivity() {
                             nowMillis = graph.nowMillis()
                         }
                     }
+                    // A debug scenario replaces the whole state: on the emulator
+                    // there is no radio, so these states cannot be reached alive.
+                    // In release no scenario exists.
+                    val demo = remember { intent.getStringExtra(EXTRA_DEMO)?.let(PairingDemo::scenario) }
                     val input = PairingScreenInput(
                         capabilities = graph.platformCapabilities,
                         missingPermissions = missingPermissions,
@@ -143,13 +152,15 @@ class PrimaryActivity : ComponentActivity() {
                         bluetooth = bluetoothStatus,
                         state = pairing,
                         pairKnown = pairKnown,
-                        nowMillis = nowMillis,
+                        nowMillis = demo?.nowMillis ?: nowMillis,
                         advertiseRefusal = refusal,
                         linkStage = linkStage,
                         recordedAddress = graph.recordedAddress(),
+                        handshakeSeconds = graph.handshakeSeconds(),
+                        handshake = graph.handshakeDiagnostics(),
                     )
                     PairingScreen(
-                        state = pairingScreen(input),
+                        state = demo?.state ?: pairingScreen(input),
                         onAction = ::perform,
                     )
                 }
@@ -190,12 +201,21 @@ class PrimaryActivity : ComponentActivity() {
         advertiseRefusal = graph.linkRefusal.value,
         linkStage = graph.linkStage.value,
         recordedAddress = graph.recordedAddress(),
+        handshakeSeconds = graph.handshakeSeconds(),
+        handshake = graph.handshakeDiagnostics(),
     )
 
     /** Every model action is one system action, and only on tap. */
     private fun perform(action: PairingAction) {
         when (action) {
-            PairingAction.Connect, PairingAction.Retry -> advanceConnect()
+            PairingAction.Connect -> advanceConnect()
+
+            // Retry out of a diagnosis is not a second Connect: on a live link it
+            // repeats the handshake, and with no link it reopens the radio.
+            PairingAction.Retry -> {
+                graph.retry()
+                refreshPlatform()
+            }
 
             PairingAction.Pair -> {
                 graph.requestBond()
@@ -252,6 +272,11 @@ class PrimaryActivity : ComponentActivity() {
             }
         }
     }
+
+    private companion object {
+        /** Name of the debug scenario: `am start ... --es demo checking`. */
+        const val EXTRA_DEMO: String = "demo"
+    }
 }
 
 @Composable
@@ -292,11 +317,12 @@ private fun PairingScreen(
             is PairingScreenState.Ready -> {
                 StepsSection(state.steps)
                 // One reason per state: the step line. A button adds only its own
-                // refusal, if it has one.
-                Text(
-                    text = noticeText(state.notice, state.searchingSeconds),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = noticeColor(state.notice),
+                // refusal, if it has one. While the handshake runs the same line
+                // carries the spinner and the seconds.
+                NoticeLine(
+                    notice = state.notice,
+                    inProgress = state.handshakeInProgress,
+                    searchingSeconds = state.searchingSeconds,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
             }
@@ -309,11 +335,42 @@ private fun PairingScreen(
 }
 
 /**
+ * The one line that explains the current state (INV-5).
+ *
+ * While the handshake runs it is preceded by an indeterminate spinner and its
+ * text counts the seconds: «Сопряжено. Проверяем связь… N с». The spinner exists
+ * only for that state — [PairingScreenState.Ready.handshakeInProgress] is
+ * `false` in every error, so a failure never keeps a spinning wheel on screen.
+ */
+@Composable
+private fun NoticeLine(notice: PairingNotice, inProgress: Boolean, searchingSeconds: Long?) {
+    val colors = LocalVeloColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp),
+    ) {
+        if (inProgress) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(SPINNER_DP.dp),
+                strokeWidth = SPINNER_STROKE_DP.dp,
+                color = colors.accent,
+            )
+        }
+        Text(
+            text = noticeText(notice, searchingSeconds),
+            style = MaterialTheme.typography.bodyLarge,
+            color = noticeColor(notice),
+        )
+    }
+}
+
+/**
  * The collapsible «Диагностика» block (INV-5).
  *
  * Collapsed by default, one small text row; opening it lists facts only. It
- * answers «реклама идёт или нет?» on the phone itself, which is the question the
- * two-phone stand could not answer without logcat.
+ * answers «реклама идёт или нет?» and «где оборвалось рукопожатие?» on the phone
+ * itself, which is the question the two-phone stand could not answer without
+ * logcat.
  */
 @Composable
 private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
@@ -335,6 +392,7 @@ private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
             DiagnosticRow(stringResource(R.string.diag_bluetooth), bluetoothText(diagnostics.bluetooth))
             DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
             DiagnosticRow(stringResource(R.string.diag_advertising), radioText(diagnostics.radio))
+            DiagnosticRow(stringResource(R.string.diag_handshake), handshakeDiagnosticsText(diagnostics.handshake))
             DiagnosticRow(
                 stringResource(R.string.diag_address),
                 diagnostics.recordedAddress ?: stringResource(R.string.diag_address_none),
@@ -544,7 +602,9 @@ private fun noticeText(notice: PairingNotice, searchingSeconds: Long?): String =
     }
     is PairingNotice.Found -> stringResource(R.string.notice_found_on_bars, peerLabel(notice.peer), notice.peer.address)
     is PairingNotice.Bonding -> stringResource(R.string.notice_bonding)
-    is PairingNotice.CheckingIdentity -> stringResource(R.string.notice_checking_identity)
+    is PairingNotice.CheckingIdentity -> notice.seconds?.let {
+        stringResource(R.string.notice_checking_connection_seconds, it)
+    } ?: stringResource(R.string.notice_checking_connection)
     is PairingNotice.BondFailed -> stringResource(R.string.notice_bond_failed)
     is PairingNotice.Connected -> stringResource(R.string.notice_connected, peerLabel(notice.peer), notice.peer.address)
     is PairingNotice.IdentityMismatch -> stringResource(R.string.notice_identity_mismatch)
@@ -566,3 +626,7 @@ private fun actionLabel(action: PairingAction): Int = when (action) {
 
 /** Tick of the screen clock: seconds, the search timeout and the handshake deadline. */
 private const val TIMER_TICK_MILLIS: Long = 250L
+
+/** Size of the handshake spinner: the step line stays the biggest thing. */
+private val SPINNER_DP: Int = 18
+private val SPINNER_STROKE_DP: Int = 2

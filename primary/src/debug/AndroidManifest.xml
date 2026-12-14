@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Только debug-сборка.
+
+  1. `DebugPairingInitializer` регистрирует сценарии экрана сопряжения до старта
+     UI — в release этого класса нет, поэтому экран не может показать
+     выдуманное состояние.
+  2. Активность уже экспортирована ради лаунчера: с флагом `demo` со значением
+     `checking`, `no_response`, `version` или `found` она показывает состояния,
+     которых на эмуляторе не бывает (нет ни рекламы, ни системного спаривания).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <provider
+            android:name=".app.DebugPairingInitializer"
+            android:authorities="${applicationId}.debug-pairing"
+            android:exported="false" />
+    </application>
+
+</manifest>

@@ -29,11 +29,12 @@
     <string name="notice_advertise_too_large">Реклама не влезла в пакет: это ошибка приложения. Нажмите «Повторить», а если не помогает — обновите приложение.</string>
     <string name="notice_found_on_bars">Найден телефон на руле: %1$s · %2$s</string>
     <string name="notice_bonding">Подтвердите сопряжение на обоих телефонах: код покажет Android.</string>
-    <string name="notice_checking_identity">Сопряжено. Проверяем, что это ваш телефон…</string>
+    <string name="notice_checking_connection">Сопряжено. Проверяем связь…</string>
+    <string name="notice_checking_connection_seconds">Сопряжено. Проверяем связь… %1$d с</string>
     <string name="notice_bond_failed">Сопряжение не удалось. Попробуйте ещё раз.</string>
     <string name="notice_connected">Подключено: %1$s · %2$s</string>
     <string name="notice_identity_mismatch">Это другой телефон. Чтобы подключить его, сначала забудьте пару.</string>
-    <string name="notice_no_response">%1$s не ответил на рукопожатие. Сопрягите заново или забудьте пару.</string>
+    <string name="notice_no_response">Не отвечает: %1$s не ответил на рукопожатие. Нажмите «Повторить» или «Забыть пару».</string>
     <string name="notice_version_mismatch">Версии приложений несовместимы. Обновите приложение на обоих телефонах.</string>
     <string name="peer_unnamed">телефон на руле</string>
 
@@ -51,6 +52,7 @@
     <string name="diag_bluetooth">Bluetooth</string>
     <string name="diag_permissions">Разрешения</string>
     <string name="diag_advertising">Реклама</string>
+    <string name="diag_handshake">Рукопожатие</string>
     <string name="diag_address">Адрес пары</string>
     <string name="diag_error">Код последней ошибки</string>
     <string name="diag_bluetooth_on">включён</string>
