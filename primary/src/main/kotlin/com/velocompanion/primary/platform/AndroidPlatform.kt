@@ -1,0 +1,202 @@
+package com.velocompanion.primary.platform
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import com.velocompanion.primary.pairing.PairingRecord
+import com.velocompanion.primary.pairing.PairingRecordStore
+import androidx.core.content.edit
+import java.util.Base64
+
+/**
+ * Android-реализации фасада ADR-011 для `primary`: единственные файлы
+ * приложения, которым разрешено знать номер API и спрашивать `Context`.
+ *
+ * Graceful degradation (INV-5) начинается здесь: ни один метод не бросает
+ * исключение и не показывает диалог, всё заканчивается значением
+ * [PermissionState], [BluetoothStatus] или флагом возможности.
+ */
+
+/** Возможности платформы: границы 28 (StrongBox), 31 (runtime BLE), 33 (уведомления). */
+class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
+
+    private val adapter: BluetoothAdapter? =
+        context.getSystemService(BluetoothManager::class.java)?.adapter
+
+    override val requiresBleRuntimePermissions: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    override val requiresLocationForScan: Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+
+    override val supportsLeAdvertising: Boolean get() = adapterSupportsAdvertising()
+
+    /** API 33+: без `POST_NOTIFICATIONS` сервис не увидит райдер в шторке (E01-REQ-71). */
+    override val requiresNotificationPermission: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /**
+     * Порог `primary` — API 29 (INV-11, `minSdk` манифеста).
+     *
+     * Проверка «лишняя» по данным lint, и это осознанно: манифест не пускает
+     * приложение ниже 29, но контракт INV-11 требует, чтобы онбординг
+     * останавливался по собственному порогу, а не по обещанию. Флаг проверяется
+     * тестом на JVM с подделанными возможностями.
+     */
+    @SuppressLint("ObsoleteSdkInt")
+    override val meetsApiFloor: Boolean = Build.VERSION.SDK_INT >= MIN_SDK
+
+    /** Чтение флага адаптера под `BLUETOOTH_CONNECT`; вызывающий уже спросил фасад. */
+    @SuppressLint("MissingPermission")
+    private fun adapterSupportsAdvertising(): Boolean =
+        adapter?.isMultipleAdvertisementSupported == true
+
+    private companion object {
+        /** Ниже этого уровня `primary` не работает (E01-REQ-07, E01-REQ-79). */
+        const val MIN_SDK: Int = 29
+    }
+}
+
+/**
+ * Разрешения BLE и уведомлений: имена — из [RuntimePermissions], состояние — из
+ * `checkSelfPermission` (ADR-011, E01-REQ-71).
+ *
+ * Системный диалог показывает `PrimaryActivity`: `registerForActivityResult`
+ * принадлежит Activity, а фасад отвечает, чего не хватает до и после.
+ */
+class AndroidPermissionGateway(
+    private val context: Context,
+    private val capabilities: PlatformCapabilities,
+) : PermissionGateway {
+
+    override fun bleAccess(needed: Set<BleAccess>): PermissionState {
+        val missing = missing(requiredPermissions(needed))
+        return if (missing.isEmpty()) {
+            PermissionState.Granted
+        } else {
+            // Текст идёт райдеру, а не разработчику: имена разрешений платформы
+            // ему ничего не говорят, и они остаются в журнале, не на экране.
+            PermissionState.Denied(needed, "нет разрешения Bluetooth")
+        }
+    }
+
+    override fun requiredPermissions(needed: Set<BleAccess>): List<String> =
+        RuntimePermissions.forBle(needed, capabilities)
+
+    override fun missing(permissions: List<String>): List<String> = permissions.filter { permission ->
+        context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+    }
+}
+
+/** Монотонные часы: окно и таймауты не зависят от перевода часов. */
+object SystemMonotonicClock : MonotonicClock {
+    override fun nowMillis(): Long = SystemClock.elapsedRealtime()
+}
+
+/** Состояние адаптера как значение; `BluetoothAdapter.getState` не бросает. */
+class AndroidBluetoothStatusSource(private val context: Context) : BluetoothStatusSource {
+
+    @SuppressLint("MissingPermission")
+    override fun status(): BluetoothStatus {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return BluetoothStatus.NO_ADAPTER
+        return if (adapter.isEnabled) BluetoothStatus.ON else BluetoothStatus.OFF
+    }
+}
+
+/**
+ * Device identifier: 8 bytes, as `hello.deviceId` (ADR-005).
+ *
+ * Generated once and kept in the app's private preferences. It is not a secret —
+ * it is the fact the peer is checked against — but it must survive a restart,
+ * otherwise the recorded pair would stop matching after every process death.
+ */
+class DeviceIdentity(context: Context) {
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    init {
+        if (!prefs.contains(KEY)) {
+            val bytes = ByteArray(DEVICE_ID_BYTES)
+            java.security.SecureRandom().nextBytes(bytes)
+            prefs.edit { putString(KEY, Base64.getEncoder().encodeToString(bytes)) }
+        }
+    }
+
+    fun deviceId(): ByteArray {
+        val stored = prefs.getString(KEY, null) ?: return ByteArray(DEVICE_ID_BYTES)
+        return Base64.getDecoder().decode(stored).copyOf(DEVICE_ID_BYTES)
+    }
+
+    private companion object {
+        const val PREFS: String = "velocompanion.link"
+        const val KEY: String = "device_id"
+        const val DEVICE_ID_BYTES: Int = 8
+    }
+}
+
+/**
+ * Pair record on plain preferences — no keys, because there are none (ADR-006).
+ *
+ * Stored: both `deviceId`s, the peer's BLE identity address, the pairing time and
+ * the schema version of the record itself. A record written by the PIN era has a
+ * different schema and does not decode into [PairingRecord.SCHEMA_VERSION]; it is
+ * treated as "not paired", which is exactly what the rider has to do after the
+ * upgrade.
+ */
+class AndroidPairingRecordStore(context: Context) : PairingRecordStore {
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    override fun load(): PairingRecord? {
+        if (prefs.getInt(KEY_SCHEMA, 0) != PairingRecord.SCHEMA_VERSION) return null
+        val primary = prefs.getString(KEY_DEVICE_PRIMARY, null) ?: return null
+        val companion = prefs.getString(KEY_DEVICE_COMPANION, null) ?: return null
+        val address = prefs.getString(KEY_PEER_ADDRESS, null) ?: return null
+        return try {
+            val primaryId = Base64.getDecoder().decode(primary)
+            val companionId = Base64.getDecoder().decode(companion)
+            if (primaryId.size != PairingRecord.DEVICE_ID_BYTES ||
+                companionId.size != PairingRecord.DEVICE_ID_BYTES
+            ) {
+                return null
+            }
+            PairingRecord(
+                deviceIdPrimary = primaryId,
+                deviceIdCompanion = companionId,
+                peerAddress = address,
+                pairedAtMillis = prefs.getLong(KEY_PAIRED_AT, 0L),
+                schemaVersion = prefs.getInt(KEY_SCHEMA, PairingRecord.SCHEMA_VERSION),
+            )
+        } catch (malformed: IllegalArgumentException) {
+            null
+        }
+    }
+
+    override fun save(record: PairingRecord) {
+        prefs.edit {
+            putString(KEY_DEVICE_PRIMARY, Base64.getEncoder().encodeToString(record.deviceIdPrimary))
+            putString(KEY_DEVICE_COMPANION, Base64.getEncoder().encodeToString(record.deviceIdCompanion))
+            putString(KEY_PEER_ADDRESS, record.peerAddress)
+            putLong(KEY_PAIRED_AT, record.pairedAtMillis)
+            putInt(KEY_SCHEMA, record.schemaVersion)
+        }
+    }
+
+    override fun clear() {
+        prefs.edit { clear() }
+    }
+
+    private companion object {
+        const val PREFS: String = "velocompanion.pairing"
+        const val KEY_DEVICE_PRIMARY: String = "device_id_primary"
+        const val KEY_DEVICE_COMPANION: String = "device_id_companion"
+        const val KEY_PEER_ADDRESS: String = "peer_address"
+        const val KEY_PAIRED_AT: String = "paired_at"
+        const val KEY_SCHEMA: String = "schema_version"
+    }
+}

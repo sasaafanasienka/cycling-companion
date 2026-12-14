@@ -1,0 +1,153 @@
+# Stories of E01 — Link and session, in build order (ids 1..9, order = dependency chain).
+# One kind of table only: [[entry]]. Status never lives here: it goes to the ticket's plan.
+# Covers are explicit: every E01-REQ-* id is listed, never a range or a block.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Build shell: pinned wrapper, version catalog and three modules"
+description = "The repository builds two debug APKs through `gradlew.bat` only: pinned Gradle 9.8.1 wrapper, Kotlin DSL settings, one version catalog and the three modules of ADR-001. The first story also proves the 9.8.1 / 9.4.1 / 2.5.0 matrix on this machine and closes F-3 with a green G1."
+verify = "Gate G1, jvm: `gradlew.bat --version` prints 9.8.1, `gradlew.bat assembleDebug` produces two APKs without a device, `gradlew.bat test` and `gradlew.bat lint` are green, and `git status` keeps `local.properties` untracked."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15"]
+okrs = []
+invariants = ["E01-INV-1", "E01-INV-2", "INV-2"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/adr/ADR-001-modules-and-pure-protocol.md", "_bmad-output/arch-velocompanion/adr/ADR-002-toolchain-and-wrapper.md"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Frame contract v1: thirteen types, codec and golden vectors"
+description = "`:protocol` carries the whole v1 frame catalog as pure Kotlin: version byte, thirteen types, fixed and bulk sizes, fragmentation and reassembly, and golden vectors that pin the bytes. G2 is green in `:protocol:test` without a device."
+verify = "Gate G2, jvm: `:protocol:test` passes one hex dump per type plus round-trip, length bounds, unknown type and major, the 400 ms fragment timeout and UTF-8 truncation; the purity scanner rejects `android.*` in `protocol/src/main`."
+covers = ["E01-REQ-18", "E01-REQ-19", "E01-REQ-20", "E01-REQ-21", "E01-REQ-22", "E01-REQ-23", "E01-REQ-24", "E01-REQ-25", "E01-REQ-26", "E01-REQ-27", "E01-REQ-28", "E01-REQ-29", "E01-REQ-30", "E01-REQ-31", "E01-REQ-32", "E01-REQ-33"]
+okrs = []
+invariants = ["INV-2", "E01-INV-2"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-003-protocol-purity-contract.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "Protocol schema v2: ten types without the pairing frames"
+description = "`:protocol` moves to major 2 (`0x20`): the three pairing frames and the app-level key derivation are deleted, the registry shrinks to ten types (5 CONTROL, 3 EVENT, 2 STREAM), `protocol/SCHEMA-v2.md` becomes canonical and the 17 mandatory golden vectors are reissued. G2 is green on the new schema without a device."
+verify = "Gate G2, jvm: `:protocol:test` passes the 17 vectors of major 2 with byte 0 equal to `0x20`, the registry holds exactly ten types and no pair frame, the decoders reject a v1 frame as a version mismatch, and the purity scanner stays green."
+covers = ["E01-REQ-16", "E01-REQ-17", "R37", "R38"]
+okrs = []
+invariants = ["INV-2", "INV-20", "E01-INV-3"]
+context = ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Transport seam, loopback and priority queue"
+description = "Both apps reach the link only through `FrameTransport`, and a loopback twin lets the queue be proven without phones: CONTROL overtakes STREAM, STREAM coalesces, EVENT throttles and expires. No BLE code is needed to see the ordering rules hold."
+verify = "Gate G1, jvm: a host test on `LoopbackFrameTransport` shows CONTROL before STREAM, one newest STREAM per coalesced pair, at most one EVENT per 500 ms, five-deep overflow replacing the oldest, and a STREAM dropped after 2 s."
+covers = ["E01-REQ-34", "E01-REQ-35", "E01-REQ-36", "E01-REQ-37", "E01-REQ-38", "E01-REQ-39", "E01-REQ-40"]
+okrs = []
+invariants = ["INV-1"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "System pairing from one Connect tap"
+description = "Two phones pair through the Android system bond and nothing else: Connect on either phone starts a search with progress, seconds, a 30 s timeout and Retry, the primary shows the found device with its name and address, and the tap opens the system passkey dialog while the bars show the waiting state. Identity is checked by the peer address and `hello.deviceId`, and no in-app code ever appears; a person runs the two-phone stand for bond, refusal and restart."
+verify = "Gate G3, both: the stand shows the system dialog on both phones with no PIN screen, a found device on the primary, a rejected frame write before bond, and `ack(5)` for a foreign peer; JVM tests cover the discovery state machine (progress, no dead button, 30 s timeout, retry) and the identity check."
+covers = ["E01-REQ-41", "E01-REQ-42", "R37", "R38", "R39", "R40", "R41", "R42", "R43", "R44", "R45", "R46", "R47", "R48", "R49", "R50"]
+okrs = []
+invariants = ["INV-12", "INV-6", "INV-20", "E01-INV-3"]
+context = ["AGENTS.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md"]
+after = [3, 10]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Auto-connect and auto-restore after pairing"
+description = "Once the pair exists the companion brings the link up by itself, restores it after a drop on the 1/2/4/8/15 s schedule with jitter, and falls back to one bounded 10 s scan window after three failures or 30 s without a link. It shows the link state and frame age while `hello` and `time_sync` keep versions and clocks aligned; a person walks out of range, reboots both phones and turns Bluetooth off on the two-phone stand."
+verify = "Gate OKR-1, both: loopback covers the jittered schedule, the three-failure scan window and the 1 s reset after 30 s stable, plus the effective version and the time-sync offset; the stand shows a reconnect and a restart with no taps, Bluetooth-off and permission-denied states, and the scan budget never above 10 s per 60 s."
+covers = ["E01-REQ-52", "E01-REQ-53", "E01-REQ-54", "E01-REQ-55", "E01-REQ-56", "E01-REQ-57", "E01-REQ-58", "E01-REQ-59", "E01-REQ-60", "E01-REQ-61", "E01-REQ-62", "R51", "R52"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-20"]
+context = ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md"]
+after = [4]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Access onboarding with explicit denied states"
+description = "Onboarding asks every runtime permission through `PermissionGateway`, opens the notification-listener and battery screens as special access, and leaves the ride screen one back press away on any refusal. A person runs it on Android 8 and 36 and revokes notification access."
+verify = "Gate OKR-4, both: host tests cover the API 26/29/31/34 permission matrix and the denied reason and action; the stand shows the unsupported-device stop below the floor, a denied card with one settings action, no dialog over the ride screen and a re-read of the listener list on resume."
+covers = ["E01-REQ-70", "E01-REQ-71", "E01-REQ-72", "E01-REQ-73", "E01-REQ-74", "E01-REQ-75", "E01-REQ-76", "E01-REQ-77", "E01-REQ-78", "E01-REQ-79", "E01-REQ-81"]
+okrs = []
+invariants = ["INV-5", "INV-11", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md"]
+after = [4]
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Energy envelope: two foreground services without long wakelocks"
+description = "Each app runs one foreground service with the declared type, an ongoing low-importance notification and no `dataSync`, and the primary takes a `PARTIAL` wakelock only with a 10 s timeout while the screen is held by a flag. A person reads `dumpsys` on both phones and opens the battery settings screen from onboarding."
+verify = "Gate OKR-1, both: manifest and lint show `RideSessionService` with `connectedDevice|location`, `CompanionLinkService` with `connectedDevice`, no `dataSync` and no `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `dumpsys activity services` and `dumpsys power` on the stand show one service each and no held wakelock."
+covers = ["E01-REQ-82", "E01-REQ-83", "E01-REQ-84", "E01-REQ-85", "E01-REQ-86", "E01-REQ-87", "E01-REQ-88", "E01-REQ-89"]
+okrs = []
+invariants = ["E01-INV-4", "E01-INV-1"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md"]
+after = [5, 6]
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Telemetry and position stream with End ride in the notification"
+description = "While a session is live the primary sends `telemetry` and `position` once a second, duplicates both right after a reconnect, and stops both when the rider taps End ride in the service notification. A person taps End ride in the shade and reads both journals."
+verify = "Gate OKR-4, both: loopback shows the 1 Hz tick, the immediate duplicate after reconnect and the stop after `ride_control(end)`; the stand shows the first frame after a verified pair, one frame per second over 30 minutes and an ended session with no further frames."
+covers = ["E01-REQ-63", "E01-REQ-64", "E01-REQ-65", "E01-REQ-66", "E01-REQ-67", "E01-REQ-68", "E01-REQ-69", "E01-REQ-105", "E01-REQ-106", "E01-REQ-107"]
+okrs = []
+invariants = ["INV-13", "INV-5"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-007-primary-owns-ride-metrics.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md"]
+after = [5, 7]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Session journals and the OKR-1 and OKR-4 measurement"
+description = "Both phones write their own journal in one line format keyed by `sessionId`, the rider exports each file by hand, and the tester reads `OKR-1` and `OKR-4` off one sample of 20 rides and 20 cold starts. A person merges the two files by `sessionId` and records the bands."
+verify = "Gate OKR-1, both: one golden line is byte-identical in both modules and no line carries PIN, key, coordinates or notification text; the stand exports two files per ride, and 20 rides show at least 80% without a manual reconnect while 20 cold starts show p95 from `session_start` to `first_frame` at 4 s or less."
+covers = ["E01-REQ-90", "E01-REQ-91", "E01-REQ-92", "E01-REQ-93", "E01-REQ-94", "E01-REQ-95", "E01-REQ-96", "E01-REQ-97", "E01-REQ-102", "E01-REQ-103", "E01-REQ-104"]
+okrs = ["OKR-1", "OKR-4"]
+invariants = ["INV-7", "INV-6", "E01-INV-5"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
+after = [7, 8]
+hitl = true
+risk = "medium"
+refine = true

@@ -1,0 +1,108 @@
+package com.velocompanion.companion.ride.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.velocompanion.companion.ride.MetricColumns
+import com.velocompanion.companion.ride.RideCopy
+import com.velocompanion.companion.ride.RideFormat
+import com.velocompanion.companion.ride.RideMetrics
+import com.velocompanion.companion.ui.theme.LocalVeloColors
+import com.velocompanion.companion.ui.theme.LocalVeloTypography
+import com.velocompanion.companion.ui.theme.VeloDimens
+
+/**
+ * Строка метрик — штатный жилец центральной сцены (E02-REQ-76..82).
+ *
+ * Три равные колонки с 1dp разделителями: время, дистанция, средняя. Средняя —
+ * производная от дистанции и времени, поэтому помечена как производная в
+ * семантике, а не в UI (E02-REQ-81). При ширине ниже 340dp остаются две колонки,
+ * и средняя уходит первой (E02-REQ-82).
+ */
+@Composable
+fun MetricsRow(
+    metrics: RideMetrics,
+    columns: MetricColumns,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalVeloColors.current
+    val type = LocalVeloTypography.current
+
+    val time = metrics.elapsedMillis?.let { RideFormat.elapsed(it) } ?: RideCopy.NO_DATA
+    val distance = metrics.distanceMeters?.let { RideFormat.distance(it) } ?: RideCopy.NO_DATA
+    val average = metrics.averageKmh?.let { RideFormat.average(it) } ?: RideCopy.NO_DATA
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(VeloDimens.METRICS_ROW_DP.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MetricCell(
+            label = RideCopy.LABEL_TIME,
+            value = time,
+            modifier = Modifier.weight(1f),
+        )
+        MetricDivider()
+        MetricCell(
+            label = RideCopy.LABEL_DISTANCE,
+            value = distance,
+            modifier = Modifier.weight(1f),
+        )
+        if (columns == MetricColumns.Three) {
+            MetricDivider()
+            MetricCell(
+                label = RideCopy.LABEL_AVERAGE,
+                value = average,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = RideCopy.TALKBACK_AVERAGE_DERIVED },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalVeloColors.current
+    val type = LocalVeloTypography.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(text = label, style = type.metricLabel, color = colors.textSecondary)
+        Spacer(Modifier.height(VeloDimens.SPACING_1_DP.dp))
+        Text(text = value, style = type.metricValue, color = colors.text, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MetricDivider() {
+    val colors = LocalVeloColors.current
+    Box(
+        modifier = Modifier
+            .width(VeloDimens.METRIC_DIVIDER_DP.dp)
+            .height(DIVIDER_HEIGHT_DP.dp)
+            .background(colors.hairline),
+    )
+}
+
+private const val DIVIDER_HEIGHT_DP = 40

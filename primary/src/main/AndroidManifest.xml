@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Оболочка `primary`: экран сопряжения и GATT-сервер.
+      Сервисы и журнал объявляют истории s05..s09, не эта.
+
+      INV-6 держится одним механизмом: android:allowBackup="false" выключает
+      резервное копирование целиком. dataExtractionRules/fullBackupContent не
+      дублируются — их исключения избыточны при запрете бэкапа, а настоящая
+      политика выгрузки появится вместе с настройками (s09). Предупреждение
+      lint о паре правил подавлено осознанно, а не по недосмотру.
+
+      BLE (s04): `primary` объявляет сервис и принимает запись в характеристику
+      кадров. На API 31+ это runtime-разрешения ADVERTISE/CONNECT, до 31 —
+      установочные BLUETOOTH/BLUETOOTH_ADMIN; доступ спрашивается через
+      PermissionGateway, а не «на месте» (ADR-011).
+
+      Уведомления (s06): только `POST_NOTIFICATIONS` — обычное runtime-разрешение
+      с API 33 (E01-REQ-71). Слушатель уведомлений здесь НЕ объявлен (решение
+      2026-12-13): `NotificationListenerService` относится к категории
+      чувствительных доступов, из-за которой установщик отказывает в установке
+      APK из неизвестного источника, а сам конвейер уведомлений — история E04.
+      Слушатель, экран special access и строка онбординга приезжают вместе с ним.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        tools:ignore="DataExtractionRules">
+
+        <activity
+            android:name=".ui.PrimaryActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

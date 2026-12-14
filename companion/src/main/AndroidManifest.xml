@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Оболочка `companion`: экран сопряжения и GATT-клиент.
+      Карта и зона уведомлений объявляются историями E03..E04, сервисы — s07.
+
+      INV-6 держится одним механизмом: android:allowBackup="false" выключает
+      резервное копирование целиком. dataExtractionRules/fullBackupContent не
+      дублируются — их исключения избыточны при запрете бэкапа, а настоящая
+      политика выгрузки появится вместе с настройками (s09). Предупреждение
+      lint о паре правил подавлено осознанно, а не по недосмотру.
+
+      BLE (s04): `companion` ищет сервис `primary` и подключается. На API 31+
+      это runtime-разрешения SCAN/CONNECT; на 26–30 скан без локации не отдаёт
+      результатов, поэтому ACCESS_FINE_LOCATION объявлена до 30 включительно
+      (E01-REQ-70, ADR-011). Запрос показывается онбордингом s06.
+
+      Тема тёмная намеренно: `companion` висит на руле под солнцем, тёмный фон
+      даёт меньше блика и меньше расхода OLED, а читаемость держится на
+      контрасте текста (INV-10). Настоящая тема (VelocompanionTheme) — в E02.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        tools:ignore="DataExtractionRules">
+
+        <activity
+            android:name=".ui.CompanionActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Экран поездки (E02): вторая поверхность оболочки, а не замена сопряжению.
+          Портрет задан манифестом (E02-REQ-02, A-9): в ландшафте полосы не
+          перерисовываются, состояния «поверни телефон» в этой истории нет.
+          Not exported: попасть на него можно только из оболочки.
+        -->
+        <activity
+            android:name=".ui.RideActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
+    </application>
+
+</manifest>

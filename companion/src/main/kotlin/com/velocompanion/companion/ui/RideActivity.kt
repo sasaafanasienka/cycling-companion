@@ -1,0 +1,131 @@
+package com.velocompanion.companion.ui
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import com.velocompanion.companion.app.RideGraph
+import com.velocompanion.companion.ride.RideSourceOptions
+import com.velocompanion.companion.ride.RideSourceProvider
+import com.velocompanion.companion.ride.ui.CenterCardStub
+import com.velocompanion.companion.ride.ui.RideScreen
+import com.velocompanion.companion.ui.theme.LocalVeloColors
+import com.velocompanion.companion.ui.theme.VelocompanionTheme
+
+/**
+ * Экран поездки — вторая поверхность оболочки, а не замена сопряжению
+ * (`CompanionActivity` остаётся как есть).
+ *
+ * Портрет задан манифестом (E02-REQ-02), edge-to-edge включён (E02-REQ-03),
+ * экран держится `FLAG_KEEP_SCREEN_ON` (AD-10), а не wakelock'ом; яркость окна —
+ * настройка s06 и сюда не входит.
+ *
+ * Источник кадров берётся из [RideSourceProvider]. Если его нет (release до
+ * `E01` s08), активность закрывается сразу: выдуманных чисел на приборной
+ * панели не бывает (INV-13, E02-INV-3).
+ */
+class RideActivity : ComponentActivity() {
+
+    private var graph: RideGraph? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val options = RideSourceOptions(
+            demoCard = intent.getBooleanExtra(EXTRA_DEMO_CARD, false),
+            demoStrip = intent.getBooleanExtra(EXTRA_DEMO_STRIP, false),
+            versionIncompatible = intent.getBooleanExtra(EXTRA_VERSION_INCOMPATIBLE, false),
+            noLink = intent.getBooleanExtra(EXTRA_NO_LINK, false),
+            highContrast = intent.getBooleanExtra(EXTRA_HIGH_CONTRAST, false),
+        )
+        val frames = RideSourceProvider.create(options)
+        if (frames == null) {
+            finish()
+            return
+        }
+
+        // Тема всегда тёмная, поэтому и системные иконки всегда светлые: иначе на
+        // светлой системной теме иконки статус-бара исчезают на нашем фоне
+        // (E02-REQ-03, 09).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val ride = RideGraph(
+            frames = frames,
+            demoCard = options.demoCard,
+            demoStrip = options.demoStrip,
+            highContrast = options.highContrast,
+        )
+        graph = ride
+        ride.start()
+
+        // Каркас карточки с длинным текстом: только для проверки предела
+        // налезания на эмуляторе (E02-REQ-74). Содержимое карточки приходит в E04
+        // через тот же параметр, поэтому раскладка от этой ветки не зависит.
+        val longCard = intent.getBooleanExtra(EXTRA_LONG_CARD, false)
+
+        setContent {
+            VelocompanionTheme {
+                val state by ride.state.collectAsState()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = LocalVeloColors.current.background,
+                ) {
+                    RideScreen(
+                        state = state,
+                        actions = ride.actions,
+                        cardContent = {
+                            CenterCardStub(lines = if (longCard) LONG_CARD_LINES else 0)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        graph?.stop()
+        graph = null
+        super.onDestroy()
+    }
+
+    companion object {
+
+        /** Проверочные флаги эмулятора; в release их никто не выставляет. */
+        const val EXTRA_DEMO_CARD: String = "demo_card"
+
+        /** Полоса плеера без содержимого: проверка её места, а не трека (E02-REQ-49). */
+        const val EXTRA_DEMO_STRIP: String = "demo_strip"
+
+        const val EXTRA_VERSION_INCOMPATIBLE: String = "version_incompatible"
+
+        const val EXTRA_NO_LINK: String = "no_link"
+
+        /** Высокий контраст: 24dp раствор и 2dp линии полосы карты (E02-REQ-60). */
+        const val EXTRA_HIGH_CONTRAST: String = "high_contrast"
+
+        /**
+         * Длинный текст в карточке: проверка предела налезания на эмуляторе
+         * (E02-REQ-74). Содержимое карточки остаётся каркасом `E02-AS-2`.
+         */
+        const val EXTRA_LONG_CARD: String = "long_card"
+
+        /**
+         * Сколько строк-заполнителей рисует каркас в этой проверке.
+         *
+         * Двенадцать строк кеглем темы — это ≈400dp: выше бюджета и на эталонной
+         * высоте (342dp), и на низком экране (262dp), поэтому кламп виден и на
+         * скриншоте, и в дампе границ.
+         */
+        const val LONG_CARD_LINES: Int = 12
+    }
+}

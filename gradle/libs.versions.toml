@@ -1,0 +1,53 @@
+# Единственное место версий в репозитории (ADR-002, E01-REQ-03).
+# Любая зависимость модуля ссылается сюда; литералов версий в *.gradle.kts нет.
+# Каталог правит только та история, которая объявляет зависимость: записи,
+# которых никто не использует, здесь не живут (ADR-002).
+
+[versions]
+agp = "9.4.1"
+kotlin = "2.5.0"
+# Build-Tools — тоже версия, поэтому живёт здесь, а не в build-logic (ADR-002).
+buildTools = "36.0.0"
+# Не 2026.12.00: Compose 1.13.x/material3 1.5.0 проверены и требуют compileSdk 37,
+# а ADR-002 держит compileSdk 36. 2026.06.01 — самый новый BOM, чьи AAR-метаданные
+# проверены против compileSdk 36; версии между ним и 2026.12.00 не проверялись.
+composeBom = "2026.06.01"
+# 1.19.x проверен и требует compileSdk 37; 1.18.0 — самый новый core, чьи
+# AAR-метаданные проверены против compileSdk 36.
+androidxCore = "1.18.0"
+activityCompose = "1.13.0"
+junit = "4.13.2"
+# Корутины пинит s03 — первая история, которая их подключает (AD-2, ADR-002):
+# без `StateFlow` и `Flow` не существует транспортный шов, а `:protocol` их
+# запрещает (ADR-003). Версия согласована хребтом: 1.11.0.
+kotlinxCoroutines = "1.11.0"
+
+[libraries]
+# Плагины, которые нужны самой `build-logic` на её classpath.
+android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+compose-compiler-gradle-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
+
+# AndroidX вне Compose BOM — версии пинит первая история (E01).
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+
+# Compose: версии приходят из BOM.
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+
+# Тестовая опора `:protocol` для s02: кодек проверяется на JVM без устройств.
+junit = { module = "junit:junit", version.ref = "junit" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+
+# Корутины приложений: `StateFlow`/`Flow` в транспортном шве и виртуальные часы
+# в тестах очереди приоритетов (s03).
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
