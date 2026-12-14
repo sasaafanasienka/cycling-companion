@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,14 +43,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.R
 import com.velocompanion.companion.app.CompanionPairingGraph
+import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.onboarding.CompanionAction
 import com.velocompanion.companion.onboarding.CompanionNotice
 import com.velocompanion.companion.onboarding.CompanionOnboardingInput
 import com.velocompanion.companion.onboarding.CompanionOnboardingState
 import com.velocompanion.companion.onboarding.CompanionStep
 import com.velocompanion.companion.onboarding.ConnectStep
+import com.velocompanion.companion.onboarding.DiagnosticPermission
+import com.velocompanion.companion.onboarding.DiagnosticPermissions
+import com.velocompanion.companion.onboarding.DiagnosticRadio
 import com.velocompanion.companion.onboarding.OnboardingButton
 import com.velocompanion.companion.onboarding.OnboardingDemo
+import com.velocompanion.companion.onboarding.PairingDiagnostics
 import com.velocompanion.companion.onboarding.PermissionAskedStore
 import com.velocompanion.companion.onboarding.StepStatus
 import com.velocompanion.companion.onboarding.StepView
@@ -125,6 +131,7 @@ class CompanionActivity : ComponentActivity() {
                 ) {
                     val pairing by graph.client.state.collectAsState()
                     val refusal by graph.linkRefusal.collectAsState()
+                    val linkStage by graph.linkStage.collectAsState()
                     // The seconds of the search and the 30 s timeout are values,
                     // so the clock ticks here rather than inside the model.
                     var nowMillis by remember { mutableLongStateOf(graph.nowMillis()) }
@@ -147,7 +154,9 @@ class CompanionActivity : ComponentActivity() {
                             bluetooth = bluetoothStatus,
                             state = pairing,
                             nowMillis = demo?.nowMillis ?: nowMillis,
-                            scanFailed = refusal != null,
+                            scanRefusal = refusal,
+                            linkStage = linkStage,
+                            recordedAddress = graph.recordedAddress(),
                         ),
                     )
                     OnboardingScreen(
@@ -243,7 +252,9 @@ class CompanionActivity : ComponentActivity() {
         bluetooth = bluetoothStatus,
         state = graph.client.state.value,
         nowMillis = graph.nowMillis(),
-        scanFailed = graph.linkRefusal.value != null,
+        scanRefusal = graph.linkRefusal.value,
+        linkStage = graph.linkStage.value,
+        recordedAddress = graph.recordedAddress(),
     )
 
     private fun openSystemScreen(screen: SystemScreen) {
@@ -336,7 +347,119 @@ private fun OnboardingScreen(
                 Text(text = stringResource(R.string.ride_open))
             }
         }
+
+        // The last row of the screen and the smallest text on it: the
+        // diagnostics block is a fact sheet, not a second control panel.
+        (state as? CompanionOnboardingState.Ready)?.let { DiagnosticsBlock(it.diagnostics) }
     }
+}
+
+/**
+ * The collapsible «Диагностика» block (INV-5).
+ *
+ * Collapsed by default and one small text row, so it never competes with the
+ * step line or the action; opening it lists facts only — no dialogs, no toasts,
+ * nothing that covers the ride screen. It answers «ищет или не ищет?» without
+ * logcat, which is exactly what the two-phone stand could not do.
+ */
+@Composable
+private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
+    val colors = LocalVeloColors.current
+    var open by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp)) {
+        Text(
+            text = stringResource(R.string.diagnostics_toggle),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(vertical = VeloDimens.SPACING_1_DP.dp),
+        )
+        if (open) {
+            DiagnosticRow(stringResource(R.string.diag_android), diagnostics.androidVersion)
+            DiagnosticRow(stringResource(R.string.diag_bluetooth), bluetoothText(diagnostics.bluetooth))
+            DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
+            DiagnosticRow(stringResource(R.string.diag_search), radioText(diagnostics.radio))
+            DiagnosticRow(
+                stringResource(R.string.diag_address),
+                diagnostics.recordedAddress ?: stringResource(R.string.diag_address_none),
+            )
+            DiagnosticRow(stringResource(R.string.diag_error), errorText(diagnostics))
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String) {
+    val colors = LocalVeloColors.current
+    Row(horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp)) {
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun bluetoothText(status: BluetoothStatus): String = when (status) {
+    BluetoothStatus.ON -> stringResource(R.string.diag_bluetooth_on)
+    BluetoothStatus.OFF -> stringResource(R.string.diag_bluetooth_off)
+    BluetoothStatus.NO_ADAPTER -> stringResource(R.string.diag_bluetooth_no_adapter)
+}
+
+@Composable
+private fun permissionsText(permissions: DiagnosticPermissions): String {
+    if (permissions.granted) return stringResource(R.string.diag_permissions_granted)
+    val names = permissions.missing.map { permissionText(it) }.joinToString(", ")
+    return stringResource(R.string.diag_permissions_missing, names)
+}
+
+@Composable
+private fun permissionText(permission: DiagnosticPermission): String = when (permission) {
+    DiagnosticPermission.BLUETOOTH -> stringResource(R.string.diag_permission_bluetooth)
+    DiagnosticPermission.LOCATION -> stringResource(R.string.diag_permission_location)
+    DiagnosticPermission.NOTIFICATIONS -> stringResource(R.string.diag_permission_notifications)
+    DiagnosticPermission.OTHER -> stringResource(R.string.diag_permission_other)
+}
+
+@Composable
+private fun radioText(radio: DiagnosticRadio): String = when (radio) {
+    DiagnosticRadio.IDLE -> stringResource(R.string.diag_search_idle)
+    DiagnosticRadio.SEARCHING -> stringResource(R.string.diag_search_searching)
+    DiagnosticRadio.LINK_UP -> stringResource(R.string.diag_search_link_up)
+    DiagnosticRadio.STOPPED -> stringResource(R.string.diag_search_stopped)
+    DiagnosticRadio.REFUSED -> stringResource(R.string.diag_search_refused)
+}
+
+/** The code first: it is the fact the rider or a developer can quote. */
+@Composable
+private fun errorText(diagnostics: PairingDiagnostics): String {
+    val cause = diagnostics.lastErrorCause ?: return stringResource(R.string.diag_error_none)
+    val causeText = failureText(cause)
+    val code = diagnostics.lastErrorCode ?: return causeText
+    return stringResource(R.string.diag_error_with_code, code, causeText)
+}
+
+@Composable
+private fun failureText(cause: LinkStartFailure): String = when (cause) {
+    LinkStartFailure.SCAN_REFUSED -> stringResource(R.string.diag_cause_scan_refused)
+    LinkStartFailure.SCAN_THROTTLED -> stringResource(R.string.diag_cause_scan_throttled)
+    LinkStartFailure.PERMISSION_DENIED -> stringResource(R.string.diag_cause_permission)
+    LinkStartFailure.BLUETOOTH_OFF -> stringResource(R.string.diag_cause_bluetooth_off)
+    LinkStartFailure.NO_ADAPTER -> stringResource(R.string.diag_cause_no_adapter)
+    LinkStartFailure.NO_LE_ADVERTISER -> stringResource(R.string.diag_cause_no_advertiser)
+    LinkStartFailure.ADVERTISE_TOO_MANY_ADVERTISERS -> stringResource(R.string.diag_cause_too_many_advertisers)
+    LinkStartFailure.ADVERTISE_INTERNAL_ERROR -> stringResource(R.string.diag_cause_advertise_failed)
+    LinkStartFailure.ADVERTISE_DATA_TOO_LARGE -> stringResource(R.string.diag_cause_advertise_too_large)
+    LinkStartFailure.START_FAILED -> stringResource(R.string.diag_cause_failed)
 }
 
 /** Step list with numbers: the rider sees where they are and what is next. */
@@ -429,8 +552,9 @@ private fun noticeColor(notice: CompanionNotice): Color {
     val colors = LocalVeloColors.current
     val isProblem = when (notice) {
         CompanionNotice.PermissionDeniedForGood,
-        CompanionNotice.ScanFailed,
         CompanionNotice.SearchTimedOut,
+        CompanionNotice.ScanRefused,
+        CompanionNotice.ScanThrottled,
         CompanionNotice.VersionMismatch,
         -> true
 
@@ -471,7 +595,8 @@ private fun noticeText(notice: CompanionNotice): String = when (notice) {
     CompanionNotice.ReadyToConnect -> stringResource(R.string.notice_ready_to_connect)
     is CompanionNotice.Searching -> stringResource(R.string.notice_searching, notice.seconds)
     CompanionNotice.SearchTimedOut -> stringResource(R.string.notice_search_timed_out)
-    CompanionNotice.ScanFailed -> stringResource(R.string.notice_scan_failed)
+    CompanionNotice.ScanRefused -> stringResource(R.string.notice_scan_refused)
+    CompanionNotice.ScanThrottled -> stringResource(R.string.notice_scan_throttled)
     is CompanionNotice.WaitingForBond ->
         stringResource(R.string.notice_waiting_for_bond, peerLabel(notice.peer))
 

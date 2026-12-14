@@ -101,6 +101,12 @@ class BleCompanionTransport(
      * ago is picked up without recreating the transport.
      */
     private val expectedPeerAddress: () -> String?,
+    /**
+     * The app's scan budget; the OS limit is five starts per 30 s **per app**,
+     * so it has to outlive one transport: the graph owns the instance and hands
+     * the same one to every attempt.
+     */
+    private val scanThrottle: ScanThrottle = ScanThrottle(),
 ) : FrameTransport {
 
     private val appContext: Context = context.applicationContext
@@ -142,6 +148,19 @@ class BleCompanionTransport(
     private var writeCompletion: CompletableDeferred<Int>? = null
     private var receiverRegistered: Boolean = false
 
+    private val _startFailure = MutableStateFlow<LinkStartResult.Refused?>(null)
+
+    /**
+     * Почему поиск не пошёл, если платформа отказала уже после запуска.
+     *
+     * До вызова виден только один отказ — израсходованный бюджет запусков (его
+     * ловит `startScan()`); всё остальное приходит позже в `onScanFailed(code)`,
+     * и без этого потока экран продолжал бы показывать «Ищем…» при мёртвом
+     * скане. Значение переживает переход в `Lost`: райдеру нужно прочитать
+     * причину, а не увидеть, как она мигает и исчезает.
+     */
+    val startFailure: StateFlow<LinkStartResult.Refused?> = _startFailure.asStateFlow()
+
     /** Start the search for the primary; called by the rider's action. */
     fun startScan(): LinkStartResult {
         if (_state.value is LinkState.Closed) return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
@@ -156,10 +175,22 @@ class BleCompanionTransport(
         if (!adapter.isEnabled) return LinkStartResult.Refused(LinkStartFailure.BLUETOOTH_OFF)
         val leScanner = adapter.bluetoothLeScanner
             ?: return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
-        scanner = leScanner
+        val now = clock.nowMillis()
+        // The only refusal visible before the call: the public SDK's
+        // `startScan(filters, settings, callback)` returns `void`, not a
+        // boolean, so «система не приняла запуск» either shows up in the budget
+        // here or in `onScanFailed(code)` right after. Without this check a
+        // throttled retry would look like a running search all over again.
+        scanThrottle.startRefusal(now)?.let { return it }
+        scanThrottle.record(now)
         selector = PeerSelector(expectedPeerAddress())
-        _state.value = LinkState.Connecting
+        // Никакого `setDeviceAddress`: поиск идёт по service UUID, адрес — только
+        // проверка идентичности (PeerSelector, INV-20).
+        selector.onScanStarted(now)
+        scanner = leScanner
         leScanner.startScan(scanFilters(), scanSettings(), scanCallback)
+        _startFailure.value = null
+        _state.value = LinkState.Connecting
         writerJob = scope.launch { writeLoop() }
         return LinkStartResult.Started
     }
@@ -203,13 +234,17 @@ class BleCompanionTransport(
         scope.cancel()
     }
 
+    /**
+     * Только service UUID, без адреса (ADR-006, INV-20).
+     *
+     * Записанный адрес в фильтре запирал поиск: приватный адрес меняется, а
+     * запись может остаться от прошлого телефона, и тогда скан не отдаёт ничего
+     * вовсе. Адрес проверяется на каждом результате — [PeerSelector.choose].
+     */
     private fun scanFilters(): List<ScanFilter> = listOf(
-        ScanFilter.Builder().apply {
-            setServiceUuid(ParcelUuid(LinkUuids.SERVICE))
-            // The record knows the address — filter by it, or a stand with two
-            // primary phones would pick at random.
-            selector.scanAddress?.let { setDeviceAddress(it) }
-        }.build(),
+        ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(LinkUuids.SERVICE))
+            .build(),
     )
 
     private fun scanSettings(): ScanSettings = ScanSettings.Builder()
@@ -218,15 +253,23 @@ class BleCompanionTransport(
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            // The address filter is not the only guard: the result is checked
-            // again and a foreign one is ignored instead of stopping the scan.
-            if (!selector.accepts(result.device.address)) return
+            // Адрес — проверка идентичности, а не фильтр: несовпадение означает
+            // «продолжай искать», а не «поиск закончен». Совпадающий адрес
+            // берётся сразу, чужой — после 10 секунд без совпадений, чтобы
+            // райдер увидел «это не та пара», а не пустое окно.
+            if (selector.choose(result.device.address, clock.nowMillis()) == null) return
             scanner?.stopScan(this)
             scanner = null
             connect(result.device)
         }
 
         override fun onScanFailed(errorCode: Int) {
+            // Отказ приходит уже после принятого запуска: без явного состояния
+            // экран продолжал бы считать секунды мёртвого поиска.
+            val refused = LinkStartResult.Refused(scanFailure(errorCode), errorCode)
+            _startFailure.value = refused
+            scanner?.stopScan(this)
+            scanner = null
             markLost(LinkLossReason.CONNECTION_FAILED)
         }
     }

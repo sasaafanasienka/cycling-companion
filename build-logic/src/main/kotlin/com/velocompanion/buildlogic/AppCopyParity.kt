@@ -72,6 +72,9 @@ internal object AppCopyParity {
         only("primary", "pairing/PrimaryPairingScreen.kt"),
         only("primary", "pairing/GatedSender.kt"),
         only("primary", "link/BlePrimaryTransport.kt"),
+        // Коды `AdvertiseCallback`: словарь сервера, у клиента своего скана нет
+        // (ADR-006, hotfix 0.3.1).
+        only("primary", "link/AdvertiseCodes.kt"),
         // Платформенные реализации primary: часы, разрешения, адаптер,
         // идентификатор устройства и запись пары (ключей в ней нет — ADR-006).
         only("primary", "platform/AndroidPlatform.kt"),
@@ -94,6 +97,9 @@ internal object AppCopyParity {
         only("companion", "link/BleCompanionTransport.kt"),
         // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
         only("companion", "link/PeerSelector.kt"),
+        // Коды `ScanCallback` и бюджет пяти запусков в 30 секунд: словарь
+        // клиента, у сервера своего скана нет (hotfix 0.3.1).
+        only("companion", "link/ScanThrottle.kt"),
         only("companion", "platform/AndroidPlatform.kt"),
     )
 

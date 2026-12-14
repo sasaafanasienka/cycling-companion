@@ -315,6 +315,19 @@ class PairingCoordinatorTest {
     }
 
     @Test
+    fun `a refused advertise waits the interval before the next attempt`() {
+        val fixture = PairingFixture()
+
+        fixture.coordinator.onAdvertisingFailed(nowMillis = 1_000)
+
+        assertFalse(
+            fixture.coordinator.mayStartAdvertising(nowMillis = 1_001),
+            "отказ — это попытка: иначе одно «слишком много реклам» стало бы штормом",
+        )
+        assertTrue(fixture.coordinator.mayStartAdvertising(nowMillis = 16_000))
+    }
+
+    @Test
     fun `the search times out after thirty seconds and retry restarts the window`() {
         val fixture = PairingFixture()
         fixture.coordinator.startSearch(nowMillis = 1_000)

@@ -1,5 +1,8 @@
 package com.velocompanion.primary.pairing
 
+import com.velocompanion.primary.ble.LinkState
+import com.velocompanion.primary.link.LinkStartFailure
+import com.velocompanion.primary.link.LinkStartResult
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.RuntimePermissions
@@ -7,6 +10,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -266,6 +270,68 @@ class PrimaryPairingScreenTest {
         assertEquals(listOf(PairingButton(PairingAction.ForgetPair, primary = true)), state.buttons)
     }
 
+    // --- Advertising refusals (R41, R42) -----------------------------------
+
+    @Test
+    fun `a refused advertise says why and offers retry instead of counting seconds`() {
+        val state = ready(
+            pairing = PairingState.Searching(startedAtMillis = 0L),
+            nowMillis = 2_000L,
+            advertiseRefusal = refusal(LinkStartFailure.ADVERTISE_TOO_MANY_ADVERTISERS, code = 2),
+        )
+
+        assertEquals(
+            PairingNotice.AdvertisingRefused(LinkStartFailure.ADVERTISE_TOO_MANY_ADVERTISERS),
+            state.notice,
+        )
+        assertEquals(PairingStep.Connect, state.current)
+        assertEquals(listOf(PairingButton(PairingAction.Retry, primary = true)), state.buttons)
+        assertNull(state.searchingSeconds, "реклама не идёт — секунды поиска были бы ложью")
+    }
+
+    @Test
+    fun `an internal advertise failure is a different cause than too many advertisers`() {
+        val state = ready(advertiseRefusal = refusal(LinkStartFailure.ADVERTISE_INTERNAL_ERROR, code = 4))
+
+        assertEquals(
+            PairingNotice.AdvertisingRefused(LinkStartFailure.ADVERTISE_INTERNAL_ERROR),
+            state.notice,
+        )
+    }
+
+    // --- Diagnostics (INV-5) ----------------------------------------------
+
+    @Test
+    fun `the diagnostics line names the advertising state, the address and the code`() {
+        val state = ready(
+            missing = listOf(RuntimePermissions.BLUETOOTH_ADVERTISE),
+            linkStage = LinkState.Connecting,
+            recordedAddress = "AA:BB:CC:DD:EE:01",
+            advertiseRefusal = refusal(LinkStartFailure.ADVERTISE_TOO_MANY_ADVERTISERS, code = 2),
+        )
+
+        val diagnostics = state.diagnostics
+        assertEquals("Android 14 (API 34)", diagnostics.androidVersion)
+        assertEquals(BluetoothStatus.ON, diagnostics.bluetooth)
+        assertEquals(listOf(DiagnosticPermission.BLUETOOTH), diagnostics.permissions.missing)
+        assertEquals(DiagnosticRadio.REFUSED, diagnostics.radio)
+        assertEquals("AA:BB:CC:DD:EE:01", diagnostics.recordedAddress)
+        assertEquals(2, diagnostics.lastErrorCode)
+    }
+
+    @Test
+    fun `an idle screen advertises nothing and has no error`() {
+        val state = ready(linkStage = LinkState.Idle)
+
+        assertTrue(state.diagnostics.permissions.granted)
+        assertEquals(DiagnosticRadio.IDLE, state.diagnostics.radio)
+        assertNull(state.diagnostics.lastErrorCode)
+        assertNull(state.diagnostics.recordedAddress)
+    }
+
+    private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =
+        LinkStartResult.Refused(cause, code)
+
     private fun ready(
         missing: List<String> = emptyList(),
         asked: Boolean = false,
@@ -274,6 +340,9 @@ class PrimaryPairingScreenTest {
         pairing: PairingState = PairingState.Idle,
         pairKnown: Boolean = false,
         nowMillis: Long = 0L,
+        advertiseRefusal: LinkStartResult.Refused? = null,
+        linkStage: LinkState = LinkState.Idle,
+        recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
     ): PairingScreenState.Ready = assertIs(
@@ -287,6 +356,9 @@ class PrimaryPairingScreenTest {
                 pairing = pairing,
                 pairKnown = pairKnown,
                 nowMillis = nowMillis,
+                advertiseRefusal = advertiseRefusal,
+                linkStage = linkStage,
+                recordedAddress = recordedAddress,
                 limits = limits,
             ),
         ),
@@ -301,6 +373,9 @@ class PrimaryPairingScreenTest {
         pairing: PairingState = PairingState.Idle,
         pairKnown: Boolean = false,
         nowMillis: Long = 0L,
+        advertiseRefusal: LinkStartResult.Refused? = null,
+        linkStage: LinkState = LinkState.Idle,
+        recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
     ) = PairingScreenInput(
         capabilities = capabilities,
@@ -311,6 +386,9 @@ class PrimaryPairingScreenTest {
         state = pairing,
         pairKnown = pairKnown,
         nowMillis = nowMillis,
+        advertiseRefusal = advertiseRefusal,
+        linkStage = linkStage,
+        recordedAddress = recordedAddress,
         limits = limits,
     )
 
@@ -330,5 +408,6 @@ class PrimaryPairingScreenTest {
         override val meetsApiFloor: Boolean,
         override val requiresLocationForScan: Boolean = false,
         override val supportsLeAdvertising: Boolean = true,
+        override val androidVersion: String = "Android 14 (API 34)",
     ) : PlatformCapabilities
 }

@@ -50,6 +50,16 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
     @SuppressLint("ObsoleteSdkInt")
     override val meetsApiFloor: Boolean = Build.VERSION.SDK_INT >= MIN_SDK
 
+    /**
+     * Факт для строки «Диагностика»: «Android 14 (API 34)».
+     *
+     * Здесь и только здесь номер API превращается в текст: райдеру нужна
+     * версия Android, чтобы отличить «телефон не тот» от «разрешение не то», а
+     * фиче по-прежнему запрещено знать номер (ADR-011).
+     */
+    override val androidVersion: String =
+        "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+
     @SuppressLint("MissingPermission")
     private fun adapterSupportsAdvertising(): Boolean =
         adapter?.isMultipleAdvertisementSupported == true

@@ -24,6 +24,9 @@
     <string name="notice_ready_to_connect">Нажмите «Подключиться»: приложение само спросит разрешения, включит Bluetooth и начнёт рекламу.</string>
     <string name="notice_searching">Ищем руль… %1$d с</string>
     <string name="notice_search_timed_out">Ничего не нашли за 30 секунд. Проверьте, что на руле открыто приложение, и повторите.</string>
+    <string name="notice_advertise_too_many">Слишком много реклам в системе — закройте другие приложения с Bluetooth и нажмите «Повторить».</string>
+    <string name="notice_advertise_failed">Система не смогла включить рекламу. Нажмите «Повторить».</string>
+    <string name="notice_advertise_too_large">Реклама не влезла в пакет: это ошибка приложения. Нажмите «Повторить», а если не помогает — обновите приложение.</string>
     <string name="notice_found_on_bars">Найден телефон на руле: %1$s · %2$s</string>
     <string name="notice_bonding">Подтвердите сопряжение на обоих телефонах: код покажет Android.</string>
     <string name="notice_checking_identity">Сопряжено. Проверяем, что это ваш телефон…</string>
@@ -41,6 +44,42 @@
     <string name="action_request_permissions">Разрешить</string>
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
+
+    <!-- Диагностика: свёрнутая строка фактов, без logcat и без диалогов (INV-5). -->
+    <string name="diagnostics_toggle">Диагностика</string>
+    <string name="diag_android">Версия Android</string>
+    <string name="diag_bluetooth">Bluetooth</string>
+    <string name="diag_permissions">Разрешения</string>
+    <string name="diag_advertising">Реклама</string>
+    <string name="diag_address">Адрес пары</string>
+    <string name="diag_error">Код последней ошибки</string>
+    <string name="diag_bluetooth_on">включён</string>
+    <string name="diag_bluetooth_off">выключен</string>
+    <string name="diag_bluetooth_no_adapter">нет адаптера</string>
+    <string name="diag_permissions_granted">выданы</string>
+    <string name="diag_permissions_missing">нет: %1$s</string>
+    <string name="diag_permission_bluetooth">Bluetooth</string>
+    <string name="diag_permission_location">местоположение</string>
+    <string name="diag_permission_notifications">уведомления</string>
+    <string name="diag_permission_other">другие</string>
+    <string name="diag_radio_idle">не идёт</string>
+    <string name="diag_radio_advertising">идёт</string>
+    <string name="diag_radio_link_up">связь есть</string>
+    <string name="diag_radio_stopped">остановлена</string>
+    <string name="diag_radio_refused">система отказала</string>
+    <string name="diag_address_none">нет</string>
+    <string name="diag_error_none">нет</string>
+    <string name="diag_error_with_code">%1$d · %2$s</string>
+    <string name="diag_cause_scan_refused">система не дала запустить поиск</string>
+    <string name="diag_cause_scan_throttled">система ограничила поиск</string>
+    <string name="diag_cause_permission">нет разрешения</string>
+    <string name="diag_cause_bluetooth_off">Bluetooth выключен</string>
+    <string name="diag_cause_no_adapter">нет адаптера</string>
+    <string name="diag_cause_no_advertiser">система не умеет рекламу</string>
+    <string name="diag_cause_too_many_advertisers">слишком много реклам в системе</string>
+    <string name="diag_cause_advertise_failed">система не включила рекламу</string>
+    <string name="diag_cause_advertise_too_large">реклама не влезла в пакет</string>
+    <string name="diag_cause_failed">не удалось запустить</string>
 
     <string name="unsupported_device">Этот телефон слишком старый: нужно Android 10 или новее.</string>
 </resources>

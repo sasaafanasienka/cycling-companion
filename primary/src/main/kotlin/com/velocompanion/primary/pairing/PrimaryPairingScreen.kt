@@ -1,5 +1,8 @@
 package com.velocompanion.primary.pairing
 
+import com.velocompanion.primary.ble.LinkState
+import com.velocompanion.primary.link.LinkStartFailure
+import com.velocompanion.primary.link.LinkStartResult
 import com.velocompanion.primary.platform.BleAccess
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.PlatformCapabilities
@@ -52,6 +55,52 @@ data class PairingStepView(
     val step: PairingStep,
     val status: PairingStepStatus,
 )
+
+/**
+ * Что показывает свёрнутая строка «Диагностика» на этом телефоне (INV-5).
+ *
+ * Тот же смысл, что на руле, но факты свои: вместо состояния поиска — состояние
+ * рекламы. Вопрос «работает или нет?» должен иметь ответ на самом телефоне, без
+ * `logcat` и без второго телефона: версия Android, адаптер, разрешения, реклама,
+ * адрес из записи пары, код последней ошибки от системы.
+ */
+data class PairingDiagnostics(
+    val androidVersion: String,
+    val bluetooth: BluetoothStatus,
+    val permissions: DiagnosticPermissions,
+    val radio: DiagnosticRadio,
+    /** Адрес из записи пары; `null` — пары ещё нет. */
+    val recordedAddress: String?,
+    val lastErrorCode: Int? = null,
+    val lastErrorCause: LinkStartFailure? = null,
+)
+
+/** Разрешения для диагностики: выданы все или перечислены недостающие. */
+data class DiagnosticPermissions(val missing: List<DiagnosticPermission>) {
+    val granted: Boolean get() = missing.isEmpty()
+}
+
+/** Недостающее разрешение словами райдера, а не именем из `Manifest`. */
+enum class DiagnosticPermission { BLUETOOTH, LOCATION, NOTIFICATIONS, OTHER }
+
+/** Состояние радио одной строкой: реклама, связь, отказ или ничего. */
+enum class DiagnosticRadio {
+
+    /** Ничего не запущено: райдер ещё не нажал «Подключиться». */
+    IDLE,
+
+    /** Реклама идёт и мы ждём руль (`LinkState.Connecting`). */
+    ADVERTISING,
+
+    /** Связь есть. */
+    LINK_UP,
+
+    /** Реклама была и остановилась: разрыв или таймаут. */
+    STOPPED,
+
+    /** Система отказала в рекламе; причина — в [PairingDiagnostics.lastErrorCause]. */
+    REFUSED,
+}
 
 /**
  * A system screen a button opens: a platform row, not a vague "something".
@@ -112,6 +161,15 @@ sealed interface PairingNotice {
     data object ReadyToConnect : PairingNotice
     data object Searching : PairingNotice
     data object SearchTimedOut : PairingNotice
+
+    /**
+     * The OS refused to advertise; [cause] is what the screen names.
+     *
+     * A refusal is not a search that found nothing: the radio never came up, so
+     * the line says why and offers Retry instead of counting seconds (R41, R42).
+     */
+    data class AdvertisingRefused(val cause: LinkStartFailure) : PairingNotice
+
     data class Found(val peer: PairingPeer) : PairingNotice
     data class Bonding(val peer: PairingPeer) : PairingNotice
     data class CheckingIdentity(val peer: PairingPeer) : PairingNotice
@@ -136,6 +194,16 @@ data class PairingScreenInput(
     val pairKnown: Boolean,
     val nowMillis: Long,
     /**
+     * The OS refused to advertise, with its code; `null` — the last attempt was
+     * accepted. A value instead of a `Boolean` because «слишком много реклам»,
+     * an internal failure and a too-large packet need three different answers.
+     */
+    val advertiseRefusal: LinkStartResult.Refused? = null,
+    /** What the transport is doing right now; the diagnostics line shows it. */
+    val linkStage: LinkState = LinkState.Idle,
+    /** The address the pair record holds, for the diagnostics line; `null` — no pair. */
+    val recordedAddress: String? = null,
+    /**
      * The numbers the screen applies; passed in, so a test can shrink the search
      * window to one second and hit the same branch the device hits at thirty.
      */
@@ -155,6 +223,8 @@ sealed interface PairingScreenState {
         val buttons: List<PairingButton>,
         /** Elapsed seconds of the running search; `null` when it is not running. */
         val searchingSeconds: Long? = null,
+        /** Facts for the collapsible «Диагностика» block; never blocks anything. */
+        val diagnostics: PairingDiagnostics,
     ) : PairingScreenState
 }
 
@@ -199,7 +269,44 @@ fun pairingScreen(input: PairingScreenInput): PairingScreenState {
         notice = noticeFor(input, current, deniedForGood),
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
+        diagnostics = diagnosticsFor(input),
     )
+}
+
+/**
+ * Facts for the «Диагностика» line (INV-5): no platform call, no formatting.
+ *
+ * Every value is one the model already was given, so the block cannot disagree
+ * with the screen above it, and a JVM test reads it without a radio.
+ */
+fun diagnosticsFor(input: PairingScreenInput): PairingDiagnostics = PairingDiagnostics(
+    androidVersion = input.capabilities.androidVersion,
+    bluetooth = input.bluetooth,
+    permissions = DiagnosticPermissions(
+        missing = input.missingPermissions.map(::diagnosticPermission).distinct(),
+    ),
+    radio = when {
+        input.advertiseRefusal != null -> DiagnosticRadio.REFUSED
+        input.linkStage is LinkState.Connecting -> DiagnosticRadio.ADVERTISING
+        input.linkStage is LinkState.Live -> DiagnosticRadio.LINK_UP
+        input.linkStage is LinkState.Lost -> DiagnosticRadio.STOPPED
+        else -> DiagnosticRadio.IDLE
+    },
+    recordedAddress = input.recordedAddress,
+    lastErrorCode = input.advertiseRefusal?.code,
+    lastErrorCause = input.advertiseRefusal?.cause,
+)
+
+/** Имя разрешения платформы — в слово, которое райдер поймёт в диагностике. */
+fun diagnosticPermission(name: String): DiagnosticPermission = when (name) {
+    RuntimePermissions.BLUETOOTH_SCAN,
+    RuntimePermissions.BLUETOOTH_ADVERTISE,
+    RuntimePermissions.BLUETOOTH_CONNECT,
+    -> DiagnosticPermission.BLUETOOTH
+
+    RuntimePermissions.ACCESS_FINE_LOCATION -> DiagnosticPermission.LOCATION
+    RuntimePermissions.POST_NOTIFICATIONS -> DiagnosticPermission.NOTIFICATIONS
+    else -> DiagnosticPermission.OTHER
 }
 
 /**
@@ -227,6 +334,9 @@ fun nextConnectStep(input: PairingScreenInput): ConnectStep {
 
 /** Elapsed seconds of the rider-facing search, or null when it is not running. */
 private fun searchingSeconds(input: PairingScreenInput): Long? {
+    // A refused advertise is not a search: seconds next to "реклама не идёт"
+    // would claim progress that does not exist.
+    if (input.advertiseRefusal != null) return null
     val state = input.state as? PairingState.Searching ?: return null
     return (input.nowMillis - state.startedAtMillis).coerceAtLeast(0L) / 1_000L
 }
@@ -271,15 +381,22 @@ private fun noticeFor(
             PairingNotice.BluetoothOff
         }
 
-    PairingStep.Connect -> when (val state = input.state) {
-        is PairingState.Searching ->
-            if (input.nowMillis - state.startedAtMillis >= input.limits.searchTimeoutMillis) {
-                PairingNotice.SearchTimedOut
-            } else {
-                PairingNotice.Searching
-            }
+    // The refusal wins over the window: while advertising is refused the state
+    // still counts the search, and «Ищем…» would be a lie.
+    PairingStep.Connect -> when {
+        input.advertiseRefusal != null ->
+            PairingNotice.AdvertisingRefused(input.advertiseRefusal.cause)
 
-        else -> PairingNotice.ReadyToConnect
+        else -> when (val state = input.state) {
+            is PairingState.Searching ->
+                if (input.nowMillis - state.startedAtMillis >= input.limits.searchTimeoutMillis) {
+                    PairingNotice.SearchTimedOut
+                } else {
+                    PairingNotice.Searching
+                }
+
+            else -> PairingNotice.ReadyToConnect
+        }
     }
 
     PairingStep.FoundDevice -> when (val state = input.state) {
@@ -328,15 +445,21 @@ private fun buttonsFor(
 
     // While the search runs there is no button at all: a button that ignores taps
     // is exactly what R48 forbids. The line shows "Searching… N s" instead.
-    PairingStep.Connect -> when (val state = input.state) {
-        is PairingState.Searching ->
-            if (input.nowMillis - state.startedAtMillis >= input.limits.searchTimeoutMillis) {
-                listOf(PairingButton(PairingAction.Retry, primary = true))
-            } else {
-                emptyList()
-            }
+    // A refused advertise is not a search either: the radio never came up, so
+    // Retry is the one real action and it is offered at once.
+    PairingStep.Connect -> when {
+        input.advertiseRefusal != null -> listOf(PairingButton(PairingAction.Retry, primary = true))
 
-        else -> listOf(PairingButton(PairingAction.Connect, primary = true))
+        else -> when (val state = input.state) {
+            is PairingState.Searching ->
+                if (input.nowMillis - state.startedAtMillis >= input.limits.searchTimeoutMillis) {
+                    listOf(PairingButton(PairingAction.Retry, primary = true))
+                } else {
+                    emptyList()
+                }
+
+            else -> listOf(PairingButton(PairingAction.Connect, primary = true))
+        }
     }
 
     // Another phone is never paired over the existing record: the rider has to

@@ -122,6 +122,18 @@ class BlePrimaryTransport(
     private var writerJob: Job? = null
     private var receiverRegistered: Boolean = false
 
+    private val _startFailure = MutableStateFlow<LinkStartResult.Refused?>(null)
+
+    /**
+     * Почему реклама не пошла, если система отказала уже после запуска.
+     *
+     * `start()` проверяет только то, что видно сразу; `onStartFailure(code)`
+     * приходит позже, и без этого потока экран продолжал бы показывать поиск
+     * при выключенной рекламе. Код платформы едет вместе с причиной: по нему
+     * диагностика отличает «слишком много реклам» от внутренней ошибки.
+     */
+    val startFailure: StateFlow<LinkStartResult.Refused?> = _startFailure.asStateFlow()
+
     /**
      * The system bond changes arrive as a broadcast, not as a GATT callback: the
      * rider accepts the passkey outside our process, and the OS is the only
@@ -175,9 +187,15 @@ class BlePrimaryTransport(
         }
         server = gattServer
         advertiser = leAdvertiser
+        _startFailure.value = null
         leAdvertiser.startAdvertising(advertiseSettings(), advertiseData(), scanResponse(), advertiseCallback)
         registerBondReceiver()
         writerJob = scope.launch { writeLoop() }
+        // The door is open: `Connecting` is the state of "advertising and waiting
+        // for the phone on the bars" on this side. Without it the state machine
+        // stayed `Idle` while the radio was already up, and the diagnostics line
+        // said «реклама не идёт» right under «Ищем руль…».
+        _state.value = LinkState.Connecting
         return LinkStartResult.Started
     }
 
@@ -308,6 +326,11 @@ class BlePrimaryTransport(
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
+            // Код — это и есть причина: без него «слишком много реклам в
+            // системе», «система не смогла включить рекламу» и «пакет не влез»
+            // сливались в одно «не удалось». Значение уходит на экран и в
+            // диагностику, а не в logcat (R41, R42, INV-5).
+            _startFailure.value = LinkStartResult.Refused(advertiseFailure(errorCode), errorCode)
             markLost(LinkLossReason.CONNECTION_FAILED)
         }
     }

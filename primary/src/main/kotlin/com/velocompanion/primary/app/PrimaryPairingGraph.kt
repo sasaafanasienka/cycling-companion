@@ -4,7 +4,6 @@ import android.content.Context
 import com.velocompanion.primary.ble.LinkState
 import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.LinkSlot
-import com.velocompanion.primary.link.LinkStartFailure
 import com.velocompanion.primary.link.LinkStartResult
 import com.velocompanion.primary.pairing.GatedSender
 import com.velocompanion.primary.pairing.PairingCoordinator
@@ -65,10 +64,20 @@ class PrimaryPairingGraph(context: Context) {
     private val linkSlot = LinkSlot<BlePrimaryTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
 
-    private val _linkRefusal = MutableStateFlow<LinkStartFailure?>(null)
+    private val _linkRefusal = MutableStateFlow<LinkStartResult.Refused?>(null)
+    private val _linkStage = MutableStateFlow<LinkState>(LinkState.Idle)
 
-    /** Why the link did not start; `null` when the last attempt worked or none ran. */
-    val linkRefusal: StateFlow<LinkStartFailure?> = _linkRefusal.asStateFlow()
+    /**
+     * Why the link did not start; `null` when the last attempt worked or none ran.
+     *
+     * The refusal carries the `AdvertiseCallback` code: the screen distinguishes
+     * «слишком много реклам» from an internal failure by it, and the diagnostics
+     * block prints the number (R41, R42).
+     */
+    val linkRefusal: StateFlow<LinkStartResult.Refused?> = _linkRefusal.asStateFlow()
+
+    /** Link stage for the diagnostics line: advertising, connected or stopped. */
+    val linkStage: StateFlow<LinkState> = _linkStage.asStateFlow()
 
     /** The pairing machine: identity, bond state and the data gate. */
     val coordinator = PairingCoordinator(
@@ -101,6 +110,14 @@ class PrimaryPairingGraph(context: Context) {
 
     /** `true` when a pair record exists; the screen uses it for "Forget pair". */
     fun pairKnown(): Boolean = coordinator.pairRecord() != null
+
+    /**
+     * The address the pair record holds, for the diagnostics line.
+     *
+     * A stale address here is exactly what the rider needs to see when the bars
+     * never appear: it explains why the phone on the bars cannot recognise us.
+     */
+    fun recordedAddress(): String? = store.load()?.peerAddress
 
     /**
      * Check the platform and prepare the sender; called from the Activity.
@@ -231,13 +248,14 @@ class PrimaryPairingGraph(context: Context) {
             val candidate = BlePrimaryTransport(appContext, capabilities, permissions, clock)
             when (val result = candidate.start()) {
                 is LinkStartResult.Refused -> {
-                    _linkRefusal.value = result.cause
+                    _linkRefusal.value = result
                     candidate.stop()
                     null
                 }
 
                 LinkStartResult.Started -> {
                     _linkRefusal.value = null
+                    _linkStage.value = candidate.state.value
                     coordinator.onAdvertisingStarted(clock.nowMillis())
                     candidate
                 }
@@ -248,11 +266,26 @@ class PrimaryPairingGraph(context: Context) {
         watchJob?.cancel()
         watchJob = scope.launch {
             launch {
+                // The OS refuses advertising after `start()` already returned:
+                // without this the screen would keep saying it is waiting while
+                // the radio is off.
+                link.startFailure.collect { refused ->
+                    if (refused != null) _linkRefusal.value = refused
+                }
+            }
+            launch {
                 link.state.collect { state ->
+                    _linkStage.value = state
                     when (state) {
                         is LinkState.Live -> enqueue(coordinator.onLinkLive(clock.nowMillis()))
                         is LinkState.Lost -> {
                             coordinator.onPeerDisconnected(clock.nowMillis())
+                            // A refused advertise counts as an attempt, or
+                            // `maybeOpenLink` would retry it at once in a loop and
+                            // turn one refusal into an advertise storm (AD-10).
+                            if (link.startFailure.value != null) {
+                                coordinator.onAdvertisingFailed(clock.nowMillis())
+                            }
                             releaseLink(link)
                             maybeOpenLink()
                         }

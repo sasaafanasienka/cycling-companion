@@ -1,5 +1,8 @@
 package com.velocompanion.companion.onboarding
 
+import com.velocompanion.companion.ble.LinkState
+import com.velocompanion.companion.link.LinkStartFailure
+import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.pairing.CompanionPairingState
 import com.velocompanion.companion.pairing.PairingLimits
 import com.velocompanion.companion.pairing.PairingPeer
@@ -58,6 +61,58 @@ data class StepView(
 )
 
 /**
+ * Что показывает свёрнутая строка «Диагностика» (R39..R50, INV-5).
+ *
+ * Вопрос райдера — «ищет или не ищет?» — раньше решался только `logcat` и
+ * догадками. Здесь те же факты, что видит код: версия Android, адаптер,
+ * разрешения, состояние поиска, адрес из записи пары и код последней ошибки.
+ * Это значения, а не текст на экране: строки собирает `CompanionActivity`, а
+ * проверяются они на JVM.
+ *
+ * Блок свёрнут по умолчанию и открывается мелкой строкой: он не мешает
+ * сопряжению и никогда не становится диалогом.
+ */
+data class PairingDiagnostics(
+    val androidVersion: String,
+    val bluetooth: BluetoothStatus,
+    val permissions: DiagnosticPermissions,
+    /** Что делает радио: поиск, связь, отказ или ничего. */
+    val radio: DiagnosticRadio,
+    /** Адрес из записи пары; `null` — пары ещё нет. */
+    val recordedAddress: String?,
+    /** Код последней ошибки от платформы; `null` — ошибок не было. */
+    val lastErrorCode: Int? = null,
+    val lastErrorCause: LinkStartFailure? = null,
+)
+
+/** Разрешения для диагностики: выданы все или перечислены недостающие. */
+data class DiagnosticPermissions(val missing: List<DiagnosticPermission>) {
+    val granted: Boolean get() = missing.isEmpty()
+}
+
+/** Недостающее разрешение словами райдера, а не именем из `Manifest`. */
+enum class DiagnosticPermission { BLUETOOTH, LOCATION, NOTIFICATIONS, OTHER }
+
+/** Состояние радио одной строкой, без платформенных типов на экране. */
+enum class DiagnosticRadio {
+
+    /** Ничего не запущено: райдер ещё не нажал «Подключиться». */
+    IDLE,
+
+    /** Скан идёт (`LinkState.Connecting`). */
+    SEARCHING,
+
+    /** Связь есть. */
+    LINK_UP,
+
+    /** Скан был и остановился: разрыв, таймаут или отказ. */
+    STOPPED,
+
+    /** Платформа отказала в поиске; причина — в [PairingDiagnostics.lastErrorCause]. */
+    REFUSED,
+}
+
+/**
  * A system screen a button opens: a platform row, not a vague "something".
  *
  * The Bluetooth settings screen is the fallback when the system dialog does not
@@ -78,7 +133,6 @@ enum class SystemScreen(val action: String) {
 
 /** What a button does; each value is one platform action. */
 sealed interface CompanionAction {
-
     /** The system runtime-permission dialog for these names. */
     data class RequestPermissions(val permissions: List<String>) : CompanionAction
 
@@ -121,8 +175,11 @@ sealed interface CompanionNotice {
     /** Nothing was found inside the 30 s window (R49). */
     data object SearchTimedOut : CompanionNotice
 
-    /** The scan could not start at all; the screen says so instead of waiting. */
-    data object ScanFailed : CompanionNotice
+    /** The system did not let the scan start at all; the screen says so instead of waiting. */
+    data object ScanRefused : CompanionNotice
+
+    /** The system throttles scanning (five starts in 30 s): retry needs about half a minute. */
+    data object ScanThrottled : CompanionNotice
 
     /** Found, and the primary has not bonded yet: the rider acts there (R42, R43). */
     data class WaitingForBond(val peer: PairingPeer) : CompanionNotice
@@ -162,8 +219,18 @@ data class CompanionOnboardingInput(
     val bluetooth: BluetoothStatus = BluetoothStatus.ON,
     val state: CompanionPairingState = CompanionPairingState.Idle,
     val nowMillis: Long = 0L,
-    /** The search could not be started; the screen says so in one line. */
-    val scanFailed: Boolean = false,
+    /**
+     * The search could not be started, or the OS refused it after the start.
+     *
+     * A value with the platform code instead of a `Boolean`: «не удалось» is the
+     * one thing the screen must not say, because throttling and a plain refusal
+     * need different words (R47, R49). `null` — the last attempt was accepted.
+     */
+    val scanRefusal: LinkStartResult.Refused? = null,
+    /** What the transport is doing right now; the diagnostics line shows it. */
+    val linkStage: LinkState = LinkState.Idle,
+    /** The address the pair record holds, for the diagnostics line; `null` — no pair. */
+    val recordedAddress: String? = null,
     /**
      * The numbers the screen applies. Passed in rather than read from the
      * constant, so a test can shrink the search window to one second and see
@@ -185,6 +252,8 @@ sealed interface CompanionOnboardingState {
         val buttons: List<OnboardingButton>,
         /** Elapsed seconds of the running search; `null` when it is not running. */
         val searchingSeconds: Long? = null,
+        /** Facts for the collapsible «Диагностика» block; never blocks anything. */
+        val diagnostics: PairingDiagnostics,
     ) : CompanionOnboardingState
 }
 
@@ -228,7 +297,45 @@ fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingSta
         notice = noticeFor(input, current, deniedForGood),
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
+        diagnostics = diagnosticsFor(input),
     )
+}
+
+/**
+ * Facts for the «Диагностика» line (INV-5).
+ *
+ * No platform call and no formatting: every value is already a fact the model
+ * was given, so the block cannot disagree with the screen it sits under, and a
+ * JVM test can read it without a radio.
+ */
+fun diagnosticsFor(input: CompanionOnboardingInput): PairingDiagnostics = PairingDiagnostics(
+    androidVersion = input.capabilities.androidVersion,
+    bluetooth = input.bluetooth,
+    permissions = DiagnosticPermissions(
+        missing = input.missingPermissions.map(::diagnosticPermission).distinct(),
+    ),
+    radio = when {
+        input.scanRefusal != null -> DiagnosticRadio.REFUSED
+        input.linkStage is LinkState.Connecting -> DiagnosticRadio.SEARCHING
+        input.linkStage is LinkState.Live -> DiagnosticRadio.LINK_UP
+        input.linkStage is LinkState.Lost -> DiagnosticRadio.STOPPED
+        else -> DiagnosticRadio.IDLE
+    },
+    recordedAddress = input.recordedAddress,
+    lastErrorCode = input.scanRefusal?.code,
+    lastErrorCause = input.scanRefusal?.cause,
+)
+
+/** Имя разрешения платформы — в слово, которое райдер поймёт в диагностике. */
+fun diagnosticPermission(name: String): DiagnosticPermission = when (name) {
+    RuntimePermissions.BLUETOOTH_SCAN,
+    RuntimePermissions.BLUETOOTH_ADVERTISE,
+    RuntimePermissions.BLUETOOTH_CONNECT,
+    -> DiagnosticPermission.BLUETOOTH
+
+    RuntimePermissions.ACCESS_FINE_LOCATION -> DiagnosticPermission.LOCATION
+    RuntimePermissions.POST_NOTIFICATIONS -> DiagnosticPermission.NOTIFICATIONS
+    else -> DiagnosticPermission.OTHER
 }
 
 /**
@@ -257,9 +364,26 @@ fun nextConnectStep(input: CompanionOnboardingInput): ConnectStep {
 
 /** Seconds the search has been running, or `null` when no search is running (R47). */
 private fun searchingSeconds(input: CompanionOnboardingInput): Long? {
+    // A refused scan is not a search: counting seconds next to "система не дала"
+    // would claim progress that does not exist.
+    if (input.scanRefusal != null) return null
     val searching = input.state as? CompanionPairingState.Searching ?: return null
     return (input.nowMillis - searching.startedAtMillis).coerceAtLeast(0L) / 1_000L
 }
+
+/**
+ * The scan refusal line: throttling asks for half a minute, anything else says
+ * the system did not let the search start (R47, R49).
+ *
+ * The platform code never becomes rider text — it belongs to the diagnostics
+ * block, where a number is exactly what a developer or a rider on the phone
+ * wants to read.
+ */
+private fun scanRefusalNotice(refusal: LinkStartResult.Refused): CompanionNotice =
+    when (refusal.cause) {
+        LinkStartFailure.SCAN_THROTTLED -> CompanionNotice.ScanThrottled
+        else -> CompanionNotice.ScanRefused
+    }
 
 private fun currentStep(input: CompanionOnboardingInput, permissionsGranted: Boolean): CompanionStep = when {
     !permissionsGranted -> CompanionStep.Permissions
@@ -309,10 +433,10 @@ private fun buttonsFor(
 
     // While the search runs there is no search button at all: a button that
     // ignores taps is exactly what R48 forbids. The line shows "Ищем… N с".
-    // A scan that never started is not a search: it says so and offers Retry,
+    // A scan the OS refused is not a search: it says so and offers Retry,
     // otherwise the rider would wait 30 s for a window that does not exist.
     CompanionStep.Connect -> when {
-        input.scanFailed -> listOf(OnboardingButton(CompanionAction.Retry))
+        input.scanRefusal != null -> listOf(OnboardingButton(CompanionAction.Retry))
 
         input.state is CompanionPairingState.Searching -> {
             val searching = input.state as CompanionPairingState.Searching
@@ -374,7 +498,7 @@ private fun noticeFor(
         }
 
     CompanionStep.Connect -> when {
-        input.scanFailed -> CompanionNotice.ScanFailed
+        input.scanRefusal != null -> scanRefusalNotice(input.scanRefusal)
         input.state is CompanionPairingState.Searching -> {
             val searching = input.state as CompanionPairingState.Searching
             val seconds = (input.nowMillis - searching.startedAtMillis).coerceAtLeast(0L) / 1_000L
