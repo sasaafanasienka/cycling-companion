@@ -17,12 +17,15 @@ import java.util.UUID
  * - [DISCOVERY] — the public version string, read-only and unencrypted
  *   (E01-REQ-42). A client can tell which build it talks to before bonding; it
  *   carries no data, no identity and no secret.
- * - [ANNOUNCE] — the pre-bond name: write-without-response, payload
- *   `[len:u8][name:UTF-8 ≤ 20]`, at most one write per second, nothing but the
- *   name (ADR-006). It exists so `primary` can show "found the phone on the bars"
- *   before the bond. It is never used for identity: after the bond the name and
- *   address come from the record, and the announced name is cleared on
- *   disconnect.
+ * - [ANNOUNCE] — what the client says about itself: write-without-response,
+ *   payload `[len:u8][name:UTF-8 ≤ 20][deviceId:8][schemaMajor:u8]`, at most one
+ *   write per second before the bond and no limit on a bonded peer. The name is
+ *   display material; the `deviceId` is the identity the server checks against
+ *   the pair record (ADR-006).
+ * - [IDENTITY] — the server's answer, read-only and `ENCRYPTED_MITM`:
+ *   `[deviceId:8][status:u8][schemaMajor:u8]`. A read has a callback and a
+ *   status, a notification does not, so identity travels here and not over the
+ *   frame characteristic (ADR-006).
  */
 object LinkUuids {
 
@@ -32,8 +35,11 @@ object LinkUuids {
     /** Frame characteristic: written by the client, notified by the server. */
     val FRAME: UUID = UUID.fromString("5f0c1e02-9d7a-4f2e-8b41-2c5a1d3e7a10")
 
-    /** Pre-bond name announcement; write-without-response, name only (ADR-006). */
+    /** What the client says about itself: name, `deviceId` and schema major (ADR-006). */
     val ANNOUNCE: UUID = UUID.fromString("5f0c1e03-9d7a-4f2e-8b41-2c5a1d3e7a10")
+
+    /** The server's identity answer: `deviceId`, status and schema major (ADR-006). */
+    val IDENTITY: UUID = UUID.fromString("5f0c1e05-9d7a-4f2e-8b41-2c5a1d3e7a10")
 
     /** Public version string, read-only and unencrypted (E01-REQ-42). */
     val DISCOVERY: UUID = UUID.fromString("5f0c1e04-9d7a-4f2e-8b41-2c5a1d3e7a10")

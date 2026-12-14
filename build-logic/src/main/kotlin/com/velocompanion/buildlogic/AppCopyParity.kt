@@ -37,6 +37,13 @@ internal object AppCopyParity {
         // Лимиты сопряжения, запись пары и счётчик seq: расхождение здесь
         // означало бы разное окно поиска и разное рукопожатие у двух концов пары.
         pair("pairing/PairingContract.kt", testSource = false),
+        // Байты identity-обмена (`ANNOUNCE` и `IDENTITY`) и вердикт по записи
+        // пары: сервер и клиент обязаны понимать эти два значения одинаково,
+        // иначе «чужая пара» и «своя» читаются по-разному на двух телефонах.
+        pair("pairing/IdentityContract.kt", testSource = false),
+        // Журнал событий линка: у обоих концов один словарь и одни 8 строк,
+        // потому что владелец присылает два скриншота рядом (INV-5).
+        pair("link/LinkEventLog.kt", testSource = false),
         // Модель разрешений, часы и Bluetooth-статус: фича видит одни и те же
         // возможности на обоих концах, иначе отказ читается по-разному.
         pair("platform/PlatformContract.kt", testSource = false),

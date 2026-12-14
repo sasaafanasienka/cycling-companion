@@ -12,8 +12,9 @@ package com.velocompanion.primary.pairing
  * There is no in-app PIN, no pairing window, no attempt counter, no ECDH, no
  * PBKDF2/HKDF and no long-lived `pairingKey`: the link keys live in the
  * Bluetooth stack and the app cannot reach them (INV-6 by construction). What is
- * left is identity: the BLE identity address from the link plus `hello.deviceId`
- * against the record below.
+ * left is identity: the BLE identity address from the link plus the `deviceId`
+ * the peer announces, both checked against the record below over GATT reads and
+ * writes — never over a notification (ADR-006).
  *
  * This file must be copied verbatim into both apps (checked by
  * `checkAppCopyParity`): a search limit counted differently on the two ends is a
@@ -47,24 +48,18 @@ data class PairingLimits(
      */
     val advertisingRestartMillis: Long = DEFAULT_ADVERTISING_RESTART_MILLIS,
     /**
-     * How long the handshake may take once the link is live: `hello` has to be
-     * answered by the peer inside this window, or the screen says "no answer"
-     * and offers an action (R43).
+     * How long one GATT operation of the identity exchange may take: the
+     * `ANNOUNCE` write, the `IDENTITY` read, and the `CCCD` subscription that
+     * decides whether data can flow at all (ADR-006).
      *
-     * Six seconds, not three: the schema allows at most one `hello` per peer per
-     * five seconds (`HelloRateLimiter`), and the one repeat goes out at
-     * [handshakeRepeatMillis]. A shorter deadline would either break that
-     * promise or leave no room for the repeat at all.
+     * Five seconds and one retry, counted per operation rather than per
+     * handshake: an operation has a callback and a status, a notification does
+     * not, and a deadline that counted a notification is exactly what made both
+     * phones wait each other out in 0.3.4.
      */
-    val handshakeTimeoutMillis: Long = DEFAULT_HANDSHAKE_TIMEOUT_MILLIS,
-    /**
-     * When the single repeat of `hello` goes out, counted from the first one.
-     *
-     * Never shorter than the protocol's hello limiter window: a repeat inside
-     * five seconds would be refused by [com.velocompanion.protocol.HelloRateLimiter]
-     * and the schema promises "at most one `hello` per peer per 5 s".
-     */
-    val handshakeRepeatMillis: Long = DEFAULT_HANDSHAKE_REPEAT_MILLIS,
+    val identityOpTimeoutMillis: Long = DEFAULT_IDENTITY_OP_TIMEOUT_MILLIS,
+    /** How many times one operation is retried before the screen says «Не отвечает». */
+    val identityOpRetries: Int = DEFAULT_IDENTITY_OP_RETRIES,
 ) {
 
     init {
@@ -72,11 +67,10 @@ data class PairingLimits(
         require(advertisingRestartMillis >= 0) {
             "advertising restart interval cannot be negative: $advertisingRestartMillis"
         }
-        require(handshakeTimeoutMillis > 0) { "handshake timeout must be positive: $handshakeTimeoutMillis" }
-        require(handshakeRepeatMillis > 0) { "handshake repeat must be positive: $handshakeRepeatMillis" }
-        require(handshakeRepeatMillis < handshakeTimeoutMillis) {
-            "the repeat has to happen before the deadline: $handshakeRepeatMillis >= $handshakeTimeoutMillis"
+        require(identityOpTimeoutMillis > 0) {
+            "identity operation timeout must be positive: $identityOpTimeoutMillis"
         }
+        require(identityOpRetries >= 0) { "identity operation retries cannot be negative: $identityOpRetries" }
     }
 
     companion object {
@@ -86,14 +80,11 @@ data class PairingLimits(
         /** At most one advertising start per fifteen seconds (AD-10). */
         const val DEFAULT_ADVERTISING_RESTART_MILLIS: Long = 15_000L
 
-        /**
-         * Six seconds for `hello` and its answer: five of them are the hello
-         * limiter window, the last one is the answer to the repeat.
-         */
-        const val DEFAULT_HANDSHAKE_TIMEOUT_MILLIS: Long = 6_000L
+        /** Five seconds for one GATT write or read of the identity exchange. */
+        const val DEFAULT_IDENTITY_OP_TIMEOUT_MILLIS: Long = 5_000L
 
-        /** The one repeat, at the limiter's minimum interval (ADR-005). */
-        const val DEFAULT_HANDSHAKE_REPEAT_MILLIS: Long = 5_000L
+        /** One retry of that operation, then the explicit «Не отвечает» (R43). */
+        const val DEFAULT_IDENTITY_OP_RETRIES: Int = 1
     }
 }
 

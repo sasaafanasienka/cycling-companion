@@ -33,29 +33,41 @@ sealed interface PairingState {
     /** `createBond()` was requested: the system passkey dialog is on its way. */
     data class Bonding(val peer: PairingPeer) : PairingState
 
-    /** The OS reports `BOND_BONDED`: waiting for `hello` to check identity (R43). */
-    data class Bonded(val peer: PairingPeer) : PairingState
+    /**
+     * The OS reports `BOND_BONDED`: waiting for the peer's `ANNOUNCE` so the
+     * identity can be checked and served from `IDENTITY` (R43).
+     */
+    data class CheckingIdentity(val peer: PairingPeer) : PairingState
 
     /** The system refused the bond or the rider cancelled the dialog. */
     data class BondFailed(val peer: PairingPeer) : PairingState
 
     /**
-     * Address and `hello.deviceId` match the record: `ack(ok)` was sent and the
-     * stream is open.
+     * The announced `deviceId` and the address match the record: the answer in
+     * `IDENTITY` is `status 0` and the stream is open.
      */
     data class Connected(val peer: PairingPeer) : PairingState
 
     /**
+     * Identity is confirmed but the peer never subscribed to frames: the link
+     * works, data does not flow (INV-5).
+     *
+     * [code] is the GATT status of the refused `CCCD` write, or `null` when the
+     * subscription simply never happened. The screen says so in its own words and
+     * offers a retry, instead of pretending the handshake failed.
+     */
+    data class LinkUpNoData(val peer: PairingPeer, val code: Int? = null) : PairingState
+
+    /**
      * The phone on the bars is not the recorded one: another address, another
-     * `deviceId`, or both. `ack(5 peer-identity-mismatch)` goes out, no record is
+     * `deviceId`, or both. The answer in `IDENTITY` is `status 5`, no record is
      * created or overwritten, and the screen says "this is another phone".
      */
     data class IdentityMismatch(val peer: PairingPeer) : PairingState
 
     /**
-     * The link is live and the handshake went unanswered: our `hello` was sent
-     * and repeated once, and the peer's `hello` did not arrive inside
-     * [PairingLimits.handshakeTimeoutMillis].
+     * The peer never announced itself inside the identity window: the write and
+     * the read could not be answered because there was nothing to read.
      *
      * An explicit state with an action instead of a screen that says "checking
      * your phone…" forever.
@@ -63,9 +75,9 @@ sealed interface PairingState {
     data class NoResponse(val peer: PairingPeer) : PairingState
 
     /**
-     * The peer speaks another schema major: `hello` carries no shared range, so
-     * `ack(4 version-mismatch)` goes out, no record is written, and the screen
-     * says the versions are incompatible (ADR-005).
+     * The peer speaks another schema major: its `ANNOUNCE` (or its `hello`) says
+     * so, no record is written, and the screen says the versions are incompatible
+     * (ADR-005).
      */
     data class VersionMismatch(val peer: PairingPeer) : PairingState
 }

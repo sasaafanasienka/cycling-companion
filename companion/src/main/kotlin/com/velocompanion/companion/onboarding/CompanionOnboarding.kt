@@ -4,6 +4,7 @@ import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.pairing.CompanionPairingState
+import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingLimits
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BleAccess
@@ -83,53 +84,55 @@ data class PairingDiagnostics(
     /** Код последней ошибки от платформы; `null` — ошибок не было. */
     val lastErrorCode: Int? = null,
     val lastErrorCause: LinkStartFailure? = null,
-    /** Где именно оборвалось рукопожатие — по одному скриншоту. */
-    val handshake: DiagnosticHandshake = DiagnosticHandshake(),
+    /** Чем кончился identity-обмен — по одному скриншоту (R43). */
+    val identity: DiagnosticIdentity = DiagnosticIdentity(),
+    /** Последние восемь событий линка с монотонными миллисекундами (INV-5). */
+    val events: List<String> = emptyList(),
 )
 
 /**
- * Факты рукопожатия для строки «Рукопожатие» (R43, INV-5).
+ * Факты identity-обмена для строки «Identity» (R43, INV-5).
  *
  * Владелец присылает один скриншот вместо `logcat`, поэтому значения — это
- * ровно те четыре вопроса, по которым видно место обрыва: ушёл ли `hello`
- * (и сколько раз), ответил ли основной телефон, есть ли системный bond и
- * приняла ли ОС подписку на кадры. Пока все четыре «есть», рукопожатие обязано
- * было завершиться; если `hello` ушёл, а `ack` нет — обрыв на другой стороне.
+ * ровно те четыре вопроса, по которым видно место обрыва: ушло ли объявление
+ * (`ANNOUNCE`) и сколько раз, ответило ли чтение (`IDENTITY`), каким был вердикт,
+ * есть ли системный bond и приняла ли ОС подписку на кадры. Рукопожатие больше
+ * не висит на нотификациях, поэтому «подписки нет» и «identity не сошлась» —
+ * два разных факта, а не одно «не ответил».
  */
-data class DiagnosticHandshake(
-    /** Сколько кадров `hello` реально ушло в линк за этот запуск приложения. */
-    val helloCount: Int = 0,
-    /** `true` — рукопожатие отвечено: `ack(ok)` или проверенное `hello` руля. */
-    val acknowledged: Boolean = false,
+data class DiagnosticIdentity(
+    /** Сколько записей `ANNOUNCE` реально ушло за этот запуск, с повторами. */
+    val announceWrites: Int = 0,
+    /** Сколько чтений `IDENTITY` завершилось. */
+    val identityReads: Int = 0,
+    /** Вердикт последнего чтения; `null` — чтения ещё не было. */
+    val verdict: IdentityVerdict? = null,
     /** `true` — ОС подтвердила системный bond с этим телефоном. */
     val bonded: Boolean = false,
-    /** `true` — подписка на характеристику кадров принята: линк шифрован. */
+    /** `true` — подписка на характеристику кадров принята: данные пойдут. */
     val subscribed: Boolean = false,
 )
 
 /**
- * Строка «Рукопожатие» одной строкой текста.
+ * Строка «Identity» одной строкой текста.
  *
  * Собирается здесь, а не в composable, чтобы её можно было проверить на JVM:
- * это единственное место, где владелец читает причину обрыва, и «2 раза» вместо
- * «2 раз» — мелочь, которую видно только на телефоне.
+ * это единственное место, где владелец читает причину обрыва.
  */
-fun handshakeDiagnosticsText(handshake: DiagnosticHandshake): String = buildString {
-    append("hello отправлен ").append(handshake.helloCount).append(' ').append(helloWord(handshake.helloCount))
-    append(" · ").append(if (handshake.acknowledged) "ack получен" else "ack нет")
-    append(" · bond: ").append(if (handshake.bonded) "есть" else "нет")
-    append(" · подписка на кадры: ").append(if (handshake.subscribed) "есть" else "нет")
+fun identityDiagnosticsText(identity: DiagnosticIdentity): String = buildString {
+    append(verdictWord(identity.verdict))
+    append(" · объявлений ").append(identity.announceWrites)
+    append(" · чтений ").append(identity.identityReads)
+    append(" · bond: ").append(if (identity.bonded) "есть" else "нет")
+    append(" · подписка на кадры: ").append(if (identity.subscribed) "есть" else "нет")
 }
 
-/** «раз», «раза» или «раз» — как по-русски, а не как получится у `%d раз`. */
-private fun helloWord(count: Int): String {
-    val tail = count % 100
-    if (tail in 11..14) return "раз"
-    return when (count % 10) {
-        1 -> "раз"
-        2, 3, 4 -> "раза"
-        else -> "раз"
-    }
+/** Вердикт identity словами, без кодов на экране. */
+private fun verdictWord(verdict: IdentityVerdict?): String = when (verdict) {
+    IdentityVerdict.Ok -> "сошлась"
+    IdentityVerdict.PeerMismatch -> "чужой телефон"
+    IdentityVerdict.VersionMismatch -> "версии несовместимы"
+    IdentityVerdict.Pending, null -> "нет ответа"
 }
 
 /** Разрешения для диагностики: выданы все или перечислены недостающие. */
@@ -193,6 +196,15 @@ sealed interface CompanionAction {
     data object Retry : CompanionAction
 
     /**
+     * Write the frame subscription again (INV-5).
+     *
+     * The data state has its own action because the pair is not the problem
+     * there: tearing the link down would cost a whole reconnection to fix a
+     * `CCCD` write.
+     */
+    data object Resubscribe : CompanionAction
+
+    /**
      * Forget the recorded pair on this phone and re-run the handshake (ADR-006).
      *
      * The only way out of "this is another phone": without it the rider would
@@ -231,8 +243,8 @@ sealed interface CompanionNotice {
     /** Found, and the primary has not bonded yet: the rider acts there (R42, R43). */
     data class WaitingForBond(val peer: PairingPeer) : CompanionNotice
 
-    /** Bonded; the subscription and `hello` are on their way, [seconds] — since when. */
-    data class Bonded(val peer: PairingPeer, val seconds: Long? = null) : CompanionNotice
+    /** Bonded and checking; [seconds] — since when (R43). */
+    data class CheckingIdentity(val peer: PairingPeer, val seconds: Long? = null) : CompanionNotice
 
     /** The OS forgot a recorded pair: pair the phones again on the primary. */
     data class BondMissing(val peer: PairingPeer) : CompanionNotice
@@ -240,10 +252,19 @@ sealed interface CompanionNotice {
     /** The identity check passed and the stream is open. */
     data class Connected(val peer: PairingPeer) : CompanionNotice
 
+    /**
+     * The link is up and identity is confirmed, but frames do not flow (INV-5).
+     *
+     * [code] is the GATT status of the refused subscription, or `null` when it
+     * simply never happened. This sentence never says "handshake": the pair is
+     * fine and only the data is missing.
+     */
+    data class LinkUpNoData(val peer: PairingPeer, val code: Int? = null) : CompanionNotice
+
     /** The phone that answered is not the recorded pair (INV-20). */
     data class ForeignPeer(val peer: PairingPeer) : CompanionNotice
 
-    /** The handshake went unanswered inside its deadline; nothing is known (R43). */
+    /** The identity operation went unanswered inside its window (R43). */
     data class NoResponse(val peer: PairingPeer) : CompanionNotice
 
     /** The two apps speak different schema majors (ADR-005). */
@@ -279,14 +300,16 @@ data class CompanionOnboardingInput(
     /** The address the pair record holds, for the diagnostics line; `null` — no pair. */
     val recordedAddress: String? = null,
     /**
-     * Seconds of the running handshake; `null` — nothing is being checked.
+     * Seconds of the running identity check; `null` — nothing is being checked.
      *
      * A value rather than a flag, because the screen shows the seconds and the
      * spinner only while this is non-null: an error state has no progress at all.
      */
-    val handshakeSeconds: Long? = null,
-    /** Facts of the handshake for the diagnostics row (R43, INV-5). */
-    val handshake: DiagnosticHandshake = DiagnosticHandshake(),
+    val identitySeconds: Long? = null,
+    /** Facts of the identity exchange for the diagnostics row (R43, INV-5). */
+    val identity: DiagnosticIdentity = DiagnosticIdentity(),
+    /** The last eight link events, oldest first; empty until the link did something. */
+    val events: List<String> = emptyList(),
     /**
      * The numbers the screen applies. Passed in rather than read from the
      * constant, so a test can shrink the search window to one second and see
@@ -311,12 +334,12 @@ sealed interface CompanionOnboardingState {
         /** Facts for the collapsible «Диагностика» block; never blocks anything. */
         val diagnostics: PairingDiagnostics,
         /**
-         * `true` while the handshake is running: the screen draws the
+         * `true` while the identity exchange is running: the screen draws the
          * indeterminate spinner next to the seconds and nothing else.
          */
-        val handshakeInProgress: Boolean = false,
-        /** Seconds of the handshake, or `null` when it is not running. */
-        val handshakeSeconds: Long? = null,
+        val identityInProgress: Boolean = false,
+        /** Seconds of the identity check, or `null` when it is not running. */
+        val identitySeconds: Long? = null,
     ) : CompanionOnboardingState
 }
 
@@ -355,17 +378,18 @@ fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingSta
     val current = currentStep(input, permissionsGranted)
     // Progress belongs to the checking state and nowhere else: an error state with
     // a spinner is a screen that claims work it is not doing.
-    val handshakeSeconds = if (input.state is CompanionPairingState.Bonded) input.handshakeSeconds else null
+    val identitySeconds =
+        if (input.state is CompanionPairingState.CheckingIdentity) input.identitySeconds else null
 
     return CompanionOnboardingState.Ready(
         current = current,
-        steps = stepViews(current),
+        steps = stepViews(current, connected = input.state is CompanionPairingState.Connected),
         notice = noticeFor(input, current, deniedForGood),
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
         diagnostics = diagnosticsFor(input),
-        handshakeInProgress = handshakeSeconds != null,
-        handshakeSeconds = handshakeSeconds,
+        identityInProgress = identitySeconds != null,
+        identitySeconds = identitySeconds,
     )
 }
 
@@ -392,7 +416,8 @@ fun diagnosticsFor(input: CompanionOnboardingInput): PairingDiagnostics = Pairin
     recordedAddress = input.recordedAddress,
     lastErrorCode = input.scanRefusal?.code,
     lastErrorCause = input.scanRefusal?.cause,
-    handshake = input.handshake,
+    identity = input.identity,
+    events = input.events,
 )
 
 /** Имя разрешения платформы — в слово, которое райдер поймёт в диагностике. */
@@ -458,7 +483,10 @@ private fun currentStep(input: CompanionOnboardingInput, permissionsGranted: Boo
     !permissionsGranted -> CompanionStep.Permissions
     input.bluetooth != BluetoothStatus.ON -> CompanionStep.Bluetooth
     input.state is CompanionPairingState.Connected -> CompanionStep.Connected
-    input.state is CompanionPairingState.Bonded -> CompanionStep.ConfirmOnPrimary
+    // The link is up and the pair is ours; only the frames are missing. The
+    // rider is on the last step, with a different sentence under it.
+    input.state is CompanionPairingState.LinkUpNoData -> CompanionStep.Connected
+    input.state is CompanionPairingState.CheckingIdentity -> CompanionStep.ConfirmOnPrimary
     input.state is CompanionPairingState.WaitingForBond -> CompanionStep.ConfirmOnPrimary
     input.state is CompanionPairingState.BondMissing -> CompanionStep.ConfirmOnPrimary
     input.state is CompanionPairingState.NoResponse -> CompanionStep.ConfirmOnPrimary
@@ -467,10 +495,10 @@ private fun currentStep(input: CompanionOnboardingInput, permissionsGranted: Boo
     else -> CompanionStep.Connect
 }
 
-private fun stepViews(current: CompanionStep): List<StepView> =
+private fun stepViews(current: CompanionStep, connected: Boolean): List<StepView> =
     CompanionStep.entries.map { step ->
         val status = when {
-            current == CompanionStep.Connected -> StepStatus.Done
+            connected -> StepStatus.Done
             step.number < current.number -> StepStatus.Done
             step == current -> StepStatus.Current
             else -> StepStatus.Pending
@@ -529,8 +557,8 @@ private fun buttonsFor(
     )
 
     CompanionStep.ConfirmOnPrimary -> when (input.state) {
-        // An unanswered handshake: the record may be right and the radio wrong,
-        // so both exits are here (R43, INV-5).
+        // An operation that never answered: the record may be right and the
+        // radio wrong, so both exits are here (R43, INV-5).
         is CompanionPairingState.NoResponse -> listOf(
             OnboardingButton(CompanionAction.Retry),
             OnboardingButton(CompanionAction.ForgetPair),
@@ -547,7 +575,17 @@ private fun buttonsFor(
         else -> emptyList()
     }
 
-    CompanionStep.Connected -> emptyList()
+    // The data state has its own one action: the pair is fine and the `CCCD`
+    // write is what failed, so reconnecting would only cost a whole attempt.
+    CompanionStep.Connected ->
+        if (input.state is CompanionPairingState.LinkUpNoData) {
+            listOf(
+                OnboardingButton(CompanionAction.Resubscribe),
+                OnboardingButton(CompanionAction.ForgetPair),
+            )
+        } else {
+            emptyList()
+        }
 }
 
 
@@ -590,12 +628,16 @@ private fun noticeFor(
     CompanionStep.ConfirmOnPrimary -> when (val state = input.state) {
         is CompanionPairingState.WaitingForBond -> CompanionNotice.WaitingForBond(state.peer)
         is CompanionPairingState.BondMissing -> CompanionNotice.BondMissing(state.peer)
-        is CompanionPairingState.Bonded -> CompanionNotice.Bonded(state.peer, input.handshakeSeconds)
+        is CompanionPairingState.CheckingIdentity ->
+            CompanionNotice.CheckingIdentity(state.peer, input.identitySeconds)
+
         is CompanionPairingState.NoResponse -> CompanionNotice.NoResponse(state.peer)
         else -> CompanionNotice.ReadyToConnect
     }
 
-    CompanionStep.Connected ->
-        (input.state as? CompanionPairingState.Connected)?.let { CompanionNotice.Connected(it.peer) }
-            ?: CompanionNotice.ReadyToConnect
+    CompanionStep.Connected -> when (val state = input.state) {
+        is CompanionPairingState.Connected -> CompanionNotice.Connected(state.peer)
+        is CompanionPairingState.LinkUpNoData -> CompanionNotice.LinkUpNoData(state.peer, state.code)
+        else -> CompanionNotice.ReadyToConnect
+    }
 }

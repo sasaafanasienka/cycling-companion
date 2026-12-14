@@ -1,6 +1,8 @@
 package com.velocompanion.companion.ui
 
 import android.bluetooth.BluetoothAdapter
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.R
@@ -64,7 +67,7 @@ import com.velocompanion.companion.onboarding.StepStatus
 import com.velocompanion.companion.onboarding.StepView
 import com.velocompanion.companion.onboarding.SystemScreen
 import com.velocompanion.companion.onboarding.companionOnboarding
-import com.velocompanion.companion.onboarding.handshakeDiagnosticsText
+import com.velocompanion.companion.onboarding.identityDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
@@ -161,13 +164,15 @@ class CompanionActivity : ComponentActivity() {
                             scanRefusal = refusal,
                             linkStage = linkStage,
                             recordedAddress = graph.recordedAddress(),
-                            handshakeSeconds = graph.handshakeSeconds(),
-                            handshake = graph.handshakeDiagnostics(),
+                            identitySeconds = graph.identitySeconds(),
+                            identity = graph.identityDiagnostics(),
+                            events = graph.linkEvents(),
                         ),
                     )
                     OnboardingScreen(
                         state = state,
                         onAction = ::perform,
+                        openDiagnostics = demo?.openDiagnostics == true,
                         onOpenRide = if (RideSourceProvider.isAvailable) {
                             { openRide() }
                         } else {
@@ -222,6 +227,13 @@ class CompanionActivity : ComponentActivity() {
                 refreshPlatform()
             }
 
+            // The pair is fine and only the frame `CCCD` is missing: the same
+            // operation is written again instead of a whole reconnection (INV-5).
+            CompanionAction.Resubscribe -> {
+                graph.resubscribe()
+                refreshPlatform()
+            }
+
             // The way out of "this is another phone": the record goes, the
             // handshake starts over on the live link (ADR-006).
             CompanionAction.ForgetPair -> {
@@ -261,8 +273,9 @@ class CompanionActivity : ComponentActivity() {
         scanRefusal = graph.linkRefusal.value,
         linkStage = graph.linkStage.value,
         recordedAddress = graph.recordedAddress(),
-        handshakeSeconds = graph.handshakeSeconds(),
-        handshake = graph.handshakeDiagnostics(),
+        identitySeconds = graph.identitySeconds(),
+        identity = graph.identityDiagnostics(),
+        events = graph.linkEvents(),
     )
 
     private fun openSystemScreen(screen: SystemScreen) {
@@ -297,6 +310,7 @@ class CompanionActivity : ComponentActivity() {
 private fun OnboardingScreen(
     state: CompanionOnboardingState,
     onAction: (CompanionAction) -> Unit,
+    openDiagnostics: Boolean = false,
     onOpenRide: (() -> Unit)?,
 ) {
     val colors = LocalVeloColors.current
@@ -332,11 +346,11 @@ private fun OnboardingScreen(
             is CompanionOnboardingState.Ready -> {
                 StepsSection(state.steps)
                 // One reason per state: the step line. A button below only
-                // clarifies its own refusal, if it has one. While the handshake
-                // runs the same line carries the spinner and the seconds.
+                // clarifies its own refusal, if it has one. While the identity
+                // exchange runs the same line carries the spinner and the seconds.
                 NoticeLine(
                     notice = state.notice,
-                    inProgress = state.handshakeInProgress,
+                    inProgress = state.identityInProgress,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
             }
@@ -358,7 +372,7 @@ private fun OnboardingScreen(
 
         // The last row of the screen and the smallest text on it: the
         // diagnostics block is a fact sheet, not a second control panel.
-        (state as? CompanionOnboardingState.Ready)?.let { DiagnosticsBlock(it.diagnostics) }
+        (state as? CompanionOnboardingState.Ready)?.let { DiagnosticsBlock(it.diagnostics, openDiagnostics) }
     }
 }
 
@@ -397,14 +411,21 @@ private fun NoticeLine(notice: CompanionNotice, inProgress: Boolean) {
  *
  * Collapsed by default and one small text row, so it never competes with the
  * step line or the action; opening it lists facts only — no dialogs, no toasts,
- * nothing that covers the ride screen. It answers «ищет или не ищет?» and «где
- * оборвалось рукопожатие?» without logcat, which is exactly what the two-phone
- * stand could not do.
+ * nothing that covers the ride screen. It answers «ищет или не ищет?», «где
+ * оборвался identity-обмен?» and «что вообще делала связь?» without logcat, which
+ * is exactly what the two-phone stand could not do.
+ *
+ * The last eight link events are the journal of the attempt: they say which
+ * operation was reached and with which code, and «Скопировать журнал» puts the
+ * same text on the clipboard so the rider can paste one message instead of
+ * explaining the screen.
  */
 @Composable
-private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
+private fun DiagnosticsBlock(diagnostics: PairingDiagnostics, startOpen: Boolean = false) {
     val colors = LocalVeloColors.current
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(startOpen) }
+    var copied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp)) {
         Text(
@@ -421,12 +442,45 @@ private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
             DiagnosticRow(stringResource(R.string.diag_bluetooth), bluetoothText(diagnostics.bluetooth))
             DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
             DiagnosticRow(stringResource(R.string.diag_search), radioText(diagnostics.radio))
-            DiagnosticRow(stringResource(R.string.diag_handshake), handshakeDiagnosticsText(diagnostics.handshake))
+            DiagnosticRow(stringResource(R.string.diag_identity), identityDiagnosticsText(diagnostics.identity))
             DiagnosticRow(
                 stringResource(R.string.diag_address),
                 diagnostics.recordedAddress ?: stringResource(R.string.diag_address_none),
             )
             DiagnosticRow(stringResource(R.string.diag_error), errorText(diagnostics))
+            if (diagnostics.events.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.diag_events),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted,
+                )
+                diagnostics.events.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(CLIP_LABEL, diagnostics.events.joinToString("\n")),
+                        )
+                        copied = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(VeloDimens.CARD_BORDER_DP.dp, colors.hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (copied) R.string.action_log_copied else R.string.action_copy_log,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
         }
     }
 }
@@ -574,6 +628,7 @@ private fun isPrimaryAction(action: CompanionAction): Boolean = when (action) {
     is CompanionAction.OpenSystemScreen -> action.screen != SystemScreen.BluetoothSettings
     CompanionAction.Connect -> true
     CompanionAction.ForgetPair -> true
+    CompanionAction.Resubscribe -> true
     CompanionAction.Retry -> false
 }
 
@@ -601,6 +656,7 @@ private fun noticeColor(notice: CompanionNotice): Color {
         is CompanionNotice.BondMissing -> true
         is CompanionNotice.ForeignPeer -> true
         is CompanionNotice.NoResponse -> true
+        is CompanionNotice.LinkUpNoData -> true
         else -> false
     }
     return if (isProblem) colors.danger else colors.text
@@ -640,7 +696,7 @@ private fun noticeText(notice: CompanionNotice): String = when (notice) {
     is CompanionNotice.WaitingForBond ->
         stringResource(R.string.notice_waiting_for_bond, peerLabel(notice.peer))
 
-    is CompanionNotice.Bonded -> notice.seconds?.let {
+    is CompanionNotice.CheckingIdentity -> notice.seconds?.let {
         stringResource(R.string.notice_checking_connection_seconds, it)
     } ?: stringResource(R.string.notice_checking_connection)
     is CompanionNotice.NoResponse ->
@@ -650,6 +706,9 @@ private fun noticeText(notice: CompanionNotice): String = when (notice) {
         stringResource(R.string.notice_bond_missing, peerLabel(notice.peer))
 
     is CompanionNotice.Connected -> stringResource(R.string.notice_connected, peerLabel(notice.peer))
+    is CompanionNotice.LinkUpNoData -> notice.code?.let { code ->
+        stringResource(R.string.notice_link_up_no_data_code, peerLabel(notice.peer), code)
+    } ?: stringResource(R.string.notice_link_up_no_data, peerLabel(notice.peer))
     is CompanionNotice.ForeignPeer ->
         stringResource(R.string.notice_foreign_peer, peerLabel(notice.peer))
 
@@ -666,10 +725,14 @@ private fun actionLabel(action: CompanionAction): Int = when (action) {
 
     CompanionAction.Connect -> R.string.action_connect
     CompanionAction.Retry -> R.string.action_retry
+    CompanionAction.Resubscribe -> R.string.action_resubscribe
     CompanionAction.ForgetPair -> R.string.action_forget_pair
 }
 
-/** Size of the handshake spinner: the step line stays the biggest thing. */
+/** Size of the identity spinner: the step line stays the biggest thing. */
 private val SPINNER_DP: Int = 18
 private val SPINNER_STROKE_DP: Int = 2
+
+/** Clipboard label of the copied journal; it is not user-visible text. */
+private const val CLIP_LABEL: String = "velocompanion link log"
 

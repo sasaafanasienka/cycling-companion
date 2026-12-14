@@ -139,7 +139,7 @@ class PrimaryPairingScreenTest {
         assertEquals(PairingNotice.Bonding(peer), bonding.notice)
         assertTrue(bonding.buttons.isEmpty())
 
-        val bonded = ready(pairing = PairingState.Bonded(peer))
+        val bonded = ready(pairing = PairingState.CheckingIdentity(peer))
         assertEquals(PairingStep.Bond, bonded.current)
         assertEquals(PairingNotice.CheckingIdentity(peer), bonded.notice)
         assertTrue(bonded.buttons.isEmpty())
@@ -148,38 +148,66 @@ class PrimaryPairingScreenTest {
     // --- the progress of the handshake (R43, INV-5) -----------------------
 
     @Test
-    fun `a running handshake shows a spinner and the growing seconds`() {
-        val state = ready(pairing = PairingState.Bonded(peer), handshakeSeconds = 4L)
+    fun `a running identity check shows a spinner and the growing seconds`() {
+        val state = ready(pairing = PairingState.CheckingIdentity(peer), identitySeconds = 4L)
 
-        assertTrue(state.handshakeInProgress)
-        assertEquals(4L, state.handshakeSeconds)
+        assertTrue(state.identityInProgress)
+        assertEquals(4L, state.identitySeconds)
         assertEquals(PairingNotice.CheckingIdentity(peer, 4L), state.notice)
     }
 
     @Test
     fun `an error state has no spinner even when seconds are handed in`() {
-        val state = ready(pairing = PairingState.NoResponse(peer), handshakeSeconds = 6L)
+        val state = ready(pairing = PairingState.NoResponse(peer), identitySeconds = 6L)
 
-        assertFalse(state.handshakeInProgress)
-        assertNull(state.handshakeSeconds)
+        assertFalse(state.identityInProgress)
+        assertNull(state.identitySeconds)
         assertEquals(PairingNotice.NoResponse(peer), state.notice)
     }
 
     @Test
-    fun `the diagnostics row names the handshake facts`() {
-        val handshake = DiagnosticHandshake(
-            helloCount = 1,
-            acknowledged = true,
+    fun `the diagnostics row names the identity facts`() {
+        val identity = DiagnosticIdentity(
+            announced = true,
+            identityReads = 1,
+            verdict = IdentityVerdict.Ok,
             bonded = true,
             subscribed = false,
         )
-        val state = ready(pairing = PairingState.Bonded(peer), handshake = handshake)
+        val state = ready(pairing = PairingState.CheckingIdentity(peer), identity = identity)
 
-        assertEquals(handshake, state.diagnostics.handshake)
+        assertEquals(identity, state.diagnostics.identity)
         assertEquals(
-            "hello отправлен 1 раз · ack получен · bond: есть · подписка на кадры: нет",
-            handshakeDiagnosticsText(state.diagnostics.handshake),
+            "сошлась · объявление: есть · чтений 1 · bond: есть · подписка на кадры: нет",
+            identityDiagnosticsText(state.diagnostics.identity),
         )
+    }
+
+    @Test
+    fun `the journal lines reach the diagnostics block`() {
+        val state = ready(
+            pairing = PairingState.Connected(peer),
+            events = listOf("0 мс  bond", "800 мс  identity ok"),
+        )
+
+        assertEquals(listOf("0 мс  bond", "800 мс  identity ok"), state.diagnostics.events)
+    }
+
+    @Test
+    fun `the data state has its own sentence and asks to reconnect`() {
+        val state = ready(pairing = PairingState.LinkUpNoData(peer, code = 133))
+
+        assertEquals(PairingStep.Connected, state.current)
+        assertEquals(PairingNotice.LinkUpNoData(peer, 133), state.notice)
+        assertFalse(state.identityInProgress)
+        assertEquals(
+            listOf(
+                PairingButton(PairingAction.Retry, primary = true),
+                PairingButton(PairingAction.ForgetPair),
+            ),
+            state.buttons,
+        )
+        assertFalse(state.steps.all { it.status == PairingStepStatus.Done }, "«данные не идут» — не готово")
     }
 
     @Test
@@ -383,8 +411,9 @@ class PrimaryPairingScreenTest {
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
-        handshakeSeconds: Long? = null,
-        handshake: DiagnosticHandshake = DiagnosticHandshake(),
+        identitySeconds: Long? = null,
+        identity: DiagnosticIdentity = DiagnosticIdentity(),
+        events: List<String> = emptyList(),
     ): PairingScreenState.Ready = assertIs(
         pairingScreen(
             input(
@@ -400,8 +429,9 @@ class PrimaryPairingScreenTest {
                 linkStage = linkStage,
                 recordedAddress = recordedAddress,
                 limits = limits,
-                handshakeSeconds = handshakeSeconds,
-                handshake = handshake,
+                identitySeconds = identitySeconds,
+                identity = identity,
+                events = events,
             ),
         ),
     )
@@ -419,8 +449,9 @@ class PrimaryPairingScreenTest {
         linkStage: LinkState = LinkState.Idle,
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
-        handshakeSeconds: Long? = null,
-        handshake: DiagnosticHandshake = DiagnosticHandshake(),
+        identitySeconds: Long? = null,
+        identity: DiagnosticIdentity = DiagnosticIdentity(),
+        events: List<String> = emptyList(),
     ) = PairingScreenInput(
         capabilities = capabilities,
         missingPermissions = missing,
@@ -434,8 +465,9 @@ class PrimaryPairingScreenTest {
         linkStage = linkStage,
         recordedAddress = recordedAddress,
         limits = limits,
-        handshakeSeconds = handshakeSeconds,
-        handshake = handshake,
+        identitySeconds = identitySeconds,
+        identity = identity,
+        events = events,
     )
 
     private fun capabilities(

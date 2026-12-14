@@ -15,11 +15,16 @@ object OnboardingDemo {
     /**
      * One screen snapshot: the computed state, the pairing state behind it and,
      * for the seconds to freeze at a readable value, the clock the screen uses.
+     *
+     * [openDiagnostics] exists only for a screenshot: the diagnostics block is
+     * collapsed by default and there is no way to tap it on a headless run, so a
+     * demo scenario may start it open.
      */
     data class Scenario(
         val state: CompanionOnboardingState,
         val pairing: CompanionPairingState,
         val nowMillis: Long? = null,
+        val openDiagnostics: Boolean = false,
     )
 
     private var factory: ((String) -> Scenario?)? = null

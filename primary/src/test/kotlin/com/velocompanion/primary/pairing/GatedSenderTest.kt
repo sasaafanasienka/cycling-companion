@@ -54,7 +54,7 @@ class GatedSenderTest {
         assertEquals(SendOutcome.BlockedByIdentityGate, sender.send(TestFrames.position()))
         assertTrue(transport.sent.isEmpty(), "nothing with data left the app")
 
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
+        fixture.announce(nowMillis = 0)
 
         assertEquals(SendOutcome.Sent, sender.send(TestFrames.telemetry()))
         assertEquals(listOf(TestFrames.telemetry()), transport.sent)
@@ -80,10 +80,7 @@ class GatedSenderTest {
         val sender = GatedSender(fixture.coordinator, transport)
         fixture.connect(bonded = true)
 
-        fixture.coordinator.onFrame(
-            fixture.companionHello(deviceId = hexToBytes("99aabbccddeeff00")),
-            nowMillis = 1_000,
-        )
+        fixture.announce(deviceId = hexToBytes("99aabbccddeeff00"), nowMillis = 1_000)
         assertEquals(SendOutcome.BlockedByIdentityGate, sender.send(TestFrames.telemetry()))
         assertTrue(transport.sent.isEmpty())
     }
@@ -94,7 +91,7 @@ class GatedSenderTest {
         val transport = RecordingTransport(accepted = false)
         val sender = GatedSender(fixture.coordinator, transport)
         fixture.connect(bonded = true)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
+        fixture.announce(nowMillis = 0)
 
         val outcome = sender.send(TestFrames.telemetry())
 

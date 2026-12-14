@@ -7,9 +7,11 @@ import com.velocompanion.protocol.payload.HelloPayload
 import com.velocompanion.protocol.payload.Role
 
 /**
- * Fakes of the pairing flow for the JVM tests: the store in memory and a fixed
- * peer. None of them touches Android — that is the point: the whole identity
- * gate is verified without an emulator (ADR-014).
+ * Fakes of the pairing flow for the JVM tests: the store in memory, a fixed peer
+ * and the announcement the companion would write.
+ *
+ * None of them touches Android — that is the point: the whole identity gate is
+ * verified without an emulator (ADR-014).
  */
 
 internal fun hexToBytes(text: String): ByteArray {
@@ -80,7 +82,14 @@ internal class PairingFixture(
     fun peer(address: String = peerAddress, name: String = peerName): PairingPeer =
         PairingPeer(address = address, name = name)
 
-    /** `hello` as the companion sends it after the bond. */
+    /** What the companion writes into `ANNOUNCE`. */
+    fun announcement(
+        deviceId: ByteArray = companionId,
+        name: String = peerName,
+        schemaMajor: Int = IDENTITY_SCHEMA_MAJOR,
+    ): PeerAnnouncement = PeerAnnouncement(name = name, deviceId = deviceId, schemaMajor = schemaMajor)
+
+    /** `hello` as the companion may still send it for schema negotiation. */
     fun companionHello(
         deviceId: ByteArray = companionId,
         seq: Int = 30,
@@ -105,10 +114,23 @@ internal class PairingFixture(
     }
 
     /** The rider tapped Pair and the OS reported the bond afterwards. */
-    fun bond(nowMillis: Long = 0L) {
+    fun bond(nowMillis: Long = 0L): IdentityValue {
         coordinator.onBondRequested()
         coordinator.onBondChanged(peerAddress, PeerBond.BONDED)
+        return coordinator.onPeerBond(bonded = true, nowMillis = nowMillis)
     }
+
+    /** The peer writes its `deviceId` and `primary` serves the answer. */
+    fun announce(
+        deviceId: ByteArray = companionId,
+        schemaMajor: Int = IDENTITY_SCHEMA_MAJOR,
+        address: String = peerAddress,
+        nowMillis: Long = 0L,
+    ): IdentityValue = coordinator.onPeerAnnounce(
+        announcement = announcement(deviceId = deviceId, schemaMajor = schemaMajor),
+        address = address,
+        nowMillis = nowMillis,
+    )
 
     /** A record that existed before this run. */
     fun preloadRecord(

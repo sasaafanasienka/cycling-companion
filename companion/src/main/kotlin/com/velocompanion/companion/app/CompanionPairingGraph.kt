@@ -3,11 +3,14 @@ package com.velocompanion.companion.app
 import android.content.Context
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.BleCompanionTransport
+import com.velocompanion.companion.link.IdentityOpResult
+import com.velocompanion.companion.link.LinkEventLog
 import com.velocompanion.companion.link.LinkSlot
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.link.ScanThrottle
-import com.velocompanion.companion.onboarding.DiagnosticHandshake
+import com.velocompanion.companion.onboarding.DiagnosticIdentity
 import com.velocompanion.companion.onboarding.requiredPermissions
+import com.velocompanion.companion.pairing.IdentityStep
 import com.velocompanion.companion.pairing.PairingClient
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.pairing.PeerBond
@@ -40,17 +43,21 @@ import kotlinx.coroutines.launch
  * Manual container of the `companion` device link (ADR-014).
  *
  * It assembles exactly what this flow needs: the pairing client, the GATT client
- * in [LinkSlot], and the platform implementations. The ride session (E02), the
- * map (E03) and the foreground service (s07) are not here.
+ * in [LinkSlot], the one [LinkEventLog] both of them write to, and the platform
+ * implementations. The ride session (E02), the map (E03) and the foreground
+ * service (s07) are not here.
  *
  * The stream is one-way and serialised: `transport.incoming` → [PairingClient] →
  * answers into one outbound channel → a single sender → `transport.send`. One
  * channel rather than a coroutine per batch, so `hello` and `ack` cannot overtake
- * each other and the handshake cannot fall apart.
+ * each other.
+ *
+ * Identity is a second, separate stream: the model returns [IdentityStep]s, the
+ * transport performs them, and [IdentityOpResult]s come back. Nothing in that
+ * path is a notification, so a subscription that never comes up cannot stall it.
  *
  * The bond is **read** here and never created: `createBond()` belongs to the
- * primary phone's rider tap (ADR-006, R42). This side only shows the waiting
- * state and subscribes once the OS reports `BOND_BONDED`.
+ * primary phone's rider tap (ADR-006, R42).
  */
 class CompanionPairingGraph(context: Context) {
 
@@ -62,13 +69,18 @@ class CompanionPairingGraph(context: Context) {
     private val store = AndroidPairingRecordStore(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** One journal for the whole attempt: the transport and the model both write to it. */
+    private val events = LinkEventLog()
+
+    private val localDeviceId: ByteArray = DeviceIdentity(appContext).deviceId()
+
     private val linkSlot = LinkSlot<BleCompanionTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
 
     private val _linkRefusal = MutableStateFlow<LinkStartResult.Refused?>(null)
     private val _linkStage = MutableStateFlow<LinkState>(LinkState.Idle)
     private val _peer = MutableStateFlow<PairingPeer?>(null)
-    private val _bond = MutableStateFlow(PeerBond.NONE)
+    private val _bond = MutableStateFlow<PeerBond>(PeerBond.NONE)
 
     /**
      * Why the link did not start; `null` when the last attempt worked or none ran.
@@ -91,15 +103,16 @@ class CompanionPairingGraph(context: Context) {
     /** Platform capabilities: API floor and permission requirements (INV-11). */
     val platformCapabilities: PlatformCapabilities get() = capabilities
 
-    /** The pairing machine: search window, identity check and the data gate. */
+    /** The pairing machine: search window, identity exchange and the data gate. */
     val client = PairingClient(
-        localDeviceId = DeviceIdentity(appContext).deviceId(),
+        localDeviceId = localDeviceId,
         store = store,
+        events = events,
     )
 
     private var watchJob: Job? = null
     private var senderJob: Job? = null
-    private var handshakeJob: Job? = null
+    private var identityTickerJob: Job? = null
 
     /**
      * The app's scan budget: the OS allows five scan starts per 30 s **per app**,
@@ -118,7 +131,7 @@ class CompanionPairingGraph(context: Context) {
      */
     fun recordedAddress(): String? = store.load()?.peerAddress
 
-    /** Monotonic milliseconds, the only clock the search window uses. */
+    /** Monotonic milliseconds, the only clock this flow uses. */
     fun nowMillis(): Long = clock.nowMillis()
 
     /** Permission names the first step asks for. */
@@ -156,8 +169,8 @@ class CompanionPairingGraph(context: Context) {
         startSender()
         val current = linkSlot.link
         val live = current != null && current.state.value is LinkState.Live
-        // A diagnosis that lives in the handshake is not fixed by waiting: the
-        // primary already refused this phone or stopped answering, so the link
+        // A diagnosis that lives in the identity exchange is not fixed by waiting:
+        // the primary already refused this phone or stopped answering, so the link
         // is dropped and a fresh one opened. A plain search timeout keeps it.
         val reopen = retryAction(live = live, state = client.state.value) == RetryAction.ReopenLink
         if (!client.retry(clock.nowMillis())) return false
@@ -175,21 +188,35 @@ class CompanionPairingGraph(context: Context) {
     }
 
     /**
+     * The rider tapped «Повторить подписку» in the data state (INV-5).
+     *
+     * The pair is fine and only the frame `CCCD` is missing, so nothing is torn
+     * down: the transport writes the subscription again and the model waits for
+     * the same five-second window.
+     */
+    fun resubscribe(): Boolean {
+        val link = linkSlot.link ?: return false
+        client.onResubscribeRequested()
+        link.resubscribe()
+        return true
+    }
+
+    /**
      * The rider tapped "Forget pair" (ADR-006).
      *
      * A return to the start, not a retry: the record goes, the link is closed and
-     * the watcher and the handshake clock stop, so nothing is left running. No
-     * `hello` is sent and nothing restarts by itself — the screen falls back to
-     * the «Подключиться» step, and the next attempt begins only when the rider
-     * taps it again.
+     * the watcher and the identity clock stop, so nothing is left running. No
+     * frame is sent and nothing restarts by itself — the screen falls back to the
+     * «Подключиться» step, and the next attempt begins only when the rider taps
+     * it again.
      */
     fun forgetPair() {
         refreshPlatformStatus()
         client.forgetPair()
         watchJob?.cancel()
         watchJob = null
-        handshakeJob?.cancel()
-        handshakeJob = null
+        identityTickerJob?.cancel()
+        identityTickerJob = null
         val link = linkSlot.link
         if (link != null && linkSlot.release(link)) {
             // Synchronously: a transport left alive would keep its GATT callbacks
@@ -201,22 +228,29 @@ class CompanionPairingGraph(context: Context) {
         _linkStage.value = LinkState.Closed
     }
 
-    /** Seconds of the running handshake, or `null` when nothing is being checked. */
-    fun handshakeSeconds(): Long? = client.handshakeSeconds(clock.nowMillis())
+    /** Seconds of the running identity check, or `null` when nothing is being checked. */
+    fun identitySeconds(): Long? = client.identitySeconds(clock.nowMillis())
 
     /**
-     * The facts the «Рукопожатие» diagnostics row prints (INV-5).
+     * The facts the «Identity» diagnostics row prints (INV-5).
      *
      * Read from the model and the link, never guessed by the screen: the rider
-     * sends one screenshot, so the row has to answer «ушёл ли `hello`, ответил ли
-     * руль, есть ли bond и есть ли подписка» on its own.
+     * sends one screenshot, so the row has to answer «ушло ли объявление, что
+     * ответило чтение, есть ли bond и идёт ли подписка» on its own.
      */
-    fun handshakeDiagnostics(): DiagnosticHandshake = DiagnosticHandshake(
-        helloCount = client.helloSendCount,
-        acknowledged = client.isIdentityConfirmed,
+    fun identityDiagnostics(): DiagnosticIdentity = DiagnosticIdentity(
+        announceWrites = client.announceWrites,
+        identityReads = client.identityReads,
+        verdict = client.lastVerdict,
         bonded = _bond.value == PeerBond.BONDED,
-        subscribed = client.isLinkLive,
+        subscribed = linkSlot.link?.subscribed?.value == true,
     )
+
+    /** The journal of the link: the last eight facts, oldest first (INV-5). */
+    fun linkEvents(): List<String> = events.lines().map { it.display() }
+
+    /** The same journal as one text, ready for the clipboard. */
+    fun linkEventsText(): String = events.text()
 
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
@@ -224,8 +258,8 @@ class CompanionPairingGraph(context: Context) {
         watchJob = null
         senderJob?.cancel()
         senderJob = null
-        handshakeJob?.cancel()
-        handshakeJob = null
+        identityTickerJob?.cancel()
+        identityTickerJob = null
         val link = linkSlot.link
         if (link != null && linkSlot.release(link)) {
             // Synchronously, before the scope dies: the scan and GATT must not
@@ -266,6 +300,8 @@ class CompanionPairingGraph(context: Context) {
                 permissions = permissions,
                 clock = clock,
                 expectedPeerAddress = { store.load()?.peerAddress },
+                localDeviceId = localDeviceId,
+                events = events,
                 scanThrottle = scanThrottle,
             )
             when (val result = candidate.startScan()) {
@@ -283,7 +319,7 @@ class CompanionPairingGraph(context: Context) {
             }
         } ?: return
 
-        startHandshakeTicker()
+        startIdentityTicker()
         watchJob = scope.launch {
             launch {
                 // A scan the system refused after the start (`onScanFailed`)
@@ -320,10 +356,36 @@ class CompanionPairingGraph(context: Context) {
                 }
             }
             launch {
+                // Answers of the identity exchange: write, read, or "this build
+                // has no identity characteristic at all".
+                link.identityResults.collect { result ->
+                    when (result) {
+                        is IdentityOpResult.AnnounceWritten ->
+                            perform(client.onAnnounceWritten(result.status, clock.nowMillis()))
+
+                        is IdentityOpResult.IdentityRead ->
+                            perform(
+                                client.onIdentityRead(
+                                    value = result.value,
+                                    status = result.status,
+                                    nowMillis = clock.nowMillis(),
+                                ),
+                            )
+
+                        IdentityOpResult.Unsupported -> client.onIdentityUnsupported()
+                    }
+                }
+            }
+            launch {
+                link.subscribed.collect { subscribed ->
+                    client.onSubscriptionChanged(subscribed, link.subscriptionFailure.value)
+                }
+            }
+            launch {
                 link.peer.collect { peer ->
                     _peer.value = peer
                     if (peer != null) {
-                        enqueue(
+                        perform(
                             client.onPeerFound(
                                 peer = peer,
                                 bonded = link.bond.value == PeerBond.BONDED,
@@ -338,11 +400,11 @@ class CompanionPairingGraph(context: Context) {
                     _bond.value = bond
                     val address = link.peer.value?.address ?: return@collect
                     client.onBondChanged(address, bond)
-                    // The bond is the second handshake trigger: GATT is up before
-                    // it on both phones, so `Live` may already have happened and
-                    // would never fire again (ADR-006 step 4).
+                    // The bond is the trigger of the identity exchange: GATT is up
+                    // before it on both phones, so the write and the read start here
+                    // (ADR-006 step 4).
                     if (bond == PeerBond.BONDED) {
-                        enqueue(client.onBondReady(clock.nowMillis()))
+                        perform(client.onBondReady(clock.nowMillis()))
                     }
                 }
             }
@@ -350,17 +412,25 @@ class CompanionPairingGraph(context: Context) {
     }
 
     /**
-     * The handshake clock (R43): one repeat of hello and the deadline that
-     * turns silence into an explicit state with an action.
+     * The identity clock: an operation that outlived its five-second window is
+     * retried once and then reported; a confirmed identity without a
+     * subscription becomes the data state (INV-5).
      */
-    private fun startHandshakeTicker() {
-        if (handshakeJob != null) return
-        handshakeJob = scope.launch {
+    private fun startIdentityTicker() {
+        if (identityTickerJob != null) return
+        identityTickerJob = scope.launch {
             while (isActive) {
-                delay(HANDSHAKE_TICK_MILLIS)
-                enqueue(client.onTick(clock.nowMillis()))
+                delay(IDENTITY_TICK_MILLIS)
+                perform(client.onTick(clock.nowMillis()))
             }
         }
+    }
+
+    /** Run the steps the model asked for, in order, on the current link. */
+    private fun perform(steps: List<IdentityStep>) {
+        if (steps.isEmpty()) return
+        val link = linkSlot.link ?: return
+        steps.forEach { step -> link.performIdentity(step) }
     }
 
     /** The link is over: the transport is not reused, the slot is freed (story 5 reconnects). */
@@ -374,10 +444,10 @@ class CompanionPairingGraph(context: Context) {
     }
 
     private companion object {
-        /** Outbound capacity: the handshake and its answers, not a data stream. */
+        /** Outbound capacity: the session frames, not a data stream yet. */
         const val OUTBOUND_CAPACITY: Int = 64
 
-        /** Step of the handshake clock: six seconds are checked with 250 ms of slack. */
-        const val HANDSHAKE_TICK_MILLIS: Long = 250L
+        /** Step of the identity clock: a five-second window is checked with 250 ms of slack. */
+        const val IDENTITY_TICK_MILLIS: Long = 250L
     }
 }

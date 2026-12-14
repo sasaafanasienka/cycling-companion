@@ -5,7 +5,6 @@ import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
-import com.velocompanion.protocol.HelloRateLimiter
 import com.velocompanion.protocol.Version
 import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.AckStatus
@@ -25,26 +24,13 @@ import kotlin.test.assertTrue
  * The companion half of the bond-only pairing model (R39..R50, INV-20).
  *
  * Nothing here waits, sleeps or touches Android: time comes in as an argument,
- * and the two frames the model answers to (`hello` and `ack`) are built by the
- * fake primary from the same constants `:protocol` publishes.
+ * and identity travels as the two GATT operations the real transport performs —
+ * an `ANNOUNCE` write and an `IDENTITY` read. No test depends on a notification,
+ * because the flow does not.
  */
 class PairingClientTest {
 
-    // --- `hello` and the search window ------------------------------------
-
-    @Test
-    fun `link live sends a nineteen byte hello of schema v2 with the companion role`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-
-        val frame = fixture.live()
-        val hello = assertIs<HelloPayload>(frame.payload)
-
-        assertEquals(19, FrameCodec.encode(frame).size)
-        assertEquals(Version.V2_0, hello.protoMin)
-        assertEquals(Version.V2_0, hello.protoMax)
-        assertEquals(Role.COMPANION, hello.role)
-        assertContentEquals(fixture.primary.companionId, hello.deviceId)
-    }
+    // --- the search window ------------------------------------------------
 
     @Test
     fun `searching starts a thirty second window with seconds on the screen`() {
@@ -101,25 +87,29 @@ class PairingClientTest {
 
         assertEquals(CompanionPairingState.WaitingForBond(fixture.primary.peer()), fixture.client.state.value)
         assertFalse(fixture.client.isIdentityConfirmed)
+        assertEquals(0, fixture.client.announceWrites, "до bond ничего не пишется")
     }
 
     @Test
     fun `a phone bonded by hand in the android settings is not asked to pair again`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
+        val fixture = PairingClientFixture()
+        val steps = fixture.searching().client.onPeerFound(fixture.primary.peer(), bonded = true, nowMillis = 0)
 
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
-        assertTrue(fixture.store.saveCount == 0, "запись появляется только после ack(ok)")
+        // The bond exists at connect: the exchange starts, and no record exists yet.
+        assertEquals(listOf(IdentityStep.WriteAnnounce), steps)
+        assertEquals(CompanionPairingState.CheckingIdentity(fixture.primary.peer()), fixture.client.state.value)
+        assertEquals(0, fixture.store.saveCount, "запись появляется только после вердикта")
     }
 
     @Test
-    fun `bonding shows the waiting state and bonded moves on`() {
+    fun `bonding shows the waiting state and bonded moves on to the check`() {
         val fixture = PairingClientFixture().searching().found(bonded = false)
 
         fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDING)
         assertEquals(CompanionPairingState.WaitingForBond(fixture.primary.peer()), fixture.client.state.value)
 
         fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
+        assertEquals(CompanionPairingState.CheckingIdentity(fixture.primary.peer()), fixture.client.state.value)
     }
 
     @Test
@@ -142,428 +132,331 @@ class PairingClientTest {
         assertEquals(CompanionPairingState.WaitingForBond(fixture.primary.peer()), fixture.client.state.value)
     }
 
-    // --- identity ---------------------------------------------------------
+    @Test
+    fun `a bond that arrives after the connect starts the announce write once`() {
+        val fixture = PairingClientFixture().searching().found(bonded = false)
+
+        val steps = fixture.client.onBondReady(nowMillis = 100)
+        assertEquals(listOf(IdentityStep.WriteAnnounce), steps)
+        assertEquals(1, fixture.client.announceWrites)
+        assertEquals(CompanionPairingState.CheckingIdentity(fixture.primary.peer()), fixture.client.state.value)
+        assertTrue(fixture.client.identitySeconds(100) == 0L, "счётчик проверки начался")
+
+        // The OS re-reports the bond: no second write for the same attempt.
+        assertEquals(emptyList(), fixture.client.onBondReady(nowMillis = 120))
+        assertEquals(1, fixture.client.announceWrites)
+    }
+
+    // --- identity over read and write (R43, INV-20) -----------------------
 
     @Test
-    fun `another ble address than the recorded one is a stranger before any frame`() {
+    fun `a bond that already exists writes the announce and reads the identity to connected`() {
+        val fixture = PairingClientFixture().searching()
+
+        val first = fixture.client.onPeerFound(fixture.primary.peer(), bonded = true, nowMillis = 0)
+        assertEquals(listOf(IdentityStep.WriteAnnounce), first)
+
+        val second = fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
+        assertEquals(listOf(IdentityStep.ReadIdentity), second)
+
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
+        )
+
+        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
+        assertTrue(fixture.client.isIdentityConfirmed)
+        assertEquals(1, fixture.client.announceWrites)
+        assertEquals(1, fixture.client.identityReads)
+        assertEquals(IdentityVerdict.Ok, fixture.client.lastVerdict)
+        val record = requireNotNull(fixture.store.load())
+        assertContentEquals(fixture.primary.primaryId, record.deviceIdPrimary)
+        assertContentEquals(fixture.primary.companionId, record.deviceIdCompanion)
+        assertEquals(fixture.primary.address, record.peerAddress)
+        assertTrue(fixture.events.text().contains("identity ok"), "в журнале есть вердикт")
+    }
+
+    @Test
+    fun `the announce payload the write carries is the identity, not just a name`() {
+        val fixture = PairingClientFixture().searching()
+        fixture.client.onPeerFound(fixture.primary.peer(), bonded = true, nowMillis = 0)
+
+        val payload = AnnouncePayload.encode(
+            name = "Pixel 9",
+            deviceId = fixture.primary.companionId,
+            schemaMajor = IDENTITY_SCHEMA_MAJOR,
+        )
+        val decoded = requireNotNull(AnnouncePayload.decode(payload))
+
+        assertEquals(IDENTITY_SCHEMA_MAJOR, decoded.schemaMajor)
+        assertContentEquals(fixture.primary.companionId, decoded.deviceId)
+        assertEquals("Pixel 9", decoded.name)
+    }
+
+    @Test
+    fun `another ble address than the recorded one is a stranger before any operation`() {
         val fixture = PairingClientFixture()
         fixture.preloadRecord()
         val stranger = PairingClientFixture(store = fixture.store, primary = fixture.primary)
 
-        stranger.searching().found(address = "AA:BB:CC:DD:EE:99", bonded = true)
+        val steps = stranger.searching().client.onPeerFound(
+            stranger.primary.peer(address = "AA:BB:CC:DD:EE:99"),
+            bonded = true,
+            nowMillis = 0,
+        )
 
+        assertTrue(steps.isEmpty(), "чужая пара не запускает обмен")
         val state = assertIs<CompanionPairingState.IdentityMismatch>(stranger.client.state.value)
         assertEquals("AA:BB:CC:DD:EE:99", state.peer.address)
         assertEquals(0, fixture.store.saveCount, "запись не перезаписана")
     }
 
     @Test
-    fun `a hello from a foreign device id is refused with ack five and keeps the record`() {
+    fun `an identity answer with a foreign device id is a stranger and no data flows`() {
         val fixture = PairingClientFixture()
         val record = fixture.preloadRecord()
         fixture.searching().found(bonded = true)
-        fixture.live()
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
 
-        val answers = fixture.client.onFrame(
-            fixture.primary.hello(deviceId = hexToBytes("99aabbccddeeff00")),
-            nowMillis = 10,
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(deviceId = hexToBytes("99aabbccddeeff00")),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
         )
 
-        val ack = assertIs<AckPayload>(answers.single().payload)
-        assertEquals(AckStatus.PEER_IDENTITY_MISMATCH, ack.status)
         assertEquals(CompanionPairingState.IdentityMismatch(fixture.primary.peer()), fixture.client.state.value)
+        assertFalse(fixture.client.isIdentityConfirmed)
         assertEquals(record, fixture.store.record, "пара цела")
         assertEquals(0, fixture.store.saveCount)
-        assertFalse(fixture.client.isIdentityConfirmed)
+        assertFalse(fixture.client.allowsOutbound(telemetryFrame()), "данные не идут чужому")
+        assertEquals(IdentityVerdict.PeerMismatch, fixture.client.lastVerdict)
     }
 
     @Test
-    fun `an ack without peer identity is a stranger and the record stays`() {
+    fun `an identity status five is a stranger even when the answer names our pair`() {
         val fixture = PairingClientFixture()
-        val record = fixture.preloadRecord()
+        fixture.preloadRecord()
         fixture.searching().found(bonded = true)
-        val hello = fixture.live()
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
 
-        fixture.client.onFrame(
-            fixture.primary.ack(hello.seq, AckStatus.PEER_IDENTITY_MISMATCH),
-            nowMillis = 10,
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(status = IdentityStatus.PEER_IDENTITY_MISMATCH),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
         )
 
         assertEquals(CompanionPairingState.IdentityMismatch(fixture.primary.peer()), fixture.client.state.value)
-        assertEquals(record, fixture.store.record)
         assertFalse(fixture.client.isIdentityConfirmed)
     }
 
-    // --- versions ---------------------------------------------------------
-
     @Test
-    fun `a hello with an unsupported schema major says versions are incompatible`() {
+    fun `an identity answer of another schema major says the versions are incompatible`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        fixture.live()
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
 
-        val answers = fixture.client.onFrame(
-            fixture.primary.hello(protoMin = Version.V1_0, protoMax = Version.V1_0),
-            nowMillis = 10,
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(schemaMajor = 3),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
         )
 
-        val ack = assertIs<AckPayload>(answers.single().payload)
-        assertEquals(AckStatus.VERSION_MISMATCH, ack.status)
         assertEquals(CompanionPairingState.VersionMismatch, fixture.client.state.value)
-        assertEquals(0, fixture.store.saveCount)
+        assertEquals(0, fixture.store.saveCount, "несовместимая сборка не становится парой")
     }
 
     @Test
-    fun `an ack with version mismatch is an explicit state`() {
+    fun `an identity status of another version is the version state, not a stranger`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live()
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
 
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.VERSION_MISMATCH), nowMillis = 10)
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(status = IdentityStatus.VERSION_MISMATCH),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
+        )
 
         assertEquals(CompanionPairingState.VersionMismatch, fixture.client.state.value)
     }
 
-    // --- connected and the record ----------------------------------------
-
     @Test
-    fun `ack ok for our hello connects and records the pair from real facts`() {
+    fun `a primary without the identity characteristic is an incompatible build`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live()
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 10)
 
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 20)
+        fixture.client.onIdentityUnsupported()
 
-        val record = requireNotNull(fixture.store.load())
-        assertContentEquals(fixture.primary.primaryId, record.deviceIdPrimary)
-        assertContentEquals(fixture.primary.companionId, record.deviceIdCompanion)
-        assertEquals(fixture.primary.address, record.peerAddress)
-        assertEquals(PairingRecord.SCHEMA_VERSION, record.schemaVersion)
-        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
-        assertTrue(fixture.client.isIdentityConfirmed)
-    }
-
-    @Test
-    fun `an ack for another frame opens nothing`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live()
-
-        fixture.client.onFrame(fixture.primary.ack(hello.seq + 1, AckStatus.OK), nowMillis = 10)
-
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
-        assertNull(fixture.store.load())
+        assertEquals(CompanionPairingState.VersionMismatch, fixture.client.state.value)
         assertFalse(fixture.client.isIdentityConfirmed)
     }
 
-    @Test
-    fun `an existing record is never replaced by a second pairing`() {
-        val fixture = PairingClientFixture()
-        val record = fixture.preloadRecord()
-        fixture.searching().found(address = "AA:BB:CC:DD:EE:99", bonded = true)
-        val hello = fixture.live()
-        fixture.client.onFrame(fixture.primary.hello(deviceId = record.deviceIdPrimary), nowMillis = 10)
-
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 20)
-
-        assertEquals(record, fixture.store.record, "чужая пара не перезаписывает запись")
-        assertEquals(0, fixture.store.saveCount)
-        assertEquals(CompanionPairingState.IdentityMismatch(fixture.primary.peer(address = "AA:BB:CC:DD:EE:99")), fixture.client.state.value)
-    }
+    // --- the 5 s window and its one retry (R43) ---------------------------
 
     @Test
-    fun `a recorded pair is not rewritten when the same phones connect again`() {
-        val fixture = PairingClientFixture()
-        fixture.preloadRecord()
-        fixture.searching().found(bonded = true)
-        val hello = fixture.live()
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 10)
+    fun `a refused announce write is retried once and then reports no response`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
 
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 20)
+        val retry = fixture.client.onAnnounceWritten(status = 133, nowMillis = 10)
+        assertEquals(listOf(IdentityStep.WriteAnnounce), retry)
+        assertEquals(2, fixture.client.announceWrites)
 
-        assertEquals(0, fixture.store.saveCount, "существующая пара не переписывается")
-        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
-    }
+        fixture.client.onAnnounceWritten(status = 133, nowMillis = 20)
 
-    @Test
-    fun `forgetting the pair removes the record and stops every wait`() {
-        val fixture = PairingClientFixture()
-        fixture.preloadRecord()
-
-        fixture.client.forgetPair()
-
-        assertNull(fixture.store.load())
-        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
-        assertFalse(fixture.client.isLinkLive, "линк закрыт: подписки больше нет")
-        assertNull(fixture.client.handshakeSeconds(nowMillis = 10_000))
-    }
-
-    @Test
-    fun `forget pair on a live link sends nothing and nothing starts by itself`() {
-        val fixture = PairingClientFixture().bondAndConnect()
-        assertTrue(fixture.client.isIdentityConfirmed)
-        val hellosBefore = fixture.client.helloSendCount
-
-        fixture.client.forgetPair()
-
-        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
-        assertEquals(hellosBefore, fixture.client.helloSendCount, "после «забыть пару» hello не уходит")
-        assertFalse(fixture.client.isIdentityConfirmed)
-        // Ten seconds later: no deadline, no repeat, no new handshake — the next
-        // cycle starts only when the rider taps «Подключиться».
-        assertTrue(fixture.client.onTick(nowMillis = 10_000).isEmpty(), "дедлайн отменён")
-        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
-        fixture.client.onLinkLost()
-        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
-        assertEquals(hellosBefore, fixture.client.helloSendCount)
-    }
-
-    @Test
-    fun `a forgotten pair is recorded again from the next connect`() {
-        val fixture = PairingClientFixture().bondAndConnect()
-        fixture.client.forgetPair()
-        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
-
-        // The rider taps Connect again: a new link, a new search window.
-        fixture.searching(nowMillis = 100).found(bonded = true, nowMillis = 200)
-        val hello = fixture.live(nowMillis = 300)
-
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 310)
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 320)
-
-        val record = requireNotNull(fixture.store.load())
-        assertEquals(fixture.primary.address, record.peerAddress)
-        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
-    }
-
-    // --- the bond is the second handshake trigger (R43) -------------------
-
-    @Test
-    fun `a bond before the subscription arms the handshake and live sends the one hello`() {
-        // The real order on two phones: GATT is up, the OS bonds, the subscription
-        // only then succeeds. Without the bond trigger the deadline and the send
-        // had nothing to start them.
-        val fixture = PairingClientFixture().searching().found(bonded = false)
-
-        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
-        assertTrue(fixture.client.onBondReady(nowMillis = 1_000).isEmpty(), "подписки ещё нет — нечего слать")
-        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 1_000), "ожидание уже идёт")
-
-        val hello = fixture.client.onLinkLive(nowMillis = 1_200).single()
-
-        assertIs<HelloPayload>(hello.payload)
-        assertEquals(1, fixture.client.helloSendCount, "ровно один hello на попытку")
-        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 1_400), "дедлайн считается от отправки")
-    }
-
-    @Test
-    fun `a bond after the live link sends no second hello`() {
-        val fixture = PairingClientFixture().searching().found(bonded = false)
-        fixture.live(nowMillis = 0)
-        assertEquals(1, fixture.client.helloSendCount)
-
-        // `Live` and `BOND_BONDED` arrive in either order; the second one is a no-op.
-        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
-        assertTrue(fixture.client.onBondReady(nowMillis = 100).isEmpty())
-        assertEquals(1, fixture.client.helloSendCount, "повтор идёт только через лимитер")
-    }
-
-    @Test
-    fun `a live link that arrived before the peer starts the handshake when the peer is found`() {
-        val fixture = PairingClientFixture().searching()
-
-        assertTrue(fixture.client.onLinkLive(nowMillis = 0).isEmpty(), "peer ещё не известен")
-
-        fixture.found(bonded = true, nowMillis = 100)
-
-        assertEquals(1, fixture.client.helloSendCount, "найденный peer при уже живом линке шлёт hello")
-        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 100))
-    }
-
-    @Test
-    fun `a bond that never becomes a live link reports no response six seconds later`() {
-        val fixture = PairingClientFixture().searching().found(bonded = false)
-        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
-        fixture.client.onBondReady(nowMillis = 1_000)
-
-        assertTrue(fixture.client.onTick(nowMillis = 6_999).isEmpty(), "до шести секунд ждём")
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
-
-        assertTrue(fixture.client.onTick(nowMillis = 7_000).isEmpty())
         assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
-        assertNull(fixture.client.handshakeSeconds(nowMillis = 7_500), "в ошибке прогресса нет")
+        assertFalse(fixture.client.isIdentityConfirmed)
     }
 
     @Test
-    fun `the diagnostics count the hellos that really went out`() {
+    fun `a refused identity read is retried once and then reports no response`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        assertEquals(0, fixture.client.helloSendCount)
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
 
-        fixture.live(nowMillis = 0)
-        assertEquals(1, fixture.client.helloSendCount)
+        val retry = fixture.client.onIdentityRead(value = null, status = 133, nowMillis = 20)
+        assertEquals(listOf(IdentityStep.ReadIdentity), retry)
 
-        fixture.client.onTick(nowMillis = 5_000)
-        assertEquals(2, fixture.client.helloSendCount, "один повтор через лимитер")
-        fixture.client.onTick(nowMillis = 5_100)
-        assertEquals(2, fixture.client.helloSendCount, "второго повтора нет")
+        fixture.client.onIdentityRead(value = null, status = 133, nowMillis = 30)
+
+        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
     }
 
-    // --- the handshake deadline (R43) -------------------------------------
+    @Test
+    fun `an operation that never answers is retried by the clock and then reported`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
+
+        // The write is still in flight at the end of its window: one retry.
+        assertEquals(listOf(IdentityStep.WriteAnnounce), fixture.client.onTick(nowMillis = 5_000))
+        // The retry also never answers: «Не отвечает».
+        assertTrue(fixture.client.onTick(nowMillis = 10_000).isEmpty())
+        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
+    }
 
     @Test
-    fun `an unanswered handshake repeats hello once and then reports no response`() {
-        // The same numbers the device ships with: six seconds, one repeat at five.
-        val fixture = PairingClientFixture()
-        fixture.searching().found(bonded = true)
-        fixture.live(nowMillis = 0)
+    fun `an answer inside the window cancels the deadline and the missing subscription is the data state`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
+        fixture.client.onIdentityRead(fixture.primary.identity(), GATT_SUCCESS, nowMillis = 20)
 
-        assertTrue(fixture.client.onTick(nowMillis = 4_999).isEmpty(), "до пяти секунд повтора нет")
-        val repeat = fixture.client.onTick(nowMillis = 5_000)
-        assertEquals(1, repeat.size, "один повтор hello")
-        assertIs<HelloPayload>(repeat.single().payload)
-        assertTrue(fixture.client.onTick(nowMillis = 5_500).isEmpty(), "второго повтора нет")
-        assertTrue(fixture.client.onTick(nowMillis = 6_000).isEmpty(), "в срок ответа нет — кадров не шлём")
+        assertTrue(fixture.client.onTick(nowMillis = 60_000).isEmpty(), "повторов больше нет")
+        assertNull(fixture.client.identitySeconds(60_000), "у вердикта нет секунд ожидания")
+        // The pair is fine; the frames are not, and that is its own sentence.
+        assertIs<CompanionPairingState.LinkUpNoData>(fixture.client.state.value)
+        assertTrue(fixture.client.isIdentityConfirmed)
+    }
+
+    @Test
+    fun `a pending answer keeps the window open and ends in no response`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
+        fixture.client.onAnnounceWritten(GATT_SUCCESS, nowMillis = 10)
+        fixture.client.onIdentityRead(
+            value = fixture.primary.identity(status = IdentityStatus.PENDING),
+            status = GATT_SUCCESS,
+            nowMillis = 20,
+        )
+        assertEquals(CompanionPairingState.CheckingIdentity(fixture.primary.peer()), fixture.client.state.value)
+
+        // The window of the read runs out: exactly one more read, then the state.
+        assertEquals(listOf(IdentityStep.ReadIdentity), fixture.client.onTick(nowMillis = 5_020))
+        fixture.client.onTick(nowMillis = 10_020)
+        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
+    }
+
+    @Test
+    fun `the checking state carries growing seconds and nothing else does`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true, nowMillis = 1_000)
+
+        assertEquals(0L, fixture.client.identitySeconds(1_000))
+        assertEquals(2L, fixture.client.identitySeconds(3_500))
         assertEquals(
-            CompanionPairingState.NoResponse(fixture.primary.peer()),
+            CompanionPairingState.CheckingIdentity(fixture.primary.peer()),
             fixture.client.state.value,
         )
     }
 
-    @Test
-    fun `the repeat goes through the protocol hello limiter`() {
-        // A limiter that has not opened yet refuses the repeat; the deadline still fires.
-        val fixture = PairingClientFixture(hellos = HelloRateLimiter(windowMillis = 60_000))
-        fixture.searching().found(bonded = true)
-        fixture.live(nowMillis = 0)
-
-        assertTrue(fixture.client.onTick(nowMillis = 5_000).isEmpty(), "лимитер запрещает второй hello")
-        assertTrue(fixture.client.onTick(nowMillis = 6_000).isEmpty())
-        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
-    }
+    // --- the subscription is a separate fact (INV-5) ----------------------
 
     @Test
-    fun `an ack before the deadline cancels the handshake clock`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live(nowMillis = 0)
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 50)
+    fun `a confirmed identity without a subscription is the data state, not a failed check`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+        fixture.client.onLinkLive(nowMillis = 20)
+        fixture.client.onSubscriptionChanged(subscribed = false, failureCode = null)
 
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 100)
-
-        assertTrue(fixture.client.onTick(nowMillis = 5_000).isEmpty(), "рукопожатие завершено")
+        // Inside the window the screen still says "connected"; then the data state.
         assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
+        fixture.client.onTick(nowMillis = 5_100)
+
+        val state = assertIs<CompanionPairingState.LinkUpNoData>(fixture.client.state.value)
+        assertEquals(fixture.primary.peer(), state.peer)
+        assertNull(state.code)
+        assertTrue(fixture.client.isIdentityConfirmed, "пара по-прежнему наша")
     }
 
     @Test
-    fun `a hello after a forgotten pair restarts the handshake without a restart`() {
-        // The primary forgot the pair and opened a new handshake; this side already
-        // sits in a diagnosis, so it answers in kind instead of waiting forever.
+    fun `a refused subscription is the data state at once, with the code`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+
+        fixture.client.onSubscriptionChanged(subscribed = false, failureCode = 133)
+
+        val state = assertIs<CompanionPairingState.LinkUpNoData>(fixture.client.state.value)
+        assertEquals(133, state.code)
+    }
+
+    @Test
+    fun `the subscription coming up returns to connected`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+        fixture.client.onSubscriptionChanged(subscribed = false, failureCode = 133)
+
+        fixture.client.onSubscriptionChanged(subscribed = true, failureCode = null)
+
+        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
+        assertTrue(fixture.client.isSubscribed)
+    }
+
+    // --- the session hello is not a gate ---------------------------------
+
+    @Test
+    fun `the session hello is nineteen bytes of schema v2 and goes only after identity`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        fixture.live(nowMillis = 0)
-        fixture.client.onTick(nowMillis = 6_000)
-        assertIs<CompanionPairingState.NoResponse>(fixture.client.state.value)
 
-        val answers = fixture.client.onFrame(fixture.primary.hello(), nowMillis = 7_000)
+        assertTrue(fixture.live().isEmpty(), "до вердикта hello не уходит")
 
-        val sent = answers.single()
-        val hello = assertIs<HelloPayload>(sent.payload)
+        fixture.answerIdentity()
+        val frame = fixture.live().single()
+        val hello = assertIs<HelloPayload>(frame.payload)
+
+        assertEquals(19, FrameCodec.encode(frame).size)
+        assertEquals(Version.V2_0, hello.protoMin)
         assertEquals(Role.COMPANION, hello.role)
-        fixture.client.onFrame(fixture.primary.ack(sent.seq, AckStatus.OK), nowMillis = 7_100)
+        assertContentEquals(fixture.primary.companionId, hello.deviceId)
+        assertTrue(fixture.live().isEmpty(), "второй hello на том же линке не нужен")
+    }
+
+    @Test
+    fun `a hello of the peer is answered with the verdict, not with a state change`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+
+        val answers = fixture.client.onFrame(fixture.primary.hello(), nowMillis = 30)
+        val ack = assertIs<AckPayload>(answers.single().payload)
+        assertEquals(AckStatus.OK, ack.status)
         assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
-    }
-
-    @Test
-    fun `an ack that arrives before the primary's hello opens the link when it does`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live(nowMillis = 0)
-
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 100)
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 200)
-
-        assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
-        assertTrue(fixture.client.isIdentityConfirmed)
-        assertEquals(fixture.primary.address, requireNotNull(fixture.store.load()).peerAddress)
-    }
-
-    @Test
-    fun `an ack that arrives before the primary's hello opens nothing and ends in no response`() {
-        // The primary's `hello` is what carries its `deviceId`, so an `ack` alone
-        // cannot become a record. Instead of a silent wait the clock reports it.
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live(nowMillis = 0)
-
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 100)
-
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
-        assertNull(fixture.store.load(), "без deviceId primary запись не выдумывается")
-        assertFalse(fixture.client.isIdentityConfirmed)
-        fixture.client.onTick(nowMillis = 6_000)
-        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
-    }
-
-    // --- Retry: the way out of every diagnosis (R50, INV-5) --------------
-
-    @Test
-    fun `retry drops a live link only for a diagnosis that lives in the handshake`() {
-        val stranger = CompanionPairingState.IdentityMismatch(PairingClientFixture().primary.peer())
-        assertEquals(RetryAction.ReopenLink, retryAction(live = true, state = stranger))
-        assertEquals(RetryAction.ReopenLink, retryAction(live = false, state = stranger))
-        assertEquals(
-            RetryAction.ReopenLink,
-            retryAction(live = true, state = CompanionPairingState.NoResponse(stranger.peer)),
-        )
-        assertEquals(RetryAction.ReopenLink, retryAction(live = true, state = CompanionPairingState.VersionMismatch))
-        assertEquals(
-            RetryAction.KeepLink,
-            retryAction(live = true, state = CompanionPairingState.Searching(startedAtMillis = 0)),
-        )
-        assertEquals(RetryAction.KeepLink, retryAction(live = true, state = CompanionPairingState.Connected(stranger.peer)))
-    }
-
-    // --- link loss and the data gate --------------------------------------
-
-    @Test
-    fun `a lost link returns to idle but a diagnosis stays readable`() {
-        val connected = PairingClientFixture().bondAndConnect()
-        connected.client.onLinkLost()
-        assertEquals(CompanionPairingState.Idle, connected.client.state.value)
-        assertFalse(connected.client.isIdentityConfirmed)
 
         val stranger = PairingClientFixture()
-        stranger.preloadRecord()
-        stranger.searching().found(address = "AA:BB:CC:DD:EE:99", bonded = true)
-        stranger.client.onLinkLost()
-        assertIs<CompanionPairingState.IdentityMismatch>(stranger.client.state.value)
-    }
-
-    @Test
-    fun `ride data is gated by identity while control frames always pass`() {
-        val fixture = PairingClientFixture()
-        val telemetry = Frame(
-            seq = 1,
-            payload = TelemetryPayload(
-                speedCentimetersPerSecond = 100,
-                distanceMeters = 10,
-                elapsedSeconds = 1,
-                sampledAtMillis = 1,
-                batteryPercent = 50,
-                gpsFix = TelemetryPayload.GPS_FIX_3D,
-                gpsStale = false,
-                rideRunning = true,
-            ),
+        stranger.preloadRecord(deviceIdPrimary = hexToBytes("99aabbccddeeff00"))
+        stranger.bondAndConnect()
+        val refused = assertIs<CompanionPairingState.IdentityMismatch>(stranger.client.state.value)
+        val refusedAck = assertIs<AckPayload>(
+            stranger.client.onFrame(
+                stranger.primary.hello(deviceId = hexToBytes("99aabbccddeeff00")),
+                nowMillis = 40,
+            ).single().payload,
         )
-        val command = Frame(
-            seq = 2,
-            payload = MediaCommandPayload(command = 1, commandId = 1),
-        )
-
-        assertFalse(fixture.client.allowsOutbound(telemetry), "данные не уходят до проверки")
-        assertTrue(fixture.client.allowsOutbound(command), "команда проходит всегда")
-
-        val connected = PairingClientFixture().bondAndConnect()
-        assertTrue(connected.client.allowsOutbound(telemetry), "после ack(ok) поток открыт")
+        assertEquals(AckStatus.PEER_IDENTITY_MISMATCH, refusedAck.status)
+        assertFalse(stranger.client.isIdentityConfirmed)
+        assertEquals(0, stranger.store.saveCount)
+        assertTrue(refused.peer.address.isNotEmpty())
     }
 
     @Test
     fun `a hello of a companion role is not an identity of the primary`() {
         val fixture = PairingClientFixture().searching().found(bonded = true)
-        fixture.live()
 
         val answers = fixture.client.onFrame(
             fixture.primary.hello(role = Role.COMPANION),
@@ -571,18 +464,20 @@ class PairingClientTest {
         )
 
         assertTrue(answers.isEmpty())
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
+        assertEquals(CompanionPairingState.CheckingIdentity(fixture.primary.peer()), fixture.client.state.value)
     }
 
+    // --- the record and the data gate -------------------------------------
+
     @Test
-    fun `an unknown ack status keeps the gate closed without inventing a state`() {
-        val fixture = PairingClientFixture().searching().found(bonded = true)
-        val hello = fixture.live()
+    fun `ride data is gated by identity while control frames always pass`() {
+        val fixture = PairingClientFixture()
 
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.NOT_READY), nowMillis = 10)
+        assertFalse(fixture.client.allowsOutbound(telemetryFrame()), "данные не уходят до проверки")
+        assertTrue(fixture.client.allowsOutbound(commandFrame()), "команда проходит всегда")
 
-        assertFalse(fixture.client.isIdentityConfirmed)
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
+        val connected = PairingClientFixture().bondAndConnect()
+        assertTrue(connected.client.allowsOutbound(telemetryFrame()), "после вердикта поток открыт")
     }
 
     @Test
@@ -597,4 +492,102 @@ class PairingClientTest {
         assertEquals(PairingRecord.SCHEMA_VERSION, record.schemaVersion)
         assertContentEquals(fixture.primary.primaryId, record.deviceIdPrimary)
     }
+
+    @Test
+    fun `an existing record is never replaced by a second pairing`() {
+        val fixture = PairingClientFixture()
+        val record = fixture.preloadRecord(pairedAtMillis = 1_000)
+        fixture.bondAndConnect()
+
+        assertEquals(record, fixture.store.load())
+        assertEquals(0, fixture.store.saveCount)
+    }
+
+    // --- forgetting the pair (R50) ----------------------------------------
+
+    @Test
+    fun `forgetting the pair removes the record and stops every wait`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+
+        fixture.client.forgetPair()
+
+        assertNull(fixture.store.load())
+        assertFalse(fixture.client.isIdentityConfirmed)
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+        assertTrue(fixture.client.onTick(nowMillis = 60_000).isEmpty(), "ничего не начинается само")
+    }
+
+    @Test
+    fun `forget pair on a live link sends nothing and nothing starts by itself`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+        fixture.live(nowMillis = 20)
+
+        fixture.client.forgetPair()
+
+        assertTrue(fixture.live(nowMillis = 30).isEmpty())
+        assertTrue(fixture.client.onTick(nowMillis = 10_000).isEmpty())
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+    }
+
+    // --- link loss --------------------------------------------------------
+
+    @Test
+    fun `a lost link returns to idle but a diagnosis stays readable`() {
+        val connected = PairingClientFixture().bondAndConnect()
+        connected.client.onLinkLost()
+        assertEquals(CompanionPairingState.Idle, connected.client.state.value)
+        assertFalse(connected.client.isIdentityConfirmed)
+
+        val stranger = PairingClientFixture()
+        stranger.preloadRecord(deviceIdPrimary = hexToBytes("99aabbccddeeff00"))
+        stranger.bondAndConnect()
+        stranger.client.onLinkLost()
+        assertIs<CompanionPairingState.IdentityMismatch>(stranger.client.state.value)
+    }
+
+    // --- Retry: the way out of every diagnosis (R50, INV-5) --------------
+
+    @Test
+    fun `retry drops a live link only for a diagnosis that lives in the identity exchange`() {
+        val stranger = CompanionPairingState.IdentityMismatch(PairingClientFixture().primary.peer())
+        assertEquals(RetryAction.ReopenLink, retryAction(live = true, state = stranger))
+        assertEquals(RetryAction.ReopenLink, retryAction(live = false, state = stranger))
+        assertEquals(
+            RetryAction.ReopenLink,
+            retryAction(live = true, state = CompanionPairingState.NoResponse(stranger.peer)),
+        )
+        assertEquals(RetryAction.ReopenLink, retryAction(live = true, state = CompanionPairingState.VersionMismatch))
+        assertEquals(
+            RetryAction.KeepLink,
+            retryAction(live = true, state = CompanionPairingState.Searching(startedAtMillis = 0)),
+        )
+        assertEquals(
+            RetryAction.KeepLink,
+            retryAction(live = true, state = CompanionPairingState.Connected(stranger.peer)),
+        )
+        // The data state has its own action: the pair is fine, only the `CCCD` is not.
+        assertEquals(
+            RetryAction.KeepLink,
+            retryAction(live = true, state = CompanionPairingState.LinkUpNoData(stranger.peer, code = 133)),
+        )
+    }
+
+    private fun telemetryFrame(): Frame = Frame(
+        seq = 1,
+        payload = TelemetryPayload(
+            speedCentimetersPerSecond = 100,
+            distanceMeters = 10,
+            elapsedSeconds = 1,
+            sampledAtMillis = 1,
+            batteryPercent = 50,
+            gpsFix = TelemetryPayload.GPS_FIX_3D,
+            gpsStale = false,
+            rideRunning = true,
+        ),
+    )
+
+    private fun commandFrame(): Frame = Frame(
+        seq = 2,
+        payload = MediaCommandPayload(command = 1, commandId = 1),
+    )
 }

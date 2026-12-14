@@ -2,10 +2,11 @@ package com.velocompanion.companion.app
 
 import com.velocompanion.companion.onboarding.CompanionOnboardingInput
 import com.velocompanion.companion.onboarding.CompanionOnboardingState
-import com.velocompanion.companion.onboarding.DiagnosticHandshake
+import com.velocompanion.companion.onboarding.DiagnosticIdentity
 import com.velocompanion.companion.onboarding.OnboardingDemo
 import com.velocompanion.companion.onboarding.companionOnboarding
 import com.velocompanion.companion.pairing.CompanionPairingState
+import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.PlatformCapabilities
@@ -14,10 +15,10 @@ import com.velocompanion.companion.platform.PlatformCapabilities
  * Debug scenarios of the pairing screen: debug build only.
  *
  * The emulator has no BLE, so "searching with seconds", "waiting for the
- * primary", "connected" and "this is another phone" cannot be reached by hand.
- * A scenario builds the same values the real screen lives on and hands them over
- * through [OnboardingDemo]; in release this class does not exist and no scenario
- * can be requested.
+ * primary", "connected" and the data state cannot be reached by hand. A scenario
+ * builds the same values the real screen lives on and hands them over through
+ * [OnboardingDemo]; in release this class does not exist and no scenario can be
+ * requested.
  */
 object DebugOnboardingScenario {
 
@@ -37,25 +38,50 @@ object DebugOnboardingScenario {
         // Found, and the ball is on the primary: the rider pairs there (R43).
         "waiting" -> ready(pairing = CompanionPairingState.WaitingForBond(DEMO_PEER))
 
-        // The bond is confirmed and the handshake is running: the line counts
-        // seconds next to the spinner (R43, INV-5).
+        // The bond is confirmed and the identity exchange is running: the line
+        // counts seconds next to the spinner (R43, INV-5).
         "checking" -> ready(
-            pairing = CompanionPairingState.Bonded(DEMO_PEER),
-            handshakeSeconds = CHECKING_SECONDS,
-            handshake = DEMO_HANDSHAKE,
+            pairing = CompanionPairingState.CheckingIdentity(DEMO_PEER),
+            identitySeconds = CHECKING_SECONDS,
+            identity = DIAGNOSED,
         )
 
         // The identity check passed: the stream is open.
-        "connected" -> ready(pairing = CompanionPairingState.Connected(DEMO_PEER))
+        "connected" -> ready(pairing = CompanionPairingState.Connected(DEMO_PEER), identity = DIAGNOSED)
+
+        // The pair is ours and the frames are not: «связь есть, но данные не идут».
+        "no_data" -> ready(
+            pairing = CompanionPairingState.LinkUpNoData(DEMO_PEER, code = 133),
+            identity = DIAGNOSED.copy(subscribed = false),
+            events = NO_DATA_EVENTS,
+            openDiagnostics = true,
+        )
+
+        // The whole journal of a good attempt, expanded for the screenshot.
+        "events" -> ready(
+            pairing = CompanionPairingState.Connected(DEMO_PEER),
+            identity = DIAGNOSED,
+            events = CONNECTED_EVENTS,
+            openDiagnostics = true,
+        )
 
         // Another phone answered under the recorded pair (INV-20).
-        "identity" -> ready(pairing = CompanionPairingState.IdentityMismatch(DEMO_PEER))
+        "identity" -> ready(
+            pairing = CompanionPairingState.IdentityMismatch(DEMO_PEER),
+            identity = DIAGNOSED.copy(verdict = IdentityVerdict.PeerMismatch),
+        )
 
-        // The handshake went unanswered: the way out of "checking your phone…".
-        "no_response" -> ready(pairing = CompanionPairingState.NoResponse(DEMO_PEER))
+        // The identity operation went unanswered: «Не отвечает» with two exits.
+        "no_response" -> ready(
+            pairing = CompanionPairingState.NoResponse(DEMO_PEER),
+            identity = DIAGNOSED.copy(verdict = null),
+        )
 
         // The two builds speak different schema majors (ADR-005).
-        "version" -> ready(pairing = CompanionPairingState.VersionMismatch)
+        "version" -> ready(
+            pairing = CompanionPairingState.VersionMismatch,
+            identity = DIAGNOSED.copy(verdict = IdentityVerdict.VersionMismatch),
+        )
 
         else -> null
     }
@@ -64,8 +90,10 @@ object DebugOnboardingScenario {
     private fun ready(
         pairing: CompanionPairingState,
         nowMillis: Long? = null,
-        handshakeSeconds: Long? = null,
-        handshake: DiagnosticHandshake = DiagnosticHandshake(bonded = true),
+        identitySeconds: Long? = null,
+        identity: DiagnosticIdentity = DiagnosticIdentity(bonded = true),
+        events: List<String> = emptyList(),
+        openDiagnostics: Boolean = false,
     ): OnboardingDemo.Scenario {
         val state = companionOnboarding(
             CompanionOnboardingInput(
@@ -76,14 +104,16 @@ object DebugOnboardingScenario {
                 bluetooth = BluetoothStatus.ON,
                 state = pairing,
                 nowMillis = nowMillis ?: 0L,
-                handshakeSeconds = handshakeSeconds,
-                handshake = handshake,
+                identitySeconds = identitySeconds,
+                identity = identity,
+                events = events,
             ),
         )
         return OnboardingDemo.Scenario(
             state = state as CompanionOnboardingState.Ready,
             pairing = pairing,
             nowMillis = nowMillis,
+            openDiagnostics = openDiagnostics,
         )
     }
 
@@ -100,19 +130,39 @@ object DebugOnboardingScenario {
     /** Seconds the frozen search shows; a real search would keep counting. */
     private const val SEARCHING_SECONDS: Long = 7L
 
-    /** Seconds the frozen handshake shows; a real one would keep counting. */
+    /** Seconds the frozen identity check shows; a real one would keep counting. */
     private const val CHECKING_SECONDS: Long = 3L
 
-    /**
-     * The 0.3.4 failure signature: two `hello` went out, the bond exists, the
-     * subscription is in place and the peer never answered. This is exactly what
-     * the rider's screenshot has to say.
-     */
-    private val DEMO_HANDSHAKE: DiagnosticHandshake = DiagnosticHandshake(
-        helloCount = 2,
-        acknowledged = false,
+    /** A completed identity exchange, as the diagnostics row reads it. */
+    private val DIAGNOSED: DiagnosticIdentity = DiagnosticIdentity(
+        announceWrites = 2,
+        identityReads = 1,
+        verdict = IdentityVerdict.Ok,
         bonded = true,
         subscribed = true,
+    )
+
+    /** The journal of a good attempt: what the rider copies when it works. */
+    private val CONNECTED_EVENTS: List<String> = listOf(
+        "0 мс  bond",
+        "120 мс  gatt connected",
+        "340 мс  services discovered",
+        "520 мс  write announce ok",
+        "700 мс  read identity ok",
+        "760 мс  subscribe ok",
+        "800 мс  identity ok",
+    )
+
+    /** The same attempt with the frame subscription refused by the OS. */
+    private val NO_DATA_EVENTS: List<String> = listOf(
+        "0 мс  bond",
+        "120 мс  gatt connected",
+        "340 мс  services discovered",
+        "520 мс  write announce ok",
+        "700 мс  read identity ok",
+        "800 мс  identity ok",
+        "980 мс  subscribe fail (133)",
+        "5 000 мс  subscribe fail (133)",
     )
 
     /** The peer for the demo lines: no real address appears on an emulator. */
