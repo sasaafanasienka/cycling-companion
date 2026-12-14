@@ -17,6 +17,13 @@
       результатов, поэтому ACCESS_FINE_LOCATION объявлена до 30 включительно
       (E01-REQ-70, ADR-011). Запрос показывается онбордингом s06.
 
+      `neverForLocation` у BLUETOOTH_SCAN — не украшение: без него система на
+      API 31+ считает, что скан выводит местоположение, и требует
+      ACCESS_FINE_LOCATION, которой на этих версиях нет (maxSdkVersion="30").
+      Скан тогда молча возвращает пусто — ровно та поломка, из-за которой два
+      реальных телефона не находили друг друга в 0.3.1. Приложение местоположение
+      из BLE не выводит, поэтому флаг честный, а не подавление проверки.
+
       Тема тёмная намеренно: `companion` висит на руле под солнцем, тёмный фон
       даёт меньше блика и меньше расхода OLED, а читаемость держится на
       контрасте текста (INV-10). Настоящая тема (VelocompanionTheme) — в E02.
@@ -30,7 +37,11 @@
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Скан не выводит местоположение: флаг снимает требование локации на 31+. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <application

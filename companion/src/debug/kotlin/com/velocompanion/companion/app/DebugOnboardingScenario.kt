@@ -65,7 +65,6 @@ object DebugOnboardingScenario {
                 bluetooth = BluetoothStatus.ON,
                 state = pairing,
                 nowMillis = nowMillis ?: 0L,
-                scanFailed = false,
             ),
         )
         return OnboardingDemo.Scenario(
@@ -82,6 +81,7 @@ object DebugOnboardingScenario {
         override val supportsLeAdvertising: Boolean = true
         override val requiresNotificationPermission: Boolean = false
         override val meetsApiFloor: Boolean = true
+        override val androidVersion: String = "Android (демонстрация)"
     }
 
     /** Seconds the frozen search shows; a real search would keep counting. */

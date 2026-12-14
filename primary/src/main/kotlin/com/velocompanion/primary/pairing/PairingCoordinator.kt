@@ -157,6 +157,18 @@ class PairingCoordinator(
     }
 
     /**
+     * The OS refused to advertise (R41, AD-10).
+     *
+     * A refused attempt is an attempt: it starts the same restart interval as a
+     * successful one. Without it the graph would re-advertise on the next tick,
+     * so a single «слишком много реклам» would turn into a storm until the count
+     * dropped — and the rider would see the state flicker instead of a reason.
+     */
+    fun onAdvertisingFailed(nowMillis: Long) {
+        advertisingStartedAtMillis = nowMillis
+    }
+
+    /**
      * A phone on the bars connected over GATT (R41).
      *
      * The address is the only fact the OS gives us. A record with another

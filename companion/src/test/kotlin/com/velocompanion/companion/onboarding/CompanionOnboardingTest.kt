@@ -1,5 +1,9 @@
 package com.velocompanion.companion.onboarding
 
+import com.velocompanion.companion.ble.LinkLossReason
+import com.velocompanion.companion.ble.LinkState
+import com.velocompanion.companion.link.LinkStartFailure
+import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.pairing.CompanionPairingState
 import com.velocompanion.companion.pairing.PairingLimits
 import com.velocompanion.companion.pairing.PairingPeer
@@ -10,6 +14,7 @@ import com.velocompanion.companion.platform.RuntimePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -187,10 +192,11 @@ class CompanionOnboardingTest {
 
     @Test
     fun `a scan that could not start says so instead of searching forever`() {
-        val state = ready(scanFailed = true)
+        val state = ready(scanRefusal = refusal(LinkStartFailure.SCAN_REFUSED))
 
-        assertEquals(CompanionNotice.ScanFailed, state.notice)
+        assertEquals(CompanionNotice.ScanRefused, state.notice)
         assertEquals(CompanionStep.Connect, state.current)
+        assertEquals(listOf(OnboardingButton(CompanionAction.Retry)), state.buttons)
     }
 
     @Test
@@ -198,12 +204,69 @@ class CompanionOnboardingTest {
         val state = ready(
             state = CompanionPairingState.Searching(startedAtMillis = 0L),
             nowMillis = 2_000L,
-            scanFailed = true,
+            scanRefusal = refusal(LinkStartFailure.SCAN_REFUSED),
         )
 
-        assertEquals(CompanionNotice.ScanFailed, state.notice)
+        assertEquals(CompanionNotice.ScanRefused, state.notice)
         assertEquals(CompanionStep.Connect, state.current)
         assertEquals(listOf(OnboardingButton(CompanionAction.Retry)), state.buttons)
+        assertNull(state.searchingSeconds, "отказ — не поиск: секунды не считаются")
+    }
+
+    @Test
+    fun `a throttled scan asks for half a minute and keeps retry`() {
+        val state = ready(
+            state = CompanionPairingState.Searching(startedAtMillis = 0L),
+            nowMillis = 3_000L,
+            scanRefusal = refusal(LinkStartFailure.SCAN_THROTTLED, code = 6),
+        )
+
+        assertEquals(CompanionNotice.ScanThrottled, state.notice)
+        assertEquals(listOf(OnboardingButton(CompanionAction.Retry)), state.buttons)
+        assertEquals(6, state.diagnostics.lastErrorCode)
+    }
+
+    // --- Diagnostics (INV-5) ----------------------------------------------
+
+    @Test
+    fun `the diagnostics line names the facts the rider asks about`() {
+        val state = ready(
+            bluetooth = BluetoothStatus.ON,
+            missing = listOf(RuntimePermissions.ACCESS_FINE_LOCATION),
+            state = CompanionPairingState.Searching(startedAtMillis = 0L),
+            nowMillis = 2_000L,
+            linkStage = LinkState.Connecting,
+            recordedAddress = "AA:BB:CC:DD:EE:01",
+        )
+
+        val diagnostics = state.diagnostics
+        assertEquals("Android 14 (API 34)", diagnostics.androidVersion)
+        assertEquals(BluetoothStatus.ON, diagnostics.bluetooth)
+        assertEquals(listOf(DiagnosticPermission.LOCATION), diagnostics.permissions.missing)
+        assertEquals(DiagnosticRadio.SEARCHING, diagnostics.radio)
+        assertEquals("AA:BB:CC:DD:EE:01", diagnostics.recordedAddress)
+        assertNull(diagnostics.lastErrorCause)
+        assertNull(diagnostics.lastErrorCode)
+    }
+
+    @Test
+    fun `diagnostics keep the refused code and the stopped radio`() {
+        val state = ready(
+            linkStage = LinkState.Lost(LinkLossReason.CONNECTION_FAILED),
+            scanRefusal = refusal(LinkStartFailure.SCAN_THROTTLED, code = 6),
+        )
+
+        assertEquals(DiagnosticRadio.REFUSED, state.diagnostics.radio)
+        assertEquals(LinkStartFailure.SCAN_THROTTLED, state.diagnostics.lastErrorCause)
+        assertEquals(6, state.diagnostics.lastErrorCode)
+    }
+
+    @Test
+    fun `granted permissions read as granted`() {
+        val state = ready(linkStage = LinkState.Idle)
+
+        assertTrue(state.diagnostics.permissions.granted)
+        assertEquals(DiagnosticRadio.IDLE, state.diagnostics.radio)
     }
 
     // --- Found, waiting, connected (R39..R43) -----------------------------
@@ -365,7 +428,9 @@ class CompanionOnboardingTest {
         bluetooth: BluetoothStatus = BluetoothStatus.ON,
         state: CompanionPairingState = CompanionPairingState.Idle,
         nowMillis: Long = 0L,
-        scanFailed: Boolean = false,
+        scanRefusal: LinkStartResult.Refused? = null,
+        linkStage: LinkState = LinkState.Idle,
+        recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
     ): CompanionOnboardingState.Ready = assertIs(
@@ -378,7 +443,9 @@ class CompanionOnboardingTest {
                 bluetooth = bluetooth,
                 state = state,
                 nowMillis = nowMillis,
-                scanFailed = scanFailed,
+                scanRefusal = scanRefusal,
+                linkStage = linkStage,
+                recordedAddress = recordedAddress,
                 limits = limits,
             ),
         ),
@@ -392,7 +459,9 @@ class CompanionOnboardingTest {
         bluetooth: BluetoothStatus = BluetoothStatus.ON,
         state: CompanionPairingState = CompanionPairingState.Idle,
         nowMillis: Long = 0L,
-        scanFailed: Boolean = false,
+        scanRefusal: LinkStartResult.Refused? = null,
+        linkStage: LinkState = LinkState.Idle,
+        recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
     ) = CompanionOnboardingInput(
         capabilities = capabilities,
@@ -402,9 +471,14 @@ class CompanionOnboardingTest {
         bluetooth = bluetooth,
         state = state,
         nowMillis = nowMillis,
-        scanFailed = scanFailed,
+        scanRefusal = scanRefusal,
+        linkStage = linkStage,
+        recordedAddress = recordedAddress,
         limits = limits,
     )
+
+    private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =
+        LinkStartResult.Refused(cause, code)
 
     private fun capabilities(
         requiresBleRuntimePermissions: Boolean = true,
@@ -424,6 +498,7 @@ class CompanionOnboardingTest {
         override val requiresNotificationPermission: Boolean,
         override val meetsApiFloor: Boolean,
         override val supportsLeAdvertising: Boolean = true,
+        override val androidVersion: String = "Android 14 (API 34)",
     ) : PlatformCapabilities
 
     private companion object {

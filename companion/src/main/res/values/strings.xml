@@ -25,7 +25,8 @@
     <string name="notice_ready_to_connect">Нажмите «Подключиться»: приложение само спросит разрешения, включит Bluetooth и начнёт поиск.</string>
     <string name="notice_searching">Ищем основной телефон… %1$d с</string>
     <string name="notice_search_timed_out">Ничего не нашли за 30 секунд. Проверьте, что на основном телефоне открыто приложение, и нажмите «Повторить».</string>
-    <string name="notice_scan_failed">Не удалось начать поиск. Нажмите «Повторить».</string>
+    <string name="notice_scan_refused">Система не дала запустить поиск. Нажмите «Повторить».</string>
+    <string name="notice_scan_throttled">Система ограничила поиск: пять запусков за полминуты уже израсходованы. Подождите около 30 секунд и нажмите «Повторить».</string>
     <string name="notice_waiting_for_bond">Найден основной телефон: %1$s. Ждём подтверждения на основном телефоне — нажмите там «Сопрячь» и подтвердите код.</string>
     <string name="notice_bonded">Спаривание есть. Проверяем, что это ваш телефон…</string>
     <string name="notice_bond_missing">Система потеряла спаривание с %1$s. Сопрягите телефоны заново на основном телефоне.</string>
@@ -42,6 +43,42 @@
     <string name="action_connect">Подключиться</string>
     <string name="action_retry">Повторить</string>
     <string name="action_forget_pair">Забыть пару</string>
+
+    <!-- Диагностика: свёрнутая строка фактов, без logcat и без диалогов (INV-5). -->
+    <string name="diagnostics_toggle">Диагностика</string>
+    <string name="diag_android">Версия Android</string>
+    <string name="diag_bluetooth">Bluetooth</string>
+    <string name="diag_permissions">Разрешения</string>
+    <string name="diag_search">Поиск</string>
+    <string name="diag_address">Адрес пары</string>
+    <string name="diag_error">Код последней ошибки</string>
+    <string name="diag_bluetooth_on">включён</string>
+    <string name="diag_bluetooth_off">выключен</string>
+    <string name="diag_bluetooth_no_adapter">нет адаптера</string>
+    <string name="diag_permissions_granted">выданы</string>
+    <string name="diag_permissions_missing">нет: %1$s</string>
+    <string name="diag_permission_bluetooth">Bluetooth</string>
+    <string name="diag_permission_location">местоположение</string>
+    <string name="diag_permission_notifications">уведомления</string>
+    <string name="diag_permission_other">другие</string>
+    <string name="diag_search_idle">не идёт</string>
+    <string name="diag_search_searching">идёт</string>
+    <string name="diag_search_link_up">связь есть</string>
+    <string name="diag_search_stopped">остановлен</string>
+    <string name="diag_search_refused">система отказала</string>
+    <string name="diag_address_none">нет</string>
+    <string name="diag_error_none">нет</string>
+    <string name="diag_error_with_code">%1$d · %2$s</string>
+    <string name="diag_cause_scan_refused">система не дала запустить поиск</string>
+    <string name="diag_cause_scan_throttled">система ограничила поиск</string>
+    <string name="diag_cause_permission">нет разрешения</string>
+    <string name="diag_cause_bluetooth_off">Bluetooth выключен</string>
+    <string name="diag_cause_no_adapter">нет адаптера</string>
+    <string name="diag_cause_no_advertiser">система не умеет рекламу</string>
+    <string name="diag_cause_too_many_advertisers">слишком много реклам в системе</string>
+    <string name="diag_cause_advertise_failed">система не включила рекламу</string>
+    <string name="diag_cause_advertise_too_large">реклама не влезла в пакет</string>
+    <string name="diag_cause_failed">не удалось запустить</string>
 
     <string name="unsupported_device">Этот телефон слишком старый: нужно Android 8 или новее.</string>
 </resources>

@@ -4,8 +4,8 @@ import android.content.Context
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.BleCompanionTransport
 import com.velocompanion.companion.link.LinkSlot
-import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
+import com.velocompanion.companion.link.ScanThrottle
 import com.velocompanion.companion.onboarding.requiredPermissions
 import com.velocompanion.companion.pairing.PairingClient
 import com.velocompanion.companion.pairing.PairingPeer
@@ -64,13 +64,19 @@ class CompanionPairingGraph(context: Context) {
     private val linkSlot = LinkSlot<BleCompanionTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
 
-    private val _linkRefusal = MutableStateFlow<LinkStartFailure?>(null)
+    private val _linkRefusal = MutableStateFlow<LinkStartResult.Refused?>(null)
     private val _linkStage = MutableStateFlow<LinkState>(LinkState.Idle)
     private val _peer = MutableStateFlow<PairingPeer?>(null)
     private val _bond = MutableStateFlow(PeerBond.NONE)
 
-    /** Why the link did not start; `null` when the last attempt worked or none ran. */
-    val linkRefusal: StateFlow<LinkStartFailure?> = _linkRefusal.asStateFlow()
+    /**
+     * Why the link did not start; `null` when the last attempt worked or none ran.
+     *
+     * The refusal carries the platform code (`ScanCallback`), so the screen can
+     * name the reason and the diagnostics block can show the number instead of
+     * a bare «не удалось».
+     */
+    val linkRefusal: StateFlow<LinkStartResult.Refused?> = _linkRefusal.asStateFlow()
 
     /** Link stage for the onboarding steps: searching, connected or lost. */
     val linkStage: StateFlow<LinkState> = _linkStage.asStateFlow()
@@ -94,8 +100,22 @@ class CompanionPairingGraph(context: Context) {
     private var senderJob: Job? = null
     private var handshakeJob: Job? = null
 
+    /**
+     * The app's scan budget: the OS allows five scan starts per 30 s **per app**,
+     * so it outlives a single transport and every attempt sees the same window.
+     */
+    private val scanThrottle = ScanThrottle()
+
     /** `true` when a pair record exists; the screen uses it for its wording. */
     fun pairKnown(): Boolean = client.pairRecord() != null
+
+    /**
+     * The address the pair record holds, for the diagnostics line.
+     *
+     * Read from the record, not from the link: the rider's question is «какой
+     * адрес приложение ищет», and it has an answer even while nothing is found.
+     */
+    fun recordedAddress(): String? = store.load()?.peerAddress
 
     /** Monotonic milliseconds, the only clock the search window uses. */
     fun nowMillis(): Long = clock.nowMillis()
@@ -212,10 +232,11 @@ class CompanionPairingGraph(context: Context) {
                 permissions = permissions,
                 clock = clock,
                 expectedPeerAddress = { store.load()?.peerAddress },
+                scanThrottle = scanThrottle,
             )
             when (val result = candidate.startScan()) {
                 is LinkStartResult.Refused -> {
-                    _linkRefusal.value = result.cause
+                    _linkRefusal.value = result
                     candidate.stop()
                     null
                 }
@@ -230,6 +251,14 @@ class CompanionPairingGraph(context: Context) {
 
         startHandshakeTicker()
         watchJob = scope.launch {
+            launch {
+                // A scan the system refused after the start (`onScanFailed`)
+                // never reaches `startScan`'s return value: the screen would
+                // keep counting seconds of a search that is not running.
+                link.startFailure.collect { refused ->
+                    if (refused != null) _linkRefusal.value = refused
+                }
+            }
             launch {
                 link.state.collect { state ->
                     _linkStage.value = state
