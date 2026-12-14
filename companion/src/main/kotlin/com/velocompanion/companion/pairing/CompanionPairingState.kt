@@ -60,3 +60,31 @@ sealed interface CompanionDegradation {
 
     data object BluetoothUnavailable : CompanionDegradation
 }
+
+/**
+ * Что стало с нажатием «Подтвердить PIN» (E01-REQ-78, INV-5).
+ *
+ * `Boolean` здесь было дефектом: экран не мог сказать, почему кнопка ничего не
+ * сделала, и райдер оставался гадать. Каждое значение — то, что экран
+ * проговаривает рядом с полем.
+ */
+sealed interface PinSubmitResult {
+
+    /** `pair_request` собран и ушёл в линк: ждём `pair_reply`. */
+    data object Sent : PinSubmitResult
+
+    /** Связки нет или она ещё не `Live`: PIN отправлять некуда. */
+    data object NoLink : PinSubmitResult
+
+    /** Нет runtime-разрешений Bluetooth: сначала шаг 1 онбординга. */
+    data object MissingPermissions : PinSubmitResult
+
+    /** В поле не шесть цифр: это ошибка ввода, а не отказ пары. */
+    data object InvalidPin : PinSubmitResult
+
+    /**
+     * PIN не принят сейчас: окно закрыто, пара не подтверждена, отвечает чужой
+     * `primary` или кадр не встал в очередь.
+     */
+    data object NotAccepted : PinSubmitResult
+}

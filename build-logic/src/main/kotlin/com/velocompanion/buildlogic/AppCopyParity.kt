@@ -50,6 +50,13 @@ internal object AppCopyParity {
         pair("link/LinkSlot.kt", testSource = false),
         // Причина отказа линка — общий словарь, а не два разных набора значений.
         pair("link/LinkStartResult.kt", testSource = false),
+        // Тема и токены: экраны сопряжения обоих приложений — один продукт, и
+        // расхождение в палитре или кеглях обязано валить `check`, а не
+        // находиться глазами на двух телефонах (E02-REQ-07, DESIGN.md).
+        pair("ui/theme/VeloTokens.kt", testSource = false),
+        pair("ui/theme/Theme.kt", testSource = false),
+        pair("ui/theme/Contrast.kt", testSource = false),
+        pair("ui/theme/PlatformTypeface.kt", testSource = false),
     )
 
     /**

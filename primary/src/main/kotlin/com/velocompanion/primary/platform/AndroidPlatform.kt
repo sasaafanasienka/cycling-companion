@@ -17,7 +17,7 @@ import android.os.SystemClock
  * [PermissionState], [BluetoothStatus] или флагом возможности.
  */
 
-/** Возможности платформы: границы 28 (StrongBox), 31 (runtime BLE). */
+/** Возможности платформы: границы 28 (StrongBox), 31 (runtime BLE), 33 (уведомления). */
 class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
 
     private val adapter: BluetoothAdapter? =
@@ -34,18 +34,38 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
     override val supportsStrongBox: Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
+    /** API 33+: без `POST_NOTIFICATIONS` сервис не увидит райдер в шторке (E01-REQ-71). */
+    override val requiresNotificationPermission: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /**
+     * Порог `primary` — API 29 (INV-11, `minSdk` манифеста).
+     *
+     * Проверка «лишняя» по данным lint, и это осознанно: манифест не пускает
+     * приложение ниже 29, но контракт INV-11 требует, чтобы онбординг
+     * останавливался по собственному порогу, а не по обещанию. Флаг проверяется
+     * тестом на JVM с подделанными возможностями.
+     */
+    @SuppressLint("ObsoleteSdkInt")
+    override val meetsApiFloor: Boolean = Build.VERSION.SDK_INT >= MIN_SDK
+
     /** Чтение флага адаптера под `BLUETOOTH_CONNECT`; вызывающий уже спросил фасад. */
     @SuppressLint("MissingPermission")
     private fun adapterSupportsAdvertising(): Boolean =
         adapter?.isMultipleAdvertisementSupported == true
+
+    private companion object {
+        /** Ниже этого уровня `primary` не работает (E01-REQ-07, E01-REQ-79). */
+        const val MIN_SDK: Int = 29
+    }
 }
 
 /**
- * Разрешения BLE — только чтение состояния.
+ * Разрешения BLE и уведомлений: имена — из [RuntimePermissions], состояние — из
+ * `checkSelfPermission` (ADR-011, E01-REQ-71).
  *
- * Запрос и тексты «зачем» принадлежат онбордингу s06 (E01-REQ-70..81); здесь
- * фасад отвечает, что есть сейчас, чтобы экран сопряжения показал явный отказ,
- * а не пустой список устройств.
+ * Системный диалог показывает `PrimaryActivity`: `registerForActivityResult`
+ * принадлежит Activity, а фасад отвечает, чего не хватает до и после.
  */
 class AndroidPermissionGateway(
     private val context: Context,
@@ -53,33 +73,21 @@ class AndroidPermissionGateway(
 ) : PermissionGateway {
 
     override fun bleAccess(needed: Set<BleAccess>): PermissionState {
-        if (!capabilities.requiresBleRuntimePermissions) return PermissionState.Granted
-        val missing = needed.filter { access ->
-            permissionsFor(access).any { permission ->
-                context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
-            }
-        }.toSet()
+        val missing = missing(requiredPermissions(needed))
         return if (missing.isEmpty()) {
             PermissionState.Granted
         } else {
-            PermissionState.Denied(missing, "нет разрешений Bluetooth: ${missing.joinToString()}")
+            // Текст идёт райдеру, а не разработчику: имена разрешений платформы
+            // ему ничего не говорят, и они остаются в журнале, не на экране.
+            PermissionState.Denied(needed, "нет разрешения Bluetooth")
         }
     }
 
     override fun requiredPermissions(needed: Set<BleAccess>): List<String> =
-        needed.flatMap { permissionsFor(it) }.distinct()
+        RuntimePermissions.forBle(needed, capabilities)
 
-    @SuppressLint("InlinedApi")
-    private fun permissionsFor(access: BleAccess): List<String> = buildList {
-        if (!capabilities.requiresBleRuntimePermissions) return@buildList
-        when (access) {
-            BleAccess.SCAN -> add(android.Manifest.permission.BLUETOOTH_SCAN)
-            BleAccess.ADVERTISE -> add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
-            BleAccess.CONNECT -> add(android.Manifest.permission.BLUETOOTH_CONNECT)
-        }
-        if (capabilities.requiresLocationForScan && access == BleAccess.SCAN) {
-            add(android.Manifest.permission.ACCESS_FINE_LOCATION)
-        }
+    override fun missing(permissions: List<String>): List<String> = permissions.filter { permission ->
+        context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
     }
 }
 

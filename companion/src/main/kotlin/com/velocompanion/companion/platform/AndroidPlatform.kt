@@ -33,53 +33,61 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
     override val supportsStrongBox: Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
+    /**
+     * `companion` не показывает уведомлений в этой истории: зона уведомлений —
+     * E04, а foreground-сервис приходит с s07. Спрашивать нечего.
+     */
+    override val requiresNotificationPermission: Boolean = false
+
+    /**
+     * Порог `companion` — API 26 (INV-11, `minSdk` манифеста).
+     *
+     * Проверка «лишняя» по данным lint, и это осознанно: манифест не пускает
+     * приложение ниже 26, но контракт INV-11 требует, чтобы онбординг
+     * останавливался по собственному порогу, а не по обещанию. Флаг проверяется
+     * тестом на JVM с подделанными возможностями.
+     */
+    @SuppressLint("ObsoleteSdkInt")
+    override val meetsApiFloor: Boolean = Build.VERSION.SDK_INT >= MIN_SDK
+
     @SuppressLint("MissingPermission")
     private fun adapterSupportsAdvertising(): Boolean =
         adapter?.isMultipleAdvertisementSupported == true
+
+    private companion object {
+        /** Ниже этого уровня `companion` не работает (E01-REQ-06, E01-REQ-79). */
+        const val MIN_SDK: Int = 26
+    }
 }
 
-/** Разрешения поиска и подключения — только чтение состояния; запрос — s06. */
+/**
+ * Разрешения: только чтение состояния через [RuntimePermissions] — имена
+ * записаны в одном месте (E01-REQ-70, ADR-011).
+ *
+ * Системный диалог показывает `CompanionActivity`: `registerForActivityResult`
+ * принадлежит Activity, а фасад отвечает, чего не хватает до и после.
+ */
 class AndroidPermissionGateway(
     private val context: Context,
     private val capabilities: PlatformCapabilities,
 ) : PermissionGateway {
 
     override fun bleAccess(needed: Set<BleAccess>): PermissionState {
-        val missing = needed.filter { access ->
-            permissionsFor(access).any { permission ->
-                context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
-            }
-        }.toSet()
+        val missing = missing(requiredPermissions(needed))
         return if (missing.isEmpty()) {
             PermissionState.Granted
         } else {
-            PermissionState.Denied(missing, "нет разрешений Bluetooth: ${missing.joinToString()}")
+            // Текст идёт райдеру, а не разработчику: имена разрешений платформы
+            // ему ничего не говорят, и они остаются в журнале, не на экране.
+            PermissionState.Denied(needed, "нет разрешения Bluetooth")
         }
     }
 
     override fun requiredPermissions(needed: Set<BleAccess>): List<String> =
-        needed.flatMap { permissionsFor(it) }.distinct()
+        RuntimePermissions.forBle(needed, capabilities)
 
-    @SuppressLint("InlinedApi")
-    private fun permissionsFor(access: BleAccess): List<String> = buildList {
-        when (access) {
-            BleAccess.SCAN -> {
-                if (capabilities.requiresBleRuntimePermissions) {
-                    add(android.Manifest.permission.BLUETOOTH_SCAN)
-                }
-                if (capabilities.requiresLocationForScan) {
-                    add(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                }
-            }
-
-            BleAccess.ADVERTISE -> if (capabilities.requiresBleRuntimePermissions) {
-                add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
-            }
-
-            BleAccess.CONNECT -> if (capabilities.requiresBleRuntimePermissions) {
-                add(android.Manifest.permission.BLUETOOTH_CONNECT)
-            }
-        }
+    override fun missing(permissions: List<String>): List<String> = permissions.filter { permission ->
+        context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
     }
 }
 

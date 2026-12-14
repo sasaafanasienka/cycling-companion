@@ -6,15 +6,19 @@ import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.LinkSlot
 import com.velocompanion.primary.link.LinkStartFailure
 import com.velocompanion.primary.link.LinkStartResult
+import com.velocompanion.primary.onboarding.primaryRequiredPermissions
 import com.velocompanion.primary.pairing.PairingAudit
 import com.velocompanion.primary.pairing.PairingCoordinator
+import com.velocompanion.primary.pairing.PairingState
 import com.velocompanion.primary.pairing.SecureEphemeralKeySource
 import com.velocompanion.primary.pairing.SecurePinSource
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
 import com.velocompanion.primary.platform.AndroidPermissionGateway
 import com.velocompanion.primary.platform.AndroidPlatformCapabilities
 import com.velocompanion.primary.platform.BleAccess
+import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.DeviceIdentity
+import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.SystemMonotonicClock
 import com.velocompanion.primary.platform.keystore.AndroidPairingStore
 import com.velocompanion.protocol.Frame
@@ -79,6 +83,37 @@ class PrimaryPairingGraph(context: Context) {
         refreshPlatformStatus()
         startSender()
         openLink()
+    }
+
+    /** Возможности платформы: порог API и требование разрешений (INV-11, ADR-011). */
+    val platformCapabilities: PlatformCapabilities get() = capabilities
+
+    /** Имена разрешений, которые спрашивает шаг 1 (E01-REQ-71). */
+    fun onboardingPermissions(): List<String> = primaryRequiredPermissions(capabilities)
+
+    /** Каких runtime-разрешений не хватает прямо сейчас. */
+    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
+
+    /** Состояние адаптера на сейчас: шаг 2 пересчитывается при каждом возврате. */
+    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
+
+    /**
+     * Сколько осталось от окна сопряжения (E01-REQ-44).
+     *
+     * Считается по монотонным часам: райдер видит таймер, а не «окно открыто».
+     */
+    fun remainingWindowMillis(): Long {
+        val state = coordinator.state.value
+        return if (state is PairingState.WindowOpen) {
+            (state.expiresAtMillis - clock.nowMillis()).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+    }
+
+    /** Перечитать платформу: разрешения и адаптер (возврат из настроек). */
+    fun refresh() {
+        refreshPlatformStatus()
     }
 
     /**

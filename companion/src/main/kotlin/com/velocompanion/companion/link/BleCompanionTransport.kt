@@ -73,6 +73,28 @@ sealed interface CompanionBondState {
 }
 
 /**
+ * Что стало с нажатием «Сопрячь телефоны» (E01-REQ-80).
+ *
+ * Спаривание инициирует райдер кнопкой: приложение не подсовывает системный
+ * диалог само (ADR-006, E01-REQ-50). Поэтому у попытки есть явный исход, и
+ * экран говорит, что делать дальше, вместо молчания.
+ */
+sealed interface BondRequestResult {
+
+    /** `createBond()` принят: ОС показывает системный диалог. */
+    data object Requested : BondRequestResult
+
+    /** Ещё не найден основной телефон: спаривать нечего. */
+    data object NoPeer : BondRequestResult
+
+    /** Нет `BLUETOOTH_CONNECT`: сначала шаг разрешений. */
+    data object MissingPermissions : BondRequestResult
+
+    /** ОС отказала в запуске спаривания (стек занят, адаптер выключился). */
+    data object Refused : BondRequestResult
+}
+
+/**
  * `FrameTransport` поверх GATT-клиента `companion` (INV-1, INV-12, E01-REQ-42).
  *
  * Шов s03 не меняется: снаружи те же `state`/`incoming`/`send`/`close`. Внутри:
@@ -128,6 +150,14 @@ class BleCompanionTransport(
     private var scanner: BluetoothLeScanner? = null
     private var selector: PeerSelector = PeerSelector(null)
     private var gatt: BluetoothGatt? = null
+
+    /**
+     * Устройство, найденное сканом, до и после подключения.
+     *
+     * Нужно кнопке «Сопрячь телефоны»: `createBond()` вызывается по нажатию
+     * райдера, а адрес есть уже на первом результате скана — до `gatt`.
+     */
+    private var foundDevice: BluetoothDevice? = null
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
     private var configurationDescriptor: BluetoothGattDescriptor? = null
     private var messageId: Int = 0
@@ -180,6 +210,7 @@ class BleCompanionTransport(
         scanner = null
         gatt?.close()
         gatt = null
+        foundDevice = null
         unregisterBondReceiver()
         writerJob?.cancel()
         writerJob = null
@@ -191,6 +222,30 @@ class BleCompanionTransport(
     override suspend fun close() {
         stop()
         scope.cancel()
+    }
+
+    /**
+     * Системное спаривание по нажатию райдера (E01-REQ-80, ADR-006).
+     *
+     * Раньше здесь был только текст «нужно спаривание»: райдер должен был сам
+     * догадаться уйти в настройки. Теперь кнопка вызывает `createBond()` у
+     * найденного устройства, а состояние `Bonding` показывает, что диалог ОС
+     * уже на экране. Автоматического вызова нет ни на одном пути.
+     */
+    @SuppressLint("MissingPermission")
+    fun createBond(): BondRequestResult {
+        if (permissions.bleAccess(setOf(BleAccess.CONNECT)) !is PermissionState.Granted) {
+            return BondRequestResult.MissingPermissions
+        }
+        val device = gatt?.device ?: foundDevice ?: return BondRequestResult.NoPeer
+        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            _bond.value = CompanionBondState.Bonded
+            return BondRequestResult.Requested
+        }
+        val started = runCatching { device.createBond() }.getOrDefault(false)
+        if (!started) return BondRequestResult.Refused
+        _bond.value = CompanionBondState.Bonding
+        return BondRequestResult.Requested
     }
 
     private fun scanFilters(): List<ScanFilter> = listOf(
@@ -213,6 +268,7 @@ class BleCompanionTransport(
             if (!selector.accepts(result.device.address)) return
             scanner?.stopScan(this)
             scanner = null
+            foundDevice = result.device
             connect(result.device)
         }
 

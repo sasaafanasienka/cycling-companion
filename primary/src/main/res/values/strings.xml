@@ -1,28 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Velocompanion primary</string>
-    <!-- Заглушка экрана-оболочки; настоящие строки поездки приходят с E02. -->
-    <string name="shell_placeholder">Экран поездки появится в E02</string>
 
-    <string name="pairing_title">Сопряжение</string>
-    <string name="pairing_hint">Откройте окно сопряжения и введите этот PIN на телефоне на руле. Окно живёт %1$d мин, три отказа закрывают его.</string>
+    <!-- Онбординг доступа (s06): шесть шагов, PIN и строка special access. -->
+    <string name="onboarding_title">Сопряжение</string>
+    <string name="onboarding_intro">Шесть шагов. Здесь — PIN и кнопки, на руле — поиск и подтверждение.</string>
+
+    <string name="step_permissions">Разрешения</string>
+    <string name="step_bluetooth">Bluetooth включён</string>
+    <string name="step_open_window">Открыть окно сопряжения</string>
+    <string name="step_system_pairing">Сопрячь телефоны</string>
+    <string name="step_enter_pin">Ввести PIN на руле</string>
+    <string name="step_paired">Пара подтверждена</string>
+    <string name="step_status_done">готово</string>
+    <string name="step_status_current">сейчас</string>
+    <string name="step_status_pending">потом</string>
+
+    <!-- Одна причина на состояние: строка шага объясняет, кнопка уточняет отказ. -->
+    <string name="notice_permission_missing">Нужно разрешить объявление сервиса и подключение — иначе руль не увидит этот телефон.</string>
+    <string name="notice_permission_denied_for_good">Разрешения выключены в настройках. Откройте настройки приложения и включите их вручную.</string>
+    <string name="notice_bluetooth_off">Bluetooth выключен. Включите его — без него руль не найдёт телефон.</string>
+    <string name="notice_no_adapter">В этом телефоне нет Bluetooth: сопряжение невозможно. Остальные экраны работают.</string>
+    <string name="notice_window_not_open">Откройте окно сопряжения: появится PIN на пять минут.</string>
+    <string name="notice_window_expired">Окно истекло. Откройте его заново.</string>
+    <string name="notice_window_closed">Окно закрыто после %1$d отказов. Открыть заново может только райдер.</string>
+    <string name="notice_system_pairing">Спаривать нужно в настройках Bluetooth: нажмите кнопку и подтвердите запрос на обоих телефонах. Затем введите PIN с этого экрана на руле.</string>
+    <string name="notice_enter_pin">Введите этот PIN на телефоне на руле.</string>
+    <string name="notice_pair_again">Нужно сопряжение заново: номер сессии сброшен.</string>
+    <string name="notice_foreign_peer">Подключился другой телефон: его доказательство пары не принимается, текущая пара сохранена.</string>
+    <string name="notice_paired">Пара подтверждена, PIN больше не нужен.</string>
+
+    <string name="action_request_permissions">Разрешить</string>
+    <string name="action_open_app_settings">Открыть настройки приложения</string>
+    <string name="action_enable_bluetooth">Включить Bluetooth</string>
+    <string name="action_open_bluetooth_settings">Открыть настройки Bluetooth</string>
+    <string name="action_start_window">Открыть окно сопряжения</string>
+
+    <string name="unsupported_device">Этот телефон слишком старый: нужно Android 10 или новее.</string>
+    <string name="window_remaining">Окно открыто ещё %1$s</string>
     <string name="pairing_pin_label">PIN на экране руля</string>
-    <string name="pairing_window_open">Окно открыто ещё на %1$d мин</string>
-    <string name="pairing_window_expired">Окно истекло — откройте его заново</string>
-    <string name="pairing_window_closed">Окно закрыто после %1$d отказов. Открыть заново может только райдер</string>
-    <string name="pairing_failures">Отклонённых попыток: %1$d</string>
-    <string name="pairing_paired">Пара подтверждена, PIN больше не нужен</string>
-    <string name="pairing_pair_again">Нужно сопряжение заново: номер сессии сброшен</string>
-    <string name="pairing_foreign_peer">Подключился другой телефон: доказательство пары от него не принимается, текущая пара сохранена</string>
-    <string name="pairing_open_window">Открыть окно сопряжения</string>
-
-    <string name="degradation_permission">Сопряжение недоступно: %1$s</string>
-    <string name="degradation_bluetooth_off">Bluetooth выключен — включите его в настройках</string>
-    <string name="degradation_bluetooth_unavailable">Bluetooth недоступен на этом устройстве</string>
-
-    <string name="link_refused_permission">Нет разрешения на объявление BLE-сервиса</string>
-    <string name="link_refused_bluetooth_off">Bluetooth выключен</string>
-    <string name="link_refused_no_adapter">Нет Bluetooth-адаптера</string>
-    <string name="link_refused_no_advertiser">Это устройство не умеет объявлять BLE-сервис</string>
-    <string name="link_refused_start">Не удалось поднять GATT-сервер</string>
 </resources>

@@ -16,6 +16,13 @@
       кадров. На API 31+ это runtime-разрешения ADVERTISE/CONNECT, до 31 —
       установочные BLUETOOTH/BLUETOOTH_ADMIN; доступ спрашивается через
       PermissionGateway, а не «на месте» (ADR-011).
+
+      Уведомления (s06): только `POST_NOTIFICATIONS` — обычное runtime-разрешение
+      с API 33 (E01-REQ-71). Слушатель уведомлений здесь НЕ объявлен (решение
+      2026-12-13): `NotificationListenerService` относится к категории
+      чувствительных доступов, из-за которой установщик отказывает в установке
+      APK из неизвестного источника, а сам конвейер уведомлений — история E04.
+      Слушатель, экран special access и строка онбординга приезжают вместе с ним.
     -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
@@ -25,6 +32,7 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"

@@ -23,6 +23,9 @@ class DebugRideInitializer : ContentProvider() {
                 versionIncompatible = options.versionIncompatible,
             )
         }
+        // Экран сопряжения тоже получает debug-сценарии: на эмуляторе нет BLE,
+        // и состояния PIN иначе не снять (s06).
+        DebugOnboardingScenario.register()
         return true
     }
 

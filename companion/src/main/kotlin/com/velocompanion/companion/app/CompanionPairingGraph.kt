@@ -3,19 +3,26 @@ package com.velocompanion.companion.app
 import android.content.Context
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.BleCompanionTransport
+import com.velocompanion.companion.link.BondRequestResult
 import com.velocompanion.companion.link.CompanionBondState
 import com.velocompanion.companion.link.LinkSlot
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
+import com.velocompanion.companion.onboarding.requiredPermissions
 import com.velocompanion.companion.pairing.PairingAudit
 import com.velocompanion.companion.pairing.PairingClient
+import com.velocompanion.companion.pairing.PairingLimits
+import com.velocompanion.companion.pairing.PinSubmitResult
 import com.velocompanion.companion.pairing.SecureEphemeralKeySource
 import com.velocompanion.companion.pairing.SecureNonceSource
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.BleAccess
+import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.DeviceIdentity
+import com.velocompanion.companion.platform.PermissionState
+import com.velocompanion.companion.platform.PlatformCapabilities
 import com.velocompanion.companion.platform.SystemMonotonicClock
 import com.velocompanion.companion.platform.keystore.AndroidPairingStore
 import com.velocompanion.protocol.Frame
@@ -42,6 +49,10 @@ import kotlinx.coroutines.launch
  * Все отправки идут через один канал и одного отправителя, поэтому `hello`,
  * `pair_request` и `pair_proof` не обгоняют друг друга (F-16). Потеря связи
  * освобождает слот: следующий поиск создаёт новый транспорт (F-5).
+ *
+ * Онбординг s06 видит наружу ровно то, что ему нужно для шагов: стадию линка,
+ * адрес найденного `primary`, OS-bond и исход нажатий. Модель экрана остаётся
+ * чистой (`onboarding/CompanionOnboarding.kt`), а здесь — только платформа.
  */
 class CompanionPairingGraph(context: Context) {
 
@@ -58,12 +69,23 @@ class CompanionPairingGraph(context: Context) {
 
     private val _linkRefusal = MutableStateFlow<LinkStartFailure?>(null)
     private val _bond = MutableStateFlow<CompanionBondState>(CompanionBondState.Unknown)
+    private val _linkStage = MutableStateFlow<LinkState>(LinkState.Idle)
+    private val _peerAddress = MutableStateFlow<String?>(null)
 
     /** Почему линк не поднялся; `null` — попытка удалась или ещё не было. */
     val linkRefusal: StateFlow<LinkStartFailure?> = _linkRefusal.asStateFlow()
 
     /** Состояние OS-bond: именно оно объясняет «нужно сопряжение снова» (E01-REQ-50). */
     val bond: StateFlow<CompanionBondState> = _bond.asStateFlow()
+
+    /** Стадия линка для шагов онбординга (E01-REQ-80): идёт поиск или уже связь. */
+    val linkStage: StateFlow<LinkState> = _linkStage.asStateFlow()
+
+    /** Адрес найденного `primary`; `null` — ещё не нашли (шаг 3). */
+    val peerAddress: StateFlow<String?> = _peerAddress.asStateFlow()
+
+    /** Возможности платформы: порог API и требование runtime-разрешений (INV-11). */
+    val platformCapabilities: PlatformCapabilities get() = capabilities
 
     /**
      * Аудит пока никуда не пишется: журнал — история s09. Интерфейс уже отдаёт
@@ -126,19 +148,55 @@ class CompanionPairingGraph(context: Context) {
     }
 
     /**
-     * PIN с экрана `primary`.
+     * Каких runtime-разрешений не хватает прямо сейчас (E01-REQ-70).
      *
-     * `false` значит «ничего не началось»: линка нет, связь не `Live` или канал
-     * не принял кадр. Проверки стоят **до** `client.submitPin`, иначе клиент уже
-     * перевёл бы состояние в «сопряжение идёт», а экран показывал бы прогресс
-     * без линка (N-5, INV-5).
+     * Список читается при каждом `onResume`, поэтому возврат из системных
+     * настроек сразу виден на экране.
      */
-    fun submitPin(pin: String): Boolean {
-        val link = linkSlot.link ?: return false
-        if (link.state.value !is LinkState.Live) return false
+    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
+
+    /** Имена разрешений, которые спрашивает шаг 1: поиск и подключение. */
+    fun onboardingPermissions(): List<String> = requiredPermissions(capabilities)
+
+    /** Состояние адаптера на сейчас: шаг 2 пересчитывается при каждом возврате. */
+    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
+
+    /** Перечитать платформу: разрешения и адаптер. */
+    fun refresh() {
+        refreshPlatformStatus()
+    }
+
+    /**
+     * PIN с экрана `primary` (E01-REQ-43, E01-REQ-78).
+     *
+     * Возвращает **причину**, а не `Boolean`: нет связки, нет разрешений, не тот
+     * ввод или окно закрыто — разные советы райдеру, и экран обязан их назвать
+     * (INV-5).
+     */
+    fun submitPin(pin: String): PinSubmitResult {
+        if (permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT)) is PermissionState.Denied) {
+            return PinSubmitResult.MissingPermissions
+        }
+        val link = linkSlot.link ?: return PinSubmitResult.NoLink
+        if (link.state.value !is LinkState.Live) return PinSubmitResult.NoLink
+        if (pin.length != PairingLimits.PIN_DIGITS || pin.any { !it.isDigit() }) {
+            return PinSubmitResult.InvalidPin
+        }
         val frames = client.submitPin(pin, clock.nowMillis())
-        if (frames.isEmpty()) return false
-        return frames.all { outbound.trySend(it).isSuccess }
+        if (frames.isEmpty()) return PinSubmitResult.NotAccepted
+        if (!frames.all { outbound.trySend(it).isSuccess }) return PinSubmitResult.NotAccepted
+        return PinSubmitResult.Sent
+    }
+
+    /**
+     * Кнопка «Сопрячь телефоны» (E01-REQ-80): системное спаривание по нажатию.
+     *
+     * Автоматического вызова нет ни на одном пути: райдер нажимает — ОС
+     * показывает диалог.
+     */
+    fun requestBond(): BondRequestResult {
+        val link = linkSlot.link ?: return BondRequestResult.NoPeer
+        return link.createBond()
     }
 
     fun stop() {
@@ -162,6 +220,7 @@ class CompanionPairingGraph(context: Context) {
             permissions = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT)),
             bluetooth = bluetooth.status(),
         )
+        linkSlot.link?.let { link -> _linkStage.value = link.state.value }
     }
 
     private fun startSender() {
@@ -195,6 +254,7 @@ class CompanionPairingGraph(context: Context) {
 
                 LinkStartResult.Started -> {
                     _linkRefusal.value = null
+                    _linkStage.value = candidate.state.value
                     candidate
                 }
             }
@@ -203,6 +263,7 @@ class CompanionPairingGraph(context: Context) {
         watchJob = scope.launch {
             launch {
                 link.state.collect { state ->
+                    _linkStage.value = state
                     when (state) {
                         is LinkState.Live -> {
                             // Связь состоялась: следующий поиск снова пиннится по
@@ -213,6 +274,7 @@ class CompanionPairingGraph(context: Context) {
 
                         is LinkState.Lost -> {
                             client.onLinkLost()
+                            _peerAddress.value = null
                             releaseLink(link)
                         }
 
@@ -227,7 +289,10 @@ class CompanionPairingGraph(context: Context) {
                 }
             }
             launch {
-                link.peerAddress.collect { address -> client.onPeerAddress(address) }
+                link.peerAddress.collect { address ->
+                    _peerAddress.value = address
+                    client.onPeerAddress(address)
+                }
             }
             launch { link.bond.collect { state -> onBondChanged(state) } }
         }

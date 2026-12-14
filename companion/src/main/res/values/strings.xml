@@ -1,39 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Velocompanion companion</string>
-    <!-- Заглушка экрана-оболочки; настоящие строки поездки живут в RideCopy. -->
-    <string name="shell_placeholder">Экран поездки появится в E02</string>
     <string name="ride_open">Экран поездки</string>
 
-    <string name="pairing_title">Сопряжение</string>
-    <string name="pairing_intro">Сначала телефон предложит системное спаривание, потом введите шесть цифр с экрана основного телефона.</string>
+    <!-- Онбординг доступа (s06): шесть шагов, каждый с кнопкой (E01-REQ-80). -->
+    <string name="onboarding_title">Сопряжение</string>
+    <string name="onboarding_intro">Шесть шагов. На каждом — кнопка, которая делает нужное.</string>
+
+    <string name="step_permissions">Разрешения</string>
+    <string name="step_bluetooth">Bluetooth включён</string>
+    <string name="step_find_phone">Найти основной телефон</string>
+    <string name="step_pair_phones">Сопрячь телефоны</string>
+    <string name="step_enter_pin">Ввести PIN</string>
+    <string name="step_confirmed">Пара подтверждена</string>
+    <string name="step_status_done">готово</string>
+    <string name="step_status_current">сейчас</string>
+    <string name="step_status_pending">потом</string>
+
+    <!-- Одна причина на состояние: строка шага объясняет, кнопка уточняет отказ. -->
+    <string name="notice_permission_missing">Нужно разрешить поиск и подключение по Bluetooth — иначе телефон не увидит основной.</string>
+    <string name="notice_permission_denied_for_good">Разрешения выключены в настройках. Откройте настройки приложения и включите их вручную.</string>
+    <string name="notice_bluetooth_off">Bluetooth выключен. Включите его — без него поиск не работает.</string>
+    <string name="notice_no_adapter">В этом телефоне нет Bluetooth: сопряжение невозможно. Остальные экраны работают.</string>
+    <string name="notice_searching">Ищу основной телефон. Держите телефоны рядом.</string>
+    <string name="notice_not_found">Пока не нашёл. Нажмите «Найти основной телефон».</string>
+    <string name="notice_scan_failed">Не удалось начать поиск. Нажмите «Найти основной телефон» ещё раз.</string>
+    <string name="notice_peer_found">Основной телефон рядом. Дальше — системное спаривание.</string>
+    <string name="notice_bond_required">Нажмите «Сопрячь телефоны»: система спросит подтверждение на обоих телефонах.</string>
+    <string name="notice_bonding">Система спаривает телефоны. Подтвердите запрос на обоих телефонах.</string>
+    <string name="notice_pin_entry">Введите шесть цифр с экрана основного телефона.</string>
+    <string name="notice_wrong_pin">PIN не подошёл. Осталось попыток: %1$d</string>
+    <string name="notice_pairing">Сопряжение идёт, отказов: %1$d</string>
+    <string name="notice_window_closed">Окно сопряжения на основном телефоне закрыто. Откройте его заново.</string>
+    <string name="notice_not_confirmed">Пара не подтверждена после трёх отказов. Откройте окно заново.</string>
+    <string name="notice_pair_again">Система потеряла спаривание. Сопрягите телефоны заново.</string>
+    <string name="notice_foreign_peer">Отвечает другой телефон — это не ваша пара.</string>
+    <string name="notice_paired">Пара подтверждена. PIN больше не нужен.</string>
+
+    <string name="action_request_permissions">Разрешить</string>
+    <string name="action_open_app_settings">Открыть настройки приложения</string>
+    <string name="action_enable_bluetooth">Включить Bluetooth</string>
+    <string name="action_open_bluetooth_settings">Открыть настройки Bluetooth</string>
+    <string name="action_pair_phones">Сопрячь телефоны</string>
+    <string name="action_find_phone">Найти основной телефон</string>
+    <string name="action_submit_pin">Подтвердить PIN</string>
+
+    <string name="block_needs_peer">Сначала найдите основной телефон</string>
+    <string name="block_needs_bond">Ждём ответа основного телефона</string>
+
+    <string name="pin_result_sent">PIN отправлен, ждём ответа основного телефона.</string>
+    <string name="pin_result_no_link">Отправлять некуда: связи нет. Нажмите «Найти основной телефон».</string>
+    <string name="pin_result_missing_permissions">Нет разрешений. Вернитесь к шагу 1 и нажмите «Разрешить».</string>
+    <string name="pin_result_invalid">Нужно ровно шесть цифр.</string>
+    <string name="pin_result_not_accepted">Сейчас PIN не принимается: окно закрыто или отвечает другой телефон.</string>
+
+    <string name="unsupported_device">Этот телефон слишком старый: нужно Android 8 или новее.</string>
+    <string name="bond_refused_no_peer">Сначала найдите основной телефон.</string>
+    <string name="bond_refused_no_permission">Нет разрешения на спаривание. Выдайте разрешения на шаге 1.</string>
+    <string name="bond_refused">Система не начала спаривание. Откройте настройки Bluetooth.</string>
+
     <string name="pairing_pin_field">PIN с основного телефона</string>
-    <string name="pairing_pin_submit">Подтвердить PIN</string>
-    <string name="pairing_search">Найти основной телефон</string>
-
-    <string name="pairing_state_idle">Связи нет — нажмите «Найти основной телефон»</string>
-    <string name="pairing_state_scanning">Ищу основной телефон…</string>
-    <string name="pairing_state_bond">Нужно системное спаривание</string>
-    <string name="pairing_state_pin_entry">Введите PIN с экрана основного телефона</string>
-    <string name="pairing_state_in_progress">Сопряжение идёт, отказов: %1$d</string>
-    <string name="pairing_state_paired">Пара подтверждена, сессия %1$d</string>
-    <string name="pairing_state_wrong_pin">PIN не подошёл, осталось попыток: %1$d</string>
-    <string name="pairing_state_window_closed">Окно на основном телефоне закрыто — откройте его заново</string>
-    <string name="pairing_state_not_confirmed">Пара не подтверждена: три отказа. Откройте окно на основном телефоне заново</string>
-    <string name="pairing_state_pair_again">Нужно сопряжение снова: система потеряла спаривание</string>
-    <string name="pairing_state_foreign_peer">Отвечает другой основной телефон: доказательство не отправлено, текущая пара сохранена</string>
-
-    <string name="pairing_bond_bonding">Система спаривает телефоны…</string>
-    <string name="pairing_bond_required">Нужно спаривание, иначе кадры не пройдут</string>
-    <string name="pairing_bond_required_encrypted">Система отклонила запись до шифрования — нужно спаривание</string>
-
-    <string name="degradation_permission">Связка недоступна: %1$s</string>
-    <string name="degradation_bluetooth_off">Bluetooth выключен — включите его в настройках</string>
-    <string name="degradation_bluetooth_unavailable">Bluetooth недоступен на этом устройстве</string>
-
-    <string name="link_refused_permission">Нет разрешений на поиск BLE-устройств</string>
-    <string name="link_refused_bluetooth_off">Bluetooth выключен</string>
-    <string name="link_refused_no_adapter">Нет Bluetooth-адаптера</string>
-    <string name="link_refused_no_advertiser">Устройство не поддерживает нужный режим BLE</string>
-    <string name="link_refused_start">Не удалось начать поиск основного телефона</string>
 </resources>
