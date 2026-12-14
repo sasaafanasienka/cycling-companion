@@ -1,11 +1,16 @@
 package com.velocompanion.protocol
 
 /**
- * Канонический реестр кадров v1 (AD-4, AD-5, E01-REQ-17).
+ * Canonical frame registry of schema v2 (AD-4, AD-5, ADR-005).
  *
- * Номер типа выдаётся один раз и не переиспользуется. Раскладки и точные длины —
- * в `protocol/SCHEMA-v1.md`; здесь только то, что нужно кодеку и фрагментатору:
- * код, максимальная длина кадра и признак bulk-класса.
+ * A type number is issued once and never reused. Layouts and exact lengths live
+ * in `protocol/SCHEMA-v2.md`; this enum carries only what the codec and the
+ * fragmenter need: the code, the maximum frame length and the bulk flag.
+ *
+ * v2 removed `pair_request` (`0x30`), `pair_reply` (`0x31`) and `pair_proof`
+ * (`0x32`) together with the in-app PIN ceremony: pairing is the Android system
+ * bond, and the app only checks identity by the BLE address and `hello.deviceId`
+ * (ADR-006, OQ-14, INV-20). Those type bytes stay retired and are never reused.
  */
 enum class FrameType(
     val code: Int,
@@ -24,32 +29,31 @@ enum class FrameType(
     MEDIA_METADATA(0x12, "media_metadata", 180, null, true),
     MEDIA_COMMAND(0x20, "media_command", 6, 6, false),
     RIDE_CONTROL(0x21, "ride_control", 5, 5, false),
-    PAIR_REQUEST(0x30, "pair_request", 79, 79, true),
-    PAIR_REPLY(0x31, "pair_reply", 78, 78, true),
-    PAIR_PROOF(0x32, "pair_proof", 32, 32, true),
     ;
 
-    /** Максимум полезной нагрузки: длина кадра минус четырёхбайтный заголовок. */
+    /** Maximum payload: frame length minus the four-byte header. */
     val maxPayloadBytes: Int get() = maxFrameBytes - FRAME_HEADER_BYTES
+
+    val hasFixedLength: Boolean get() = fixedFrameBytes != null
 
     companion object {
         const val FRAME_HEADER_BYTES: Int = 4
 
         /**
-         * Фрагментный заголовок внутри payload: `[messageId:u8][fragmentIndex:u8]`.
-         * Единственное определение этих двух байт на весь модуль (ADR-004).
+         * Fragment header inside the payload: `[messageId:u8][fragmentIndex:u8]`.
+         * The single definition of those two bytes for the whole module (ADR-004).
          */
         const val FRAGMENT_HEADER_BYTES: Int = 2
 
-        /** Потолок кадра и собранного сообщения (E01-REQ-21). */
+        /** Frame and assembled-message ceiling (ADR-004). */
         const val MESSAGE_CEILING_BYTES: Int = 180
 
-        /** Больше фрагментов v1 не существует (ADR-004). */
+        /** v2 never has more fragments than this (ADR-004). */
         const val MAX_FRAGMENTS: Int = 16
+
+        /** Type bytes retired with v1; kept here so nobody reuses them by accident. */
+        val RETIRED_CODES: Set<Int> = setOf(0x30, 0x31, 0x32)
 
         fun fromCode(code: Int): FrameType? = entries.firstOrNull { it.code == code }
     }
 }
-
-/** Признак класса кадра для кодека и фрагментатора. */
-val FrameType.hasFixedLength: Boolean get() = fixedFrameBytes != null

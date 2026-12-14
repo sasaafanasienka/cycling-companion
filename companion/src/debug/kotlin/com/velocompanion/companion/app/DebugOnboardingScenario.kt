@@ -1,51 +1,60 @@
 package com.velocompanion.companion.app
 
-import com.velocompanion.companion.onboarding.BondStage
 import com.velocompanion.companion.onboarding.CompanionOnboardingInput
 import com.velocompanion.companion.onboarding.CompanionOnboardingState
 import com.velocompanion.companion.onboarding.OnboardingDemo
 import com.velocompanion.companion.onboarding.companionOnboarding
 import com.velocompanion.companion.pairing.CompanionPairingState
-import com.velocompanion.companion.pairing.PinSubmitResult
+import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.PlatformCapabilities
 
 /**
- * Debug-сценарии экрана сопряжения: только debug-сборка.
+ * Debug scenarios of the pairing screen: debug build only.
  *
- * На эмуляторе нет BLE, поэтому состояния «PIN введён» и «PIN не подошёл» руками
- * не получить. Сценарий собирает те же значения, из которых живёт настоящий
- * экран, и передаёт их через [OnboardingDemo]; в release этого класса нет и
- * сценария не существует.
+ * The emulator has no BLE, so "searching with seconds", "waiting for the
+ * primary", "connected" and "this is another phone" cannot be reached by hand.
+ * A scenario builds the same values the real screen lives on and hands them over
+ * through [OnboardingDemo]; in release this class does not exist and no scenario
+ * can be requested.
  */
 object DebugOnboardingScenario {
 
-    /** Регистрация в debug-провайдере до старта UI. */
+    /** Registration in the debug provider, before the UI starts. */
     fun register() {
         OnboardingDemo.register { name -> scenario(name) }
     }
 
     private fun scenario(name: String): OnboardingDemo.Scenario? = when (name) {
-        // PIN введён, нажат, ответа ещё нет: строка шага — приглашение ввести PIN,
-        // исход нажатия — строка рядом с кнопкой.
-        "pin" -> enterPin(
-            pairing = CompanionPairingState.PinEntry,
-            result = PinSubmitResult.Sent,
+        // The search is running: the step line counts seconds and there is no
+        // search button at all (R47, R48).
+        "searching" -> ready(
+            pairing = CompanionPairingState.Searching(startedAtMillis = 0L),
+            nowMillis = SEARCHING_SECONDS * 1_000L,
         )
 
-        // PIN не подошёл: одна причина — в строке шага, вместе со счётчиком.
-        "wrong_pin" -> enterPin(
-            pairing = CompanionPairingState.WrongPin(attemptsLeft = 2),
-            result = null,
-        )
+        // Found, and the ball is on the primary: the rider pairs there (R43).
+        "waiting" -> ready(pairing = CompanionPairingState.WaitingForBond(DEMO_PEER))
+
+        // The identity check passed: the stream is open.
+        "connected" -> ready(pairing = CompanionPairingState.Connected(DEMO_PEER))
+
+        // Another phone answered under the recorded pair (INV-20).
+        "identity" -> ready(pairing = CompanionPairingState.IdentityMismatch(DEMO_PEER))
+
+        // The handshake went unanswered: the way out of "checking your phone…".
+        "no_response" -> ready(pairing = CompanionPairingState.NoResponse(DEMO_PEER))
+
+        // The two builds speak different schema majors (ADR-005).
+        "version" -> ready(pairing = CompanionPairingState.VersionMismatch)
 
         else -> null
     }
 
-    /** Состояние считает та же модель, что и на устройстве, — без подделки текста. */
-    private fun enterPin(
+    /** The same model the device runs, with no text faked by hand. */
+    private fun ready(
         pairing: CompanionPairingState,
-        result: PinSubmitResult?,
+        nowMillis: Long? = null,
     ): OnboardingDemo.Scenario {
         val state = companionOnboarding(
             CompanionOnboardingInput(
@@ -54,33 +63,30 @@ object DebugOnboardingScenario {
                 permissionsAsked = true,
                 rationaleVisible = false,
                 bluetooth = BluetoothStatus.ON,
-                peerAddress = DEMO_PEER_ADDRESS,
-                searching = false,
-                bond = BondStage.Bonded,
-                pairing = pairing,
-                pinResult = result,
+                state = pairing,
+                nowMillis = nowMillis ?: 0L,
+                scanFailed = false,
             ),
         )
         return OnboardingDemo.Scenario(
             state = state as CompanionOnboardingState.Ready,
             pairing = pairing,
-            pinInput = DEMO_PIN,
+            nowMillis = nowMillis,
         )
     }
 
-    /** Возможности эмулятора, на котором снимаются скриншоты: API 31+ и не ниже порога. */
+    /** Emulator capabilities: API 31+ and above the app's own floor. */
     private object DemoCapabilities : PlatformCapabilities {
         override val requiresBleRuntimePermissions: Boolean = true
         override val requiresLocationForScan: Boolean = false
         override val supportsLeAdvertising: Boolean = true
-        override val supportsStrongBox: Boolean = true
         override val requiresNotificationPermission: Boolean = false
         override val meetsApiFloor: Boolean = true
     }
 
-    /** Шесть цифр для показа в поле; значение не секрет, потому что демонстрационное. */
-    private const val DEMO_PIN: String = "123456"
+    /** Seconds the frozen search shows; a real search would keep counting. */
+    private const val SEARCHING_SECONDS: Long = 7L
 
-    /** Адрес пира для подписи шагов; настоящий адрес на эмуляторе не появится. */
-    private const val DEMO_PEER_ADDRESS: String = "AA:BB:CC:DD:EE:FF"
+    /** The peer for the demo lines: no real address appears on an emulator. */
+    private val DEMO_PEER: PairingPeer = PairingPeer(address = "AA:BB:CC:DD:EE:FF", name = "Pixel 9")
 }

@@ -3,9 +3,9 @@ tracker_id: ""
 type: epic
 title: "Link and session"
 parent: "initiative-velocompanion"
-covers: ["E01", "CAP-1", "CAP-2", "INIT-01"]
+covers: ["E01", "CAP-1", "CAP-2", "INIT-01", "R37", "R38", "R39", "R40", "R41", "R42", "R43", "R44", "R45", "R46", "R47", "R48", "R49", "R50", "R51", "R52"]
 okrs: ["OKR-1", "OKR-4"]
-invariants: ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7", "INV-11", "INV-12", "INV-13", "E01-INV-1", "E01-INV-2", "E01-INV-3", "E01-INV-4", "E01-INV-5"]
+invariants: ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7", "INV-11", "INV-12", "INV-13", "INV-20", "E01-INV-1", "E01-INV-2", "E01-INV-3", "E01-INV-4", "E01-INV-5"]
 sources: ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "AGENTS.md"]
 companions: ["_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md"]
 after: []
@@ -29,7 +29,7 @@ risk: high
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | Доля поездок без ручного переподключения, % | нет продукта | 80% | 92% | 98% | журнал сессии: события reconnect на поездку | e01-s05-link-session (первый срез), e01-s09-journal-okr (замер, E01-REQ-96) |
+| OKR-1 | Доля поездок без ручного переподключения, % | нет продукта | 80% | 92% | 98% | журнал сессии: события reconnect на поездку | e01-s05-auto-connect (первый срез), e01-s09-journal-okr (замер, E01-REQ-96) |
 | OKR-4 | Время от запуска сессии до первого кадра на `companion`, с | нет продукта | 8 | 4 | 2 | 20 холодных стартов в журнале сессии | e01-s08-telemetry-stream (первый кадр), e01-s09-journal-okr (замер, E01-REQ-97, E01-REQ-104) |
 
 ## Invariants
@@ -47,6 +47,7 @@ risk: high
 - **E01-INV-3 — No per-frame AEAD:** `:protocol` shall expose no per-frame cipher and no application-level frame encryption.
 - **E01-INV-4 — No restricted battery permission:** The build shall not declare the restricted permission `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` or its request action.
 - **E01-INV-5 — Journal outside the contract:** `:protocol` shall contain no journal format, writer or file access.
+- **INV-20 — One pairing ceremony:** The system shall not run a second pairing ceremony beside the Android system bond.
 
 ## Requirements
 
@@ -70,10 +71,10 @@ risk: high
 - **E01-REQ-14 — No reverse coupling:** `:companion` shall not declare a dependency on `:primary`.
 - **E01-REQ-15 — Implementation-only contract:** Both applications shall consume `:protocol` through `implementation`, never through `api`.
 
-### Каталог кадров v1
+### Каталог кадров v2
 
 - **E01-REQ-16 — Version byte:** WHEN `:protocol` encodes a frame, it shall write the schema version into byte 0 as major and minor nibbles.
-- **E01-REQ-17 — Thirteen types:** `protocol/SCHEMA-v1.md` shall define exactly thirteen frame types with the registry type bytes.
+- **E01-REQ-17 — Ten types:** `protocol/SCHEMA-v2.md` shall define exactly ten frame types with the registry type bytes.
 - **E01-REQ-18 — Telemetry size:** `:protocol` shall encode every `telemetry` frame in exactly 20 bytes.
 - **E01-REQ-19 — Position size:** `:protocol` shall encode every `position` frame in exactly 20 bytes.
 - **E01-REQ-20 — Small frames:** `:protocol` shall cap `ack`, `hello`, `time_sync`, `media_command` and `ride_control` at 20 bytes.
@@ -85,7 +86,7 @@ risk: high
 - **E01-REQ-26 — No partial payload:** IF a message stays incomplete, THEN the companion shall not render any part of that message.
 - **E01-REQ-27 — Unknown type:** WHEN the receiver decodes an unknown type, it shall return `UnknownType` and increment the `unknown_type` counter.
 - **E01-REQ-28 — Unknown major:** WHEN the receiver decodes an unknown major version, it shall discard the frame and send at most one `hello` per 5 s.
-- **E01-REQ-29 — Missing version:** IF byte 0 is outside `0x1x`, THEN the receiver shall discard the frame before any business logic runs.
+- **E01-REQ-29 — Missing version:** IF byte 0 is outside `0x2x`, THEN the receiver shall discard the frame before any business logic runs.
 - **E01-REQ-30 — Version mismatch:** IF the version ranges do not overlap, THEN the companion shall show the version-mismatch state and keep the ride screen reachable.
 - **E01-REQ-31 — Malformed input:** WHEN the receiver decodes malformed bytes, it shall return a `DecodeResult` value and never throw into the GATT callback.
 - **E01-REQ-32 — Oversize frame:** WHEN a frame is longer than its declared maximum, the receiver shall discard it and increment the `oversize` counter.
@@ -103,21 +104,26 @@ risk: high
 
 ### Сопряжение и шифрование
 
+Требования `E01-REQ-43..51` (PIN-церемония) и `E01-REQ-98..101` (`pair_proof`) удалены 2026-12-14 решением OQ-14: церемонию проводит Android. Номера не переиспользуются, вместо них здесь стоят требования PRD `R37..R52` дословно.
+
 - **E01-REQ-41 — Protected characteristics:** The primary shall declare every payload characteristic with `PERMISSION_READ_ENCRYPTED_MITM` and `PERMISSION_WRITE_ENCRYPTED_MITM`.
 - **E01-REQ-42 — Discovery characteristic:** The primary shall expose the version characteristic without encryption and with public constants only.
-- **E01-REQ-43 — Six-digit PIN:** WHEN the rider starts pairing, the primary shall generate a six-digit PIN and show it on screen.
-- **E01-REQ-44 — Five-minute window:** WHEN the rider starts pairing, the primary shall keep the pairing window open for 5 minutes.
-- **E01-REQ-45 — PIN bound into the key:** `:protocol` shall derive `pairingKey` from the PIN, both ephemeral P-256 keys and both `deviceId` values.
-- **E01-REQ-46 — Keystore wrapping:** The primary shall store `pairingKey` wrapped by a non-exportable `AndroidKeyStore` AES/GCM key.
-- **E01-REQ-47 — Wrong PIN:** IF the `pair_request` proof does not match, THEN the primary shall answer with `pair_reply(status=1)`.
-- **E01-REQ-48 — Three strikes:** WHEN the third pairing or proof attempt fails, the primary shall close the pairing window.
-- **E01-REQ-49 — Pair once:** WHEN a `pair_proof` tag verifies against the stored `pairingKey`, the primary shall start the stream without asking for a PIN.
-- **E01-REQ-50 — Lost bond:** IF the OS bond is missing, THEN the companion shall show the pair-again state while the primary sends no frame.
-- **E01-REQ-51 — PIN hygiene:** The system shall not write the PIN, `pairingKey` or `proof` to the journal or to any log.
-- **E01-REQ-98 — Proof frame:** `:protocol` shall define the `pair_proof` frame as type `0x32` with a 28-byte payload.
-- **E01-REQ-99 — Proof after hello:** WHEN the link connects, the companion shall send one `pair_proof` immediately after `hello`.
-- **E01-REQ-100 — Stream gated by the proof:** WHILE the pair is unconfirmed, the primary shall send no `telemetry` or `position` frame.
-- **E01-REQ-101 — Bad proof:** IF the `pair_proof` tag does not verify, THEN the primary shall reject the session and keep the stream closed.
+- **R37 — System pairing only:** The system shall pair the two devices only through the Android system bond dialog.
+- **R38 — No in-app code:** The system shall not show an in-app pairing code, a code window, or an attempt counter.
+- **R39 — Connect on the companion:** WHEN the rider taps Connect on the companion, the companion shall connect to the bonded primary.
+- **R40 — Connect on the primary:** WHEN the rider taps Connect on the primary, the primary shall start discovery.
+- **R41 — Found device shown:** WHEN discovery finds a device, the primary shall show its name and its address.
+- **R42 — Pair from the result:** WHEN the rider taps a found device, the primary shall open the system bond dialog.
+- **R43 — Waiting on the bars:** WHILE the primary bonds a device, the companion shall show the waiting-for-confirmation state.
+- **R44 — Missing permission:** WHEN the Connect action needs a permission, the system shall request it in the system dialog.
+- **R45 — Bluetooth off:** WHEN the Connect action finds Bluetooth off, the system shall show the system enable request.
+- **R46 — Denied for good:** IF a permission is denied permanently, THEN the Connect action shall open the app settings screen.
+- **R47 — Search progress:** WHILE a discovery runs, the companion shall show the search progress and the elapsed seconds.
+- **R48 — No dead button:** WHILE a discovery runs, the companion shall not show a search button that ignores taps.
+- **R49 — Search timeout:** WHEN a discovery finds nothing within 30 s, the companion shall show an explicit empty result.
+- **R50 — Retry:** WHEN the rider taps Retry, the companion shall start a new discovery.
+- **R51 — Auto connect:** WHEN both apps are open and Bluetooth is on, the companion shall connect to the bonded primary without a tap.
+- **R52 — Auto restore:** WHILE both apps are open, the companion shall restore a dropped link to the primary without a tap.
 
 ### Связка, состояние и часы
 
@@ -158,7 +164,6 @@ risk: high
 - **E01-REQ-77 — No permission dialog:** The system shall not block the ride screen with a dialog for a denied permission.
 - **E01-REQ-78 — Reason and action:** The denied state shall name the missing access and offer one settings action.
 - **E01-REQ-79 — Device floor:** IF the device runs below API 26 for the companion or API 29 for the primary, THEN onboarding shall stop with an unsupported-device message.
-- **E01-REQ-80 — Two pairing steps:** The onboarding shall explain the system pairing dialog and the six-digit PIN as two separate steps.
 - **E01-REQ-81 — Order:** The onboarding shall request every permission before it shows the ride screen.
 
 ### Энергоконверт
@@ -188,31 +193,32 @@ risk: high
 
 ## Story Coverage Matrix
 
-Девять историй, порядок сборки — порядок строк. Каждая история закрывает свой срез требований и не повторяет чужой: `covers` в [tickets.toml](tickets/tickets.toml) перечисляет те же номера поимённо, непокрытых требований нет.
+Девять историй плюс протокольная миграция `e01-s10-protocol-v2`, порядок сборки — порядок строк. Каждая история закрывает свой срез требований и не повторяет чужой: `covers` в [tickets.toml](tickets/tickets.toml) перечисляет те же номера поимённо, непокрытых требований нет. Старые редакции `e01-s04-pairing` и `e01-s05-link-session` заменены 2026-12-14 (OQ-14).
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved | Gate / Level |
 | --- | --- | --- | --- | --- | --- |
 | [e01-s01-foundation](tickets/story-e01-s01-foundation.md) | Оболочка сборки: wrapper 9.8.1, каталог версий, `build-logic`, три пустых модуля; `assembleDebug`, `test` и `lint` зелёные, F-3 закрыт фактом | E01-REQ-01..15 | E01-INV-1, E01-INV-2, INV-2 | — | G1 / jvm |
-| [e01-s02-frame-contract](tickets/story-e01-s02-frame-contract.md) | Каталог v1 и кодек в `:protocol`: тринадцать типов, 20 байт, фрагментация, golden-векторы | E01-REQ-16..33 | INV-2, E01-INV-2 | — | G2 / jvm |
+| [e01-s02-frame-contract](tickets/story-e01-s02-frame-contract.md) | Формат кадра и кодек: заголовок, 20 байт, bulk-фрагментация 400 мс, границы длин, неизвестные тип и major | E01-REQ-18..33 | INV-2, E01-INV-2 | — | G2 / jvm |
+| [e01-s10-protocol-v2](tickets/story-e01-s10-protocol-v2.md) | Схема major 2: три кадра сопряжения удалены, десять типов, `SCHEMA-v2.md`, 17 golden-векторов | E01-REQ-16, E01-REQ-17, R37, R38 | INV-2, INV-20, E01-INV-3 | — | G2 / jvm |
 | [e01-s03-transport-queue](tickets/story-e01-s03-transport-queue.md) | Транспортный шов, loopback и очередь: CONTROL обгоняет STREAM, STREAM коалесцируется, EVENT троттлится | E01-REQ-34..40 | INV-1 | — | G1 / jvm |
-| [e01-s04-pairing](tickets/story-e01-s04-pairing.md) | Сопряжение по PIN и `pair_proof`: поток открывается только после верного тега, три отказа закрывают окно | E01-REQ-41..51, E01-REQ-98..101 | INV-12, INV-6, E01-INV-3 | — | G3 / both |
-| [e01-s05-link-session](tickets/story-e01-s05-link-session.md) | Автоподключение, backoff, состояние связи, возраст кадра, `hello` и `time_sync` | E01-REQ-52..62 | INV-1, INV-2 | OKR-1 (первый срез) | OKR-1 / both |
-| [e01-s06-onboarding](tickets/story-e01-s06-onboarding.md) | Онбординг доступа и явные состояния отказа; экран поездки достижим при любом отказе | E01-REQ-70..81 | INV-5, INV-11 | — | OKR-4 / both |
+| [e01-s04-system-pairing](tickets/story-e01-s04-system-pairing.md) | Системное сопряжение и одно нажатие «Подключиться»: поиск с прогрессом, найденное устройство на `primary`, `createBond()`, проверка идентичности по адресу и `deviceId` | E01-REQ-41, E01-REQ-42, R37..R50 | INV-12, INV-6, INV-20, E01-INV-3 | — | G3 / both |
+| [e01-s05-auto-connect](tickets/story-e01-s05-auto-connect.md) | Автоподключение после сопряжения: `autoConnect`, расписание 1/2/4/8/15 с с джиттером, скан-резерв, состояние связи, `hello` и `time_sync` | E01-REQ-52..62, R51, R52 | INV-1, INV-2, INV-20 | OKR-1 (первый срез) | OKR-1 / both |
+| [e01-s06-onboarding](tickets/story-e01-s06-onboarding.md) | Онбординг доступа и явные состояния отказа; экран поездки достижим при любом отказе | E01-REQ-70..79, E01-REQ-81 | INV-5, INV-11 | — | OKR-4 / both |
 | [e01-s07-energy-envelope](tickets/story-e01-s07-energy-envelope.md) | Два foreground-сервиса с правильными типами, wakelock ≤ 10 с только на `primary`, экран батареи | E01-REQ-82..89 | E01-INV-4, E01-INV-1 | — | OKR-1 / both |
 | [e01-s08-telemetry-stream](tickets/story-e01-s08-telemetry-stream.md) | Поток `telemetry` и `position` 1 Гц, дубль после реконнекта, «Закончить поездку» в уведомлении и стоп потока | E01-REQ-63..69, E01-REQ-105..107 | INV-13, INV-5 | — | OKR-4 / both |
 | [e01-s09-journal-okr](tickets/story-e01-s09-journal-okr.md) | Журналы на обоих устройствах и замер `OKR-1`/`OKR-4` на одной выборке 20 поездок и 20 холодных стартов | E01-REQ-90..97, E01-REQ-102..104 | INV-7, INV-6, E01-INV-5 | OKR-1, OKR-4 (замер) | OKR-1 / both |
 
 ## Scope from the PRD
 
-Требования, которые эпик обязан закрыть (детализированы в `Requirements` выше как `E01-REQ-01..107`): R1 (пара запоминается и переподключение без действий), R2 (автопереподключение при разрыве), R3 (состояние связи и возраст последнего кадра), R4 (кадры не реже 1 Гц), R5 (кадр телеметрии ≤ 20 байт), R7 (`primary` останавливает поток по концу поездки).
+Требования, которые эпик обязан закрыть (детализированы в `Requirements` выше как `E01-REQ-*` и `R37..R52`): R1 (пара запоминается и переподключение без действий), R2 (автопереподключение при разрыве), R3 (состояние связи и возраст последнего кадра), R4 (кадры не реже 1 Гц), R5 (кадр телеметрии ≤ 20 байт), R7 (`primary` останавливает поток по концу поездки), R37..R52 (системное сопряжение и автоподключение).
 
-Решения и ограничения, на которые эпик опирается: A-1 и OQ-9 (шестизначный PIN в онбординге, QR не делаем), A-2 (одна пара и один велосипед на сессию), A-4 (кадр ≤ 20 байт под MTU по умолчанию), OQ-12 и C-1 (исключение из оптимизации батареи только переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, без `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), OQ-6 и INV-11 (`minSdk` 26 / 29), C-3 и AGENTS.md (доступ к уведомлениям — special access, `requestPermissions` для него не существует), C-5 (реестр кадров v1 — тринадцать типов, а не пять, включая `pair_proof` `0x32`).
+Решения и ограничения, на которые эпик опирается: OQ-14 и INV-20 (единственная церемония — системный bond Android; PIN, окно и счётчик попыток отменены 2026-12-14, OQ-9 и A-1 отменены), A-2 (одна пара и один велосипед на сессию), A-4 (кадр ≤ 20 байт под MTU по умолчанию), OQ-12 и C-1 (исключение из оптимизации батареи только переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, без `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), OQ-6 и INV-11 (`minSdk` 26 / 29), C-3 и AGENTS.md (доступ к уведомлениям — special access, `requestPermissions` для него не существует), AD-5 и решение 2026-12-14 (схема major 2, десять типов, `SCHEMA-v2.md`).
 
 ## Done when
 
 - G1: `gradlew.bat assembleDebug`, `gradlew.bat test` и `gradlew.bat lint` зелёные, сборка только через wrapper (ADR-002).
-- G2: `:protocol:test` проходит golden-векторы всех тринадцати типов, round-trip и границы длин, включая неизвестный тип и неизвестную версию (ADR-003, ADR-004, ADR-005).
-- G3: на двух устройствах до bond запись в характеристику кадров отклоняется ОС, после bond принимается, неверный PIN отклоняется, неверный `pair_proof` не открывает поток, верный открывает его без PIN, и три отказа закрывают окно сопряжения (ADR-006, INV-12).
+- G2: `:protocol:test` проходит 17 обязательных golden-векторов схемы major 2 (десять типов, первый байт `0x20`), round-trip и границы длин, включая неизвестный тип и неизвестную версию; `SCHEMA-v2.md` — канонический реестр (ADR-003, ADR-004, ADR-005).
+- G3: на двух устройствах до bond запись в характеристики кадров и подписка `CCCD` отклоняются ОС, после bond принимаются; «Подключиться» на `primary` находит руль и показывает имя и адрес, тап открывает системный диалог passkey на обоих; приложенческого экрана с PIN нет; чужой адрес или `hello` с чужим `deviceId` даёт `ack(5 peer-identity-mismatch)`; повторное подключение после перезагрузки — без диалогов (ADR-006, INV-12, INV-20).
 - OKR-4 «Passable» 8 с и хотя бы «Good» 4 с на 20 холодных стартах стенда A-8; OKR-1 ≥ 80% поездок без ручного переподключения по журналу сессии; выборка одна — 20 поездок и 20 холодных стартов (AD-10, AD-14).
 - R3, R4 и R7 подтверждены журналом: состояние связи и возраст кадра видны, `telemetry` приходит не реже 1 Гц на 30-минутной поездке, а «Закончить поездку» из уведомления `primary` останавливает поток и закрывает `sessionId` в обоих журналах.
 - INV-5 подтверждён экраном: при отказе в BLE-разрешениях и при отсутствии special access райдер видит явное состояние, а экран поездки остаётся достижимым.
@@ -223,10 +229,11 @@ risk: high
 - Non-goal: экранная кнопка конца поездки на `companion`; действие «Закончить поездку» живёт в уведомлении `primary`, и экран E02 этим эпиком не расширяется (решение 2026-12-10).
 - Non-goal: карта (E03), уведомления в центральной сцене (E04), пульт плеера (E05), интернет на `companion` (E06).
 - Non-goal: запись истории поездок, облако и аккаунт; данные и ключи не покидают два устройства (INV-6).
-- Non-goal: per-frame AEAD и полный PAKE (SPAKE2); шифрование даёт линк, PIN связывает пару (ADR-006, отложено в хребте).
+- Non-goal: per-frame AEAD и полный PAKE (SPAKE2); шифрование даёт системный bond, отдельного ключа и тега приложения нет (ADR-006, INV-20).
+- Non-goal: приложенческая церемония сопряжения — PIN, окно на пять минут, счётчик отказов, `pair_request`/`pair_reply`/`pair_proof`, `pairingKey`; отменена 2026-12-14 (OQ-14, R37, R38, INV-20).
 - Touch point: Android BLE GATT и системный bonding — ОС владеет стеком, эпик объявляет права характеристики и не обходит их кодом.
 - Touch point: Gradle wrapper, `gradle/libs.versions.toml`, три модуля и `build-logic` — кладёт этот эпик, остальные только потребляют (ADR-001, ADR-002).
-- Touch point: `:protocol` и `protocol/SCHEMA-v1.md` — канонический реестр кадров принадлежит эпику; правки дальше идут новыми типами (AD-5).
+- Touch point: `:protocol` и `protocol/SCHEMA-v2.md` — канонический реестр кадров принадлежит эпику; правки дальше идут новыми типами (AD-5).
 - Touch point: `SessionJournal` на обоих устройствах и формат строки журнала — единственный источник чисел для OKR; журналы сводятся по `sessionId`, в `:protocol` журнала нет, кладёт эпик (AD-14).
 
 ## References
@@ -234,14 +241,15 @@ risk: high
 - parent — _bmad-output/initiative-velocompanion/initiative-velocompanion.md, section Capabilities
 - prd — _bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md, sections Requirements, Chunky story slice map, Instrumentation
 - prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Epic map, E01: Link and session
-- prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Requirements, INIT-01 — Ride session
-- architecture — _bmad-output/arch-velocompanion/arch-velocompanion.md, sections AD-1..AD-6, AD-10, AD-11, AD-14, Frame catalog v1, Операционный конверт (G1..G3)
+- prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Requirements, INIT-01 — Ride session (R37..R52)
+- prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Invariants (INV-20), section Deferred decisions and risks (OQ-14, отменённые OQ-9 и A-1)
+- architecture — _bmad-output/arch-velocompanion/arch-velocompanion.md, sections AD-1..AD-6, AD-10, AD-11, AD-14, Frame catalog v2, Автоподключение, Операционный конверт (G1..G3)
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-001-modules-and-pure-protocol.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-002-toolchain-and-wrapper.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-003-protocol-purity-contract.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md
-- architecture — _bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md, sections Decision, Verification
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
@@ -262,5 +270,9 @@ risk: high
 - Assumption: риск взят как high, пока не нарезаны истории: без рабочей связки не проверяется ни один другой эпик.
 - Decision: 2026-12-10 — контракт эпика принят (adopted) в этот тикет: `E01-REQ-01..107` перенесены в `Requirements` дословно, пять собственных инвариантов `E01-INV-1..5` добавлены в `Invariants`, контракт стоит в `companions:`. Прогон контракта больше не числится в `unadopted_runs`, `refined: true` сохранён.
 - Decision: 2026-12-10 — девять историй нарезаны в [tickets.toml](tickets/tickets.toml) с `id` 1..9 и подробно расписаны в `tickets/story-*.md`; покрытие 107 требований полное, без пересечений. Слияний и делений нет: `s03` не сливается с `s02`, потому что очередь и транспорт обязаны жить в приложениях, а `:protocol` запрещает I/O, корутины и `Flow` (`E01-INV-2`, AD-3); `s09` не сливается с `s08`, потому что замер `OKR-1`/`OKR-4` требует полного жизненного цикла сессии и выборки 20 поездок и 20 холодных стартов.
+- Decision: 2026-12-14 — церемония сопряжения отменена: единственная церемония — системный bond Android, приложение проверяет идентичность по адресу и `hello.deviceId` (OQ-14, INV-20, R37..R52). PIN, окно на 5 минут, счётчик отказов, `pair_request`/`pair_reply`/`pair_proof`, `pairingKey` и счётчик `sessionId` удалены. Требования `E01-REQ-43..51`, `E01-REQ-80` и `E01-REQ-98..101` сняты и не переиспользуются; вместо них в `Requirements` стоят `R37..R52` дословно.
+- Decision: 2026-12-14 — схема `:protocol` переведена в major 2 (первый байт `0x20`): десять типов вместо тринадцати, три кадра сопряжения удалены, `SCHEMA-v2.md` — канонический реестр, 17 обязательных golden-векторов. Миграция выделена отдельной историей `e01-s10-protocol-v2`, которая идёт сразу после `e01-s02` и до сопряжения.
+- Decision: 2026-12-14 — истории `e01-s04-pairing` и `e01-s05-link-session` переписаны, а не дополнены: `e01-s04-system-pairing` (системное сопряжение, одно нажатие, поиск с прогрессом, найденное устройство на `primary`, `createBond()`, идентичность) и `e01-s05-auto-connect` (автоподключение и восстановление после сопряжения). Старые планы сборки остаются записью отменённой редакции и на приёмку не опираются.
+- Assumption: контракт `prd-epic` в `companions:` остаётся в редакции 2026-12-10 и описывает отменённую PIN-церемонию; этим проходом он не переписан и требует re-derive до следующего refine. Эпик сейчас читает PRD `R37..R52` и ADR-006 редакции 2026-12-14.
 - Decision: 2026-12-10 — порядок трёх историй изменён относительно нумерации контракта: `e01-s06-onboarding` → `e01-s07-energy-envelope` → `e01-s08-telemetry-stream`. Причина — зависимость, а не вкус: «Закончить поездку» живёт в уведомлении foreground-сервиса (`E01-REQ-105..107`), тип сервиса и бюджет wakelock объявляет энергоконверт (`E01-REQ-82..89`), а экран батареи — шаг онбординга (`E01-REQ-87`). Срезы остались те же три, изменилось только их место в цепочке.
 - Status: 2026-12-10 — истории нарезаны и подробно расписаны, ни одна не начата; план-файла у эпика нет, поэтому поле `status` не заводится и `refined: true` остаётся.

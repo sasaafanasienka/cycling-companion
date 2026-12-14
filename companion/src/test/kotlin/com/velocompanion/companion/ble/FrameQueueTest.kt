@@ -35,8 +35,8 @@ class FrameQueueTest {
     @Test
     fun controlFragmentsLeaveBackToBack() {
         val queue = FrameQueue()
-        val fragments = BulkFragmenter.fragment(TestFrames.pairProof(), attPayload = 20, messageId = 3)
-        assertEquals(2, fragments.size, "32 байта при attPayload 20 — два фрагмента")
+        val fragments = BulkFragmenter.fragment(TestFrames.maximalMediaMetadata(), attPayload = 20, messageId = 3)
+        assertEquals(10, fragments.size, "132 байта при attPayload 20 — десять фрагментов")
 
         fragments.forEach { assertEquals(EnqueueResult.Queued, queue.enqueue(it, nowMillis = 0)) }
         queue.enqueue(TestFrames.telemetry(seq = 9), nowMillis = 0)
@@ -334,7 +334,7 @@ class FrameQueueTest {
     }
 
     /**
-     * Явная таблица канона ADR-004 (8 CONTROL + 3 EVENT + 2 STREAM): тест ловит
+     * Явная таблица канона ADR-004 (5 CONTROL + 3 EVENT + 2 STREAM): тест ловит
      * переклассификацию любого типа, а не только перечисленных в нём.
      */
     @Test
@@ -343,9 +343,6 @@ class FrameQueueTest {
             FrameType.HELLO to FramePriority.CONTROL,
             FrameType.TIME_SYNC to FramePriority.CONTROL,
             FrameType.ACK to FramePriority.CONTROL,
-            FrameType.PAIR_REQUEST to FramePriority.CONTROL,
-            FrameType.PAIR_REPLY to FramePriority.CONTROL,
-            FrameType.PAIR_PROOF to FramePriority.CONTROL,
             FrameType.MEDIA_COMMAND to FramePriority.CONTROL,
             FrameType.RIDE_CONTROL to FramePriority.CONTROL,
             FrameType.NOTIFICATION to FramePriority.EVENT,
@@ -368,12 +365,12 @@ class FrameQueueTest {
 
         queue.enqueue(TestFrames.notification(seq = 2, notifId = 2), nowMillis = 10)
         val timeSync = TestFrames.timeSync(seq = 3)
-        val pairProof = TestFrames.pairProof(seq = 4)
+        val rideControl = TestFrames.rideControlEnd(seq = 4)
         queue.enqueue(timeSync, nowMillis = 10)
-        queue.enqueue(pairProof, nowMillis = 10)
+        queue.enqueue(rideControl, nowMillis = 10)
 
         assertEquals(timeSync, queue.poll(nowMillis = 10).frame, "TIME_SYNC не ждёт 500 мс")
-        assertEquals(pairProof, queue.poll(nowMillis = 10).frame, "PAIR_PROOF тоже")
+        assertEquals(rideControl, queue.poll(nowMillis = 10).frame, "RIDE_CONTROL тоже")
         assertNull(queue.poll(nowMillis = 10).frame, "а EVENT всё ещё ждёт слот")
     }
 }

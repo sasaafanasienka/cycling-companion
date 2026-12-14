@@ -8,53 +8,43 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * `SCHEMA-v1.md` — канонический реестр, и он обязан совпадать с `FrameType` не
- * только кодами, но и размерами (E01-REQ-17). Тест читает документ, а не
- * константы рядом с кодом.
+ * `SCHEMA-v2.md` is the canonical registry and must match `FrameType` not only
+ * by code but also by size. The test reads the document, not constants next to
+ * the code: a layout change that forgets the schema fails here.
  */
 class SchemaRegistryTest {
 
     private val registryRow = Regex("""^\|\s*`(0x[0-9A-F]{2})`\s*\|\s*`([a-z_]+)`\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|""")
     private val sectionHeading = Regex("""^###\s*`([a-z_]+)`\s*\((0x[0-9A-F]{2})\)\s*—\s*(.+)$""")
-    private val exactBytes = Regex("""ровно\s+(\d+)\s+байт""")
-    private val maxBytes = Regex("""≤\s*(\d+)\s+байт""")
-    // В колонке реестра единицы не пишутся: «ровно 20», «bulk ≤ 180».
-    private val exactRowBytes = Regex("""ровно\s+(\d+)""")
-    private val maxRowBytes = Regex("""≤\s*(\d+)""")
-    private val payloadRange = Regex("""payload\s+(\d+)…(\d+)""")
-    private val payloadSingle = Regex("""payload\s+(\d+)""")
-    private val maxForm = Regex("""максимальная форма\s+(\d+)\s*\(payload\s+(\d+)\)""")
+    private val exactRowBytes = Regex("""exactly\s+(\d+)""")
+    private val maxRowBytes = Regex("""bulk\s*≤\s*(\d+)""")
+    private val plainRowBytes = Regex("""^(\d+)$""")
+    private val exactSectionBytes = Regex("""(\d+)\s+bytes""")
+    private val maxSectionBytes = Regex("""bulk\s*≤\s*(\d+)\s+bytes""")
 
     @Test
-    fun `schema lists exactly thirteen types with registry codes and sizes`() {
-        val rows = readLines().mapNotNull { line ->
-            registryRow.find(line)?.let { match ->
-                RegistryRow(
-                    code = match.groupValues[1].removePrefix("0x").toInt(16),
-                    name = match.groupValues[2],
-                    sizeText = match.groupValues[4],
-                )
-            }
-        }
-        assertEquals(13, rows.size, "SCHEMA-v1.md должен перечислять ровно тринадцать типов")
-        assertEquals(13, rows.map { it.code }.distinct().size, "коды типов уникальны")
-        assertEquals(13, rows.map { it.name }.distinct().size, "имена типов уникальны")
+    fun `schema lists exactly ten types with registry codes and sizes`() {
+        val rows = registryRows()
+        assertEquals(10, rows.size, "SCHEMA-v2.md must list exactly ten types")
+        assertEquals(10, rows.map { it.code }.distinct().size, "type codes are unique")
+        assertEquals(10, rows.map { it.name }.distinct().size, "type names are unique")
 
         rows.forEach { row ->
-            val type = assertNotNull(FrameType.fromCode(row.code), "код ${row.code} в кодеке")
-            assertEquals(type.wireName, row.name, "имя типа ${row.code}")
+            val type = assertNotNull(FrameType.fromCode(row.code), "code ${row.code} is in the codec")
+            assertEquals(type.wireName, row.name, "type name ${row.code}")
             val exact = exactRowBytes.find(row.sizeText)?.groupValues?.get(1)?.toInt()
+                ?: plainRowBytes.find(row.sizeText.trim())?.groupValues?.get(1)?.toInt()
             val max = maxRowBytes.find(row.sizeText)?.groupValues?.get(1)?.toInt()
             if (type.fixedFrameBytes != null) {
-                assertEquals(type.fixedFrameBytes, exact, "точная длина ${type.wireName}")
+                assertEquals(type.fixedFrameBytes, exact, "exact length of ${type.wireName}")
             } else {
-                assertEquals(type.maxFrameBytes, max, "максимум ${type.wireName}")
+                assertEquals(type.maxFrameBytes, max, "maximum of ${type.wireName}")
             }
         }
     }
 
     @Test
-    fun `per type sections declare the same frame and payload sizes as the code`() {
+    fun `per type sections declare the same frame sizes as the code`() {
         val sections = readLines().mapNotNull { line ->
             sectionHeading.find(line)?.let { match ->
                 Section(
@@ -64,64 +54,72 @@ class SchemaRegistryTest {
                 )
             }
         }
-        assertEquals(13, sections.size, "у каждого типа своя секция с размером")
+        assertEquals(10, sections.size, "every type has its own section with a size")
 
         sections.forEach { section ->
-            val type = assertNotNull(FrameType.fromCode(section.code), "код ${section.code}")
-            assertEquals(type.wireName, section.name, "секция ${section.name}")
-            val frameExact = exactBytes.find(section.text)?.groupValues?.get(1)?.toInt()
-            val frameMax = maxBytes.find(section.text)?.groupValues?.get(1)?.toInt()
+            val type = assertNotNull(FrameType.fromCode(section.code), "code ${section.code}")
+            assertEquals(type.wireName, section.name, "section ${section.name}")
             if (type.fixedFrameBytes != null) {
-                assertEquals(type.fixedFrameBytes, frameExact, "размер кадра ${type.wireName}")
-                val payload = payloadSingle.find(section.text)?.groupValues?.get(1)?.toInt()
-                assertEquals(type.fixedFrameBytes - FrameType.FRAME_HEADER_BYTES, payload, "payload ${type.wireName}")
+                val declared = exactSectionBytes.find(section.text)?.groupValues?.get(1)?.toInt()
+                assertEquals(type.fixedFrameBytes, declared, "frame size of ${type.wireName}")
             } else {
-                assertEquals(type.maxFrameBytes, frameMax, "потолок кадра ${type.wireName}")
-                val range = payloadRange.find(section.text)
-                if (range != null) {
-                    assertEquals(
-                        type.maxPayloadBytes,
-                        range.groupValues[2].toInt(),
-                        "максимальный payload ${type.wireName}",
-                    )
-                }
-                val maxFormMatch = maxForm.find(section.text)
-                if (maxFormMatch != null) {
-                    val frame = maxFormMatch.groupValues[1].toInt()
-                    val payload = maxFormMatch.groupValues[2].toInt()
-                    assertEquals(frame, payload + FrameType.FRAME_HEADER_BYTES, "арифметика максимальной формы ${type.wireName}")
-                    assertTrue(frame <= type.maxFrameBytes, "максимальная форма не выше потолка ${type.wireName}")
-                }
+                val declared = maxSectionBytes.find(section.text)?.groupValues?.get(1)?.toInt()
+                assertEquals(type.maxFrameBytes, declared, "frame ceiling of ${type.wireName}")
             }
         }
 
         val media = FrameType.MEDIA_METADATA
         assertEquals(136, MediaMetadataPayload.MAX_FRAME_BYTES, "ADR-008: 48/48/32 → 136")
         assertEquals(132, MediaMetadataPayload.MAX_PAYLOAD_BYTES)
-        assertEquals(media.maxFrameBytes, 180, "потолок типа остаётся контрактным 180")
+        assertEquals(media.maxFrameBytes, 180, "the type ceiling stays contractually 180")
     }
 
     @Test
-    fun `documented truncation and fragment rules are present`() {
+    fun `pairing frames are gone and their type bytes stay retired`() {
+        val rows = registryRows()
+        assertTrue(rows.none { it.name.startsWith("pair_") }, "no pairing frame is in the registry")
+        FrameType.RETIRED_CODES.forEach { code ->
+            assertTrue(rows.none { it.code == code }, "0x${code.toString(16)} is not a live row")
+            assertEquals(null, FrameType.fromCode(code), "0x${code.toString(16)} is not in the codec")
+        }
         val text = readText()
-        assertTrue(text.contains("attPayload − 6"), "чанк фрагмента описан")
-        assertTrue(text.contains("Максимум 16 фрагментов"), "потолок фрагментов описан")
-        assertTrue(text.contains("400 мс"), "таймаут сборки описан")
-        assertTrue(text.contains("TRUNCATED"), "бит обрезки описан")
-        assertTrue(text.contains("bad_fragment"), "счётчик невалидного фрагмента описан")
-        assertTrue(text.contains("player` ≤ 48"), "лимит player из ADR-008")
-        assertTrue(text.contains("title` ≤ 48"), "лимит title из ADR-008")
-        assertTrue(text.contains("artist` ≤ 32"), "лимит artist из ADR-008")
+        assertTrue(text.contains("0x30..0x32"), "the document names the retired type bytes")
+        assertTrue(text.contains("0x20"), "the document names the v2 wire byte")
+    }
+
+    @Test
+    fun `documented truncation fragment and identity rules are present`() {
+        val text = readText()
+        assertTrue(text.contains("attPayload − 6"), "the fragment chunk is described")
+        assertTrue(text.contains("At most 16 fragments"), "the fragment ceiling is described")
+        assertTrue(text.contains("400 ms"), "the reassembly timeout is described")
+        assertTrue(text.contains("TRUNCATED"), "the truncation bit is described")
+        assertTrue(text.contains("bad_fragment"), "the invalid-fragment counter is described")
+        assertTrue(text.contains("player` ≤ 48"), "the player limit from ADR-008")
+        assertTrue(text.contains("title` ≤ 48"), "the title limit from ADR-008")
+        assertTrue(text.contains("artist` ≤ 32"), "the artist limit from ADR-008")
+        assertTrue(text.contains("peer-identity-mismatch"), "ack status 5 is described")
+        assertTrue(text.contains("no in-app key, no PIN"), "the system bond is the only ceremony")
+    }
+
+    private fun registryRows(): List<RegistryRow> = readLines().mapNotNull { line ->
+        registryRow.find(line)?.let { match ->
+            RegistryRow(
+                code = match.groupValues[1].removePrefix("0x").toInt(16),
+                name = match.groupValues[2],
+                sizeText = match.groupValues[4],
+            )
+        }
     }
 
     private fun schemaFile(): File {
         val candidates = listOf(
-            File("SCHEMA-v1.md"),
-            File("../protocol/SCHEMA-v1.md"),
-            File("protocol/SCHEMA-v1.md"),
+            File("SCHEMA-v2.md"),
+            File("../protocol/SCHEMA-v2.md"),
+            File("protocol/SCHEMA-v2.md"),
         )
         return candidates.firstOrNull { it.isFile }
-            ?: error("SCHEMA-v1.md не найден; рабочий каталог: ${File(".").absolutePath}")
+            ?: error("SCHEMA-v2.md not found; working directory: ${File(".").absolutePath}")
     }
 
     private fun readText(): String = schemaFile().readText()

@@ -2,26 +2,33 @@ package com.velocompanion.protocol.payload
 
 import com.velocompanion.protocol.FrameType
 
-/** Статусы `ack` из реестра v1. Новые значения читаются как есть, не ломая кадр. */
+/**
+ * `ack` statuses of schema v2. New values are read as they are without breaking
+ * the frame (ADR-005); a reader that does not know a value treats it as a
+ * generic refusal.
+ */
 object AckStatus {
+    /** Identity confirmed, command applied, or the flow may open. */
     const val OK: Int = 0
+
     const val UNKNOWN_COMMAND: Int = 1
     const val NOT_READY: Int = 2
     const val REJECTED_BY_STATE: Int = 3
+
+    /** The peer's negotiated schema range does not intersect ours. */
     const val VERSION_MISMATCH: Int = 4
-    const val PROOF_REJECTED: Int = 5
-    const val REPLAY: Int = 6
 
     /**
-     * Пир не тот, что записан в паре: чужой `deviceId` или чужой BLE-адрес
-     * (ADR-006, правило идентичности). Доказательство не принимается, запись не
-     * трогается, поток не открывается.
+     * The peer is not the recorded one: its BLE identity address or its
+     * `hello.deviceId` does not match the pair record (ADR-006). The stream
+     * stays closed, the record is neither created nor overwritten, and the
+     * screen says "this is another phone".
      */
-    const val PEER_IDENTITY_MISMATCH: Int = 7
+    const val PEER_IDENTITY_MISMATCH: Int = 5
 }
 
 /**
- * `ack` (`0x03`) — 7 байт: `[ackedSeq:u8][status:u8][detail:u8]` (E01-REQ-20).
+ * `ack` (`0x03`) — 7 bytes: `[ackedSeq:u8][status:u8][detail:u8]`.
  */
 data class AckPayload(
     val ackedSeq: Int,

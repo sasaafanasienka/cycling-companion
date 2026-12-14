@@ -1,14 +1,10 @@
 package com.velocompanion.protocol
 
-import com.velocompanion.protocol.crypto.KeyConfirmation
 import com.velocompanion.protocol.payload.FragmentPayload
 import com.velocompanion.protocol.payload.MediaMetadataPayload
-import com.velocompanion.protocol.payload.PairProofPayload
 import org.junit.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -56,7 +52,7 @@ class FragmentationTest {
 
     @Test
     fun `message that fits attPayload is not fragmented`() {
-        val frame = TestFrames.pairProof()
+        val frame = TestFrames.mediaMetadata()
         val fragments = BulkFragmenter.fragment(frame, attPayload = 32, messageId = 9)
         assertEquals(1, fragments.size)
         assertEquals(frame, fragments.single())
@@ -106,21 +102,31 @@ class FragmentationTest {
     @Test
     fun `fragments of two messages are assembled by type and messageId`() {
         val reassembler = BulkReassembler()
-        val first = BulkFragmenter.fragment(TestFrames.pairProof(seq = 31), attPayload = 20, messageId = 1)
-        val second = BulkFragmenter.fragment(TestFrames.pairProof(seq = 41), attPayload = 20, messageId = 2)
-        assertEquals(2, first.size)
-        assertEquals(2, second.size)
+        val first = BulkFragmenter.fragment(
+            TestFrames.mediaMetadataMaximal(seq = 31),
+            attPayload = 20,
+            messageId = 1,
+        )
+        val second = BulkFragmenter.fragment(
+            TestFrames.mediaMetadataMaximal(seq = 41),
+            attPayload = 20,
+            messageId = 2,
+        )
+        assertEquals(10, first.size, "132 байта payload при чанке 14 — десять фрагментов")
+        assertEquals(10, second.size)
 
         assertEquals(ReassemblyResult.Incomplete, reassembler.accept(first[0], nowMillis = 0).result)
         assertEquals(ReassemblyResult.Incomplete, reassembler.accept(second[0], nowMillis = 0).result)
-        val completeFirst = assertIs<ReassemblyResult.Complete>(
-            reassembler.accept(first[1], nowMillis = 0).result,
-        )
-        val completeSecond = assertIs<ReassemblyResult.Complete>(
-            reassembler.accept(second[1], nowMillis = 0).result,
-        )
-        assertEquals(TestFrames.pairProof(seq = 31), completeFirst.frame)
-        assertEquals(TestFrames.pairProof(seq = 41), completeSecond.frame)
+        assertTrue(reassembler.expire(0).isEmpty(), "обе серии ещё живы")
+
+        val completeFirst = first.drop(1).map { reassembler.accept(it, nowMillis = 0).result }
+            .filterIsInstance<ReassemblyResult.Complete>()
+            .single()
+        val completeSecond = second.drop(1).map { reassembler.accept(it, nowMillis = 0).result }
+            .filterIsInstance<ReassemblyResult.Complete>()
+            .single()
+        assertEquals(TestFrames.mediaMetadataMaximal(seq = 31), completeFirst.frame)
+        assertEquals(TestFrames.mediaMetadataMaximal(seq = 41), completeSecond.frame)
     }
 
     @Test
@@ -163,47 +169,6 @@ class FragmentationTest {
             .single()
         assertTrue(complete.frame.flags.has(FrameFlags.ACK_REQUESTED))
         assertTrue(complete.frame.flags.has(FrameFlags.TRUNCATED))
-    }
-
-    @Test
-    fun `pair proof is verified only after complete reassembly`() {
-        val tag = Hex.decode("3bc4cc891e1440879315628def49c2d8")
-        val frame = Frame(
-            seq = 42,
-            payload = PairProofPayload(
-                sessionId = 42,
-                nonce = ByteArray(8) { it.toByte() },
-                tag = tag,
-            ),
-        )
-        val fragments = BulkFragmenter.fragment(frame, attPayload = 20, messageId = 7)
-        assertEquals(2, fragments.size)
-        assertIs<FragmentPayload>(fragments[0].payload)
-        assertFalse(fragments[0].payload is PairProofPayload, "фрагмент не притворяется доказательством")
-
-        val reassembler = BulkReassembler()
-        assertEquals(ReassemblyResult.Incomplete, reassembler.accept(fragments[0], nowMillis = 0).result)
-        val complete = assertIs<ReassemblyResult.Complete>(
-            reassembler.accept(fragments[1], nowMillis = 0).result,
-        )
-        val payload = assertIs<PairProofPayload>(complete.frame.payload)
-        assertContentEquals(tag, payload.tag)
-        assertTrue(
-            KeyConfirmation.verifyPairProofTag(
-                pairingKey = ByteArray(32) { it.toByte() },
-                sessionId = payload.sessionId,
-                nonce = payload.nonce,
-                tag = payload.tag,
-            ),
-        )
-        assertFalse(
-            KeyConfirmation.verifyPairProofTag(
-                pairingKey = ByteArray(32) { it.toByte() },
-                sessionId = payload.sessionId,
-                nonce = payload.nonce,
-                tag = tag.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() },
-            ),
-        )
     }
 
     @Test

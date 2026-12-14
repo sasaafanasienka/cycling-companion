@@ -62,9 +62,6 @@ interface PlatformCapabilities {
     /** Умеет ли адаптер объявлять сервис (`BluetoothLeAdvertiser`). */
     val supportsLeAdvertising: Boolean
 
-    /** API 28+: StrongBox доступен как необязательный апгрейд Keystore. */
-    val supportsStrongBox: Boolean
-
     /** API 33+: `POST_NOTIFICATIONS` — runtime-разрешение (E01-REQ-71). */
     val requiresNotificationPermission: Boolean
 
@@ -153,9 +150,9 @@ interface PermissionGateway {
 }
 
 /**
- * Монотонные часы. Окно сопряжения в 5 минут и таймаут `ack` в 500 мс
- * меряются только ими: перевод часов райдером не должен ни закрывать окно
- * раньше, ни открывать его позже.
+ * Монотонные часы. Окно поиска в 30 секунд и пауза перезапуска рекламы в 15
+ * секунд меряются только ими: перевод часов райдером не должен ни обрывать
+ * поиск раньше, ни открывать его позже.
  */
 fun interface MonotonicClock {
     fun nowMillis(): Long

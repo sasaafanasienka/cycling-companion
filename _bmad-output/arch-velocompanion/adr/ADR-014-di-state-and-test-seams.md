@@ -35,8 +35,8 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 | `wall` | да | ISO-8601 UTC, только для человека, который открывает файл |
 | `mono` | да | мс монотонных часов устройства; единственное время, по которому что-то измеряется |
 | `device` | да | `primary` или `companion` |
-| `session` | да | `sessionId` сессии (тот же, что в `pair_proof`) — **ключ свода** двух файлов |
-| `event` | да | `first_frame`, `frame_gap`, `stale`, `reconnect`, `tap`, `applied`, `ride_end`, `time_sync`, `pair_proof`, `unknown_type`, `oversize`, `filtered` |
+| `session` | да | `sessionId` сессии поездки — **ключ свода** двух файлов |
+| `event` | да | `first_frame`, `frame_gap`, `stale`, `reconnect`, `tap`, `applied`, `ride_end`, `time_sync`, `bond_created`, `identity_mismatch`, `unknown_type`, `unknown_event`, `oversize`, `bad_fragment`, `filtered` |
 | `k=v…` | да | метрики события: `sinceStart`, `rtt`, `offset`, `cmdId`, `gapMs`, `count` |
 
 Правила свода и почему это важно:
@@ -45,7 +45,7 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 - **Часы.** `mono` у двух устройств разные; `companion` пишет `time_sync` с `offset` и `rtt`, пересчёт `companion.mono + offset` даёт время в базе `primary`. Берётся `offset` с минимальным `rtt`.
 - **OKR-4** читается по `first_frame.sinceStart` из файла `companion`: метка «первый кадр отрисован» существует только там.
 - **OKR-5** читается как пара `tap` (файл `companion`) и `applied` (файл `primary`, тот же `cmdId`) после пересчёта по `offset`.
-- **Приватность.** Никогда: текст уведомлений, имена контактов, координаты, PIN, ключи, `proof`, `tag`. Проверяется тестом.
+- **Приватность.** Никогда: текст уведомлений, имена контактов, координаты, ключи и коды сопряжения (их в системе нет — церемонию ведёт Android). Проверяется тестом.
 
 Журнал **не переезжает в `:protocol`**: он делает I/O и читает часы, а контракту это запрещено (ADR-003). Вместо переноса держим одну спецификацию и общий golden-line тест в обоих модулях — ожидаемая строка одна и та же, поэтому формат не разъедется без красного теста.
 

@@ -29,7 +29,7 @@ OQ-6/INV-11: `companion` — `minSdk` 26, `primary` — 29; для API нове�
 
 | API | Что появляется | Путь |
 |---|---|---|
-| 26 | база `companion`: BLE, GATT, `PBKDF2WithHmacSHA256`, FGS без типа | без гардов |
+| 26 | база `companion`: BLE, GATT, FGS без типа | без гардов |
 | 28 | StrongBox | необязательный `try/catch`, деградация к обычному Keystore |
 | 29 | `startForeground(..., type)`, scoped storage, база `primary` | обёртка |
 | 31 | runtime `BLUETOOTH_SCAN/ADVERTISE/CONNECT`, обязательный `FLAG_IMMUTABLE` | `PermissionGateway` |

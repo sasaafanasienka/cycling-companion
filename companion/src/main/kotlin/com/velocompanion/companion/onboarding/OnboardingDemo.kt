@@ -3,29 +3,32 @@ package com.velocompanion.companion.onboarding
 import com.velocompanion.companion.pairing.CompanionPairingState
 
 /**
- * Debug-проводка экрана онбординга (ADR-014, тот же приём, что у экрана поездки).
+ * Debug wiring of the pairing screen (ADR-014, the same trick as the ride screen).
  *
- * На эмуляторе нет BLE, поэтому состояния «PIN введён» и «PIN не подошёл» руками
- * не получить. Debug-сборка регистрирует здесь сценарий и показывает экран в
- * этом состоянии; release не регистрирует ничего, и сценария не существует:
- * [scenario] возвращает `null`, а экран рисует настоящее состояние.
+ * The emulator has no BLE, so "searching with seconds", "waiting for the primary"
+ * and "this is another phone" cannot be reached by hand. A debug build registers
+ * a scenario here and shows the screen in that state; release registers nothing,
+ * so [scenario] returns `null` and the screen draws the real thing.
  */
 object OnboardingDemo {
 
-    /** Один снимок экрана: состояние шагов, состояние сопряжения и текст в поле PIN. */
+    /**
+     * One screen snapshot: the computed state, the pairing state behind it and,
+     * for the seconds to freeze at a readable value, the clock the screen uses.
+     */
     data class Scenario(
         val state: CompanionOnboardingState,
         val pairing: CompanionPairingState,
-        val pinInput: String = "",
+        val nowMillis: Long? = null,
     )
 
     private var factory: ((String) -> Scenario?)? = null
 
-    /** Вызывается из debug-провайдера до старта UI. */
+    /** Called from the debug provider before the UI starts. */
     fun register(factory: (String) -> Scenario?) {
         this.factory = factory
     }
 
-    /** Сценарий по имени из `am start --es demo <name>`; `null` — настоящий экран. */
+    /** The scenario for `am start --es demo <name>`; `null` — the real screen. */
     fun scenario(name: String): Scenario? = factory?.invoke(name)
 }

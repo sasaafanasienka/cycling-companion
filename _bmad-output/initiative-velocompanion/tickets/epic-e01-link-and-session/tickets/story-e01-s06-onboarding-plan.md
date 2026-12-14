@@ -171,3 +171,8 @@ Permission names live in `RuntimePermissions.forBle(BleAccess.SCAN/CONNECT, capa
 
 **Manual checks:**
 - Both screens: every visible button either acts or shows its reason; no dialog exists in the pairing sources.
+
+## 2026-12-14 — после решения OQ-14
+
+- Онбординг больше не объясняет PIN: `E01-REQ-80` снят из контракта истории, вместо него в `invariants` стоит `INV-20` — вторая церемония рядом с системным bond'ом запрещена, а шаг «Подключиться» ведёт только к системному диалогу (R37, R38).
+- Скриншоты `companion-04-pin-entered.png` и `companion-05-wrong-pin.png` и строки «PIN entered / wrong PIN» в проверке выше относятся к отменённой PIN-церемонии; при пересборке истории они заменяются на состояние «ждём подтверждения на основном телефоне» (R43).

@@ -34,8 +34,8 @@ internal object AppCopyParity {
         pair("ble/TestFrames.kt", testSource = true),
         pair("ble/FrameQueueTest.kt", testSource = true),
         pair("ble/LoopbackFrameTransportTest.kt", testSource = true),
-        // Лимиты сопряжения, запись пары, аудит и одноразовые ключи: расхождение
-        // здесь означало бы разные ключи у двух концов пары.
+        // Лимиты сопряжения, запись пары и счётчик seq: расхождение здесь
+        // означало бы разное окно поиска и разное рукопожатие у двух концов пары.
         pair("pairing/PairingContract.kt", testSource = false),
         // Модель разрешений, часы и Bluetooth-статус: фича видит одни и те же
         // возможности на обоих концах, иначе отказ читается по-разному.
@@ -43,9 +43,7 @@ internal object AppCopyParity {
         // UUID сервиса и характеристик: сервер и клиент обязаны считать их
         // одинаково, иначе связь не поднимется вообще.
         pair("link/LinkUuids.kt", testSource = false),
-        // Обёртка Keystore одинакова: роль в ней не участвует, а расхождение
-        // дало бы разные способы хранить один и тот же ключ.
-        pair("platform/keystore/AndroidPairingStore.kt", testSource = false),
+
         // Владелец линка: одна и та же жизнь транспорта на обоих концах (F-5).
         pair("link/LinkSlot.kt", testSource = false),
         // Причина отказа линка — общий словарь, а не два разных набора значений.
@@ -71,15 +69,28 @@ internal object AppCopyParity {
     val PRIMARY_ONLY: List<String> = listOf(
         only("primary", "pairing/PairingState.kt"),
         only("primary", "pairing/PairingCoordinator.kt"),
-        only("primary", "pairing/ProofGatedSender.kt"),
+        only("primary", "pairing/PrimaryPairingScreen.kt"),
+        only("primary", "pairing/GatedSender.kt"),
         only("primary", "link/BlePrimaryTransport.kt"),
+        // Платформенные реализации primary: часы, разрешения, адаптер,
+        // идентификатор устройства и запись пары (ключей в ней нет — ADR-006).
         only("primary", "platform/AndroidPlatform.kt"),
     )
 
-    /** Файлы, которые существуют только на `companion` и не зеркалируются. */
+    /**
+     * Файлы, которые существуют только на `companion` и не зеркалируются.
+     *
+     * Своего хранилища пары у руля нет: оно живёт в
+     * `platform/AndroidPlatform.kt` рядом с идентификатором устройства, как и на
+     * `primary` — запись пары состоит из фактов, а ключей у пары больше нет
+     * (ADR-006), поэтому Keystore-обёртки в этом модуле не существует.
+     */
     val COMPANION_ONLY: List<String> = listOf(
         only("companion", "pairing/CompanionPairingState.kt"),
         only("companion", "pairing/PairingClient.kt"),
+        // Что делает «Повторить»: починка тупика, поэтому решение вынесено в
+        // чистую функцию и проверяется на JVM.
+        only("companion", "pairing/RetryPolicy.kt"),
         only("companion", "link/BleCompanionTransport.kt"),
         // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
         only("companion", "link/PeerSelector.kt"),

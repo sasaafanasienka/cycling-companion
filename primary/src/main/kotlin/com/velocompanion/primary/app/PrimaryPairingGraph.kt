@@ -6,13 +6,12 @@ import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.LinkSlot
 import com.velocompanion.primary.link.LinkStartFailure
 import com.velocompanion.primary.link.LinkStartResult
-import com.velocompanion.primary.onboarding.primaryRequiredPermissions
-import com.velocompanion.primary.pairing.PairingAudit
+import com.velocompanion.primary.pairing.GatedSender
 import com.velocompanion.primary.pairing.PairingCoordinator
-import com.velocompanion.primary.pairing.PairingState
-import com.velocompanion.primary.pairing.SecureEphemeralKeySource
-import com.velocompanion.primary.pairing.SecurePinSource
+import com.velocompanion.primary.pairing.PeerBond
+import com.velocompanion.primary.pairing.primaryRequiredPermissions
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
+import com.velocompanion.primary.platform.AndroidPairingRecordStore
 import com.velocompanion.primary.platform.AndroidPermissionGateway
 import com.velocompanion.primary.platform.AndroidPlatformCapabilities
 import com.velocompanion.primary.platform.BleAccess
@@ -20,7 +19,6 @@ import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.DeviceIdentity
 import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.SystemMonotonicClock
-import com.velocompanion.primary.platform.keystore.AndroidPairingStore
 import com.velocompanion.protocol.Frame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,22 +26,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Ручной контейнер сопряжения `primary` (ADR-014).
+ * Manual container of the `primary` device link (ADR-014).
  *
- * Собирает ровно то, что нужно этой истории: координатор сопряжения,
- * GATT-транспорт в [LinkSlot], гейт пары и платформенные реализации.
- * Автоподключение, сервисы и журнал приходят в s05..s09.
+ * It assembles exactly what this flow needs: the pairing machine, the GATT
+ * transport in [LinkSlot], the data gate and the platform implementations. The
+ * ride session, the journal and the foreground service arrive in later stories.
  *
- * Поток односторонний и сериализованный: `transport.incoming` → [PairingCoordinator]
- * → ответы в один исходящий канал → единственный отправитель → `transport.send`.
- * Один канал, а не корутина на пачку: иначе `hello` и `pair_reply` могли бы
- * обогнать друг друга и рукопожатие разъехалось бы (F-16).
+ * The stream is one-way and serialised: `transport.incoming` → [PairingCoordinator]
+ * → answers into one outbound channel → a single sender → `transport.send`. One
+ * channel rather than a coroutine per batch, so `hello` and `ack` cannot overtake
+ * each other and the handshake cannot fall apart.
+ *
+ * Advertising policy (AD-10): while the service is alive and there is no link,
+ * `primary` advertises, but never more than once per
+ * [com.velocompanion.primary.pairing.PairingLimits.advertisingRestartMillis]. After
+ * a lost link it initiates nothing else — the companion is the GATT client and
+ * connects on its own; we only keep the door open, with Bluetooth off meaning no
+ * advertisement at all and an explicit screen state.
  */
 class PrimaryPairingGraph(context: Context) {
 
@@ -52,7 +59,7 @@ class PrimaryPairingGraph(context: Context) {
     private val capabilities = AndroidPlatformCapabilities(appContext)
     private val permissions = AndroidPermissionGateway(appContext, capabilities)
     private val bluetooth = AndroidBluetoothStatusSource(appContext)
-    private val store = AndroidPairingStore(appContext, capabilities)
+    private val store = AndroidPairingRecordStore(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val linkSlot = LinkSlot<BlePrimaryTransport>()
@@ -60,85 +67,114 @@ class PrimaryPairingGraph(context: Context) {
 
     private val _linkRefusal = MutableStateFlow<LinkStartFailure?>(null)
 
-    /** Почему линк не поднялся; `null` — попытка удалась или ещё не было. */
+    /** Why the link did not start; `null` when the last attempt worked or none ran. */
     val linkRefusal: StateFlow<LinkStartFailure?> = _linkRefusal.asStateFlow()
 
-    /**
-     * Аудит пока никуда не пишется: журнал сессии — история s09 (E01-REQ-90..104).
-     * Интерфейс уже отдаёт только метаданные, поэтому писателю нечего фильтровать.
-     */
+    /** The pairing machine: identity, bond state and the data gate. */
     val coordinator = PairingCoordinator(
         localDeviceId = DeviceIdentity(appContext).deviceId(),
-        pinSource = SecurePinSource(),
-        ephemeralKeys = SecureEphemeralKeySource(),
         store = store,
-        audit = PairingAudit.NONE,
     )
 
     private var watchJob: Job? = null
     private var senderJob: Job? = null
+    private var advertisingJob: Job? = null
+    private var handshakeJob: Job? = null
 
-    /** Проверить платформу и попробовать поднять линк; вызывается из Activity. */
+    /** 	rue once the rider tapped Connect: only then does a lost link re-advertise. */
+    private var searchOpen: Boolean = false
+
+    /** Platform capabilities: API floor and permission requirements (ADR-011). */
+    val platformCapabilities: PlatformCapabilities get() = capabilities
+
+    /** Permission names step 1 asks for. */
+    fun onboardingPermissions(): List<String> = primaryRequiredPermissions(capabilities)
+
+    /** Which runtime permissions are missing right now. */
+    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
+
+    /** Adapter state right now: step 2 is recomputed on every return. */
+    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
+
+    /** Monotonic milliseconds, the only clock the search window uses. */
+    fun nowMillis(): Long = clock.nowMillis()
+
+    /** `true` when a pair record exists; the screen uses it for "Forget pair". */
+    fun pairKnown(): Boolean = coordinator.pairRecord() != null
+
+    /**
+     * Check the platform and prepare the sender; called from the Activity.
+     *
+     * Advertising does **not** start here: R40 and the step-3 text both say the
+     * radio comes up on the rider's tap, and a screen that says "press Connect"
+     * while already advertising would be lying. The door opens in [connect].
+     */
     fun start() {
         refreshPlatformStatus()
         startSender()
-        openLink()
     }
 
-    /** Возможности платформы: порог API и требование разрешений (INV-11, ADR-011). */
-    val platformCapabilities: PlatformCapabilities get() = capabilities
-
-    /** Имена разрешений, которые спрашивает шаг 1 (E01-REQ-71). */
-    fun onboardingPermissions(): List<String> = primaryRequiredPermissions(capabilities)
-
-    /** Каких runtime-разрешений не хватает прямо сейчас. */
-    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
-
-    /** Состояние адаптера на сейчас: шаг 2 пересчитывается при каждом возврате. */
-    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
-
-    /**
-     * Сколько осталось от окна сопряжения (E01-REQ-44).
-     *
-     * Считается по монотонным часам: райдер видит таймер, а не «окно открыто».
-     */
-    fun remainingWindowMillis(): Long {
-        val state = coordinator.state.value
-        return if (state is PairingState.WindowOpen) {
-            (state.expiresAtMillis - clock.nowMillis()).coerceAtLeast(0L)
-        } else {
-            0L
-        }
-    }
-
-    /** Перечитать платформу: разрешения и адаптер (возврат из настроек). */
+    /** Re-read the platform after returning from a settings screen. */
     fun refresh() {
         refreshPlatformStatus()
     }
 
     /**
-     * Действие райдера: открыть окно сопряжения (E01-REQ-43).
-     *
-     * Если линк не поднят (разрешение отозвано, Bluetooth выключен, прошлая сессия
-     * кончилась), сначала поднимаем его заново: окно без рекламы бессмысленно, но
-     * и молчать нельзя — экран покажет отказ.
+     * The rider tapped Connect (R39, R40): start the rider-facing search and
+     * advertise. Returns `false` when the platform refuses; the screen shows the
+     * reason instead of a dead button.
      */
-    fun startPairing(): Boolean {
+    fun connect(): Boolean {
         refreshPlatformStatus()
         startSender()
-        if (linkSlot.link == null) openLink()
-        return coordinator.startPairing(clock.nowMillis())
+        val started = coordinator.startSearch(clock.nowMillis())
+        if (started) {
+            searchOpen = true
+            maybeOpenLink()
+        }
+        return started
     }
 
-    /** Закрыть окно и освободить линк; Activity вызывает это в `onDestroy`. */
+    /**
+     * The rider tapped the found device (R42): open the system bond dialog on our
+     * side. Nothing calls this automatically.
+     */
+    fun requestBond(): Boolean {
+        val peer = coordinator.connectedPeer ?: return false
+        if (!coordinator.onBondRequested()) return false
+        val link = linkSlot.link ?: return false
+        if (!link.requestBond()) {
+            coordinator.onBondChanged(peer.address, PeerBond.NONE)
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Forget the pair so another phone may be recorded (ADR-006). On a live link
+     * the handshake runs again at once, so the pair comes back without a restart
+     * of the handlebar app.
+     */
+    fun forgetPair() {
+        startSender()
+        enqueue(coordinator.forgetPair(clock.nowMillis()))
+    }
+
+    /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
+        advertisingJob?.cancel()
+        advertisingJob = null
         watchJob?.cancel()
         watchJob = null
         senderJob?.cancel()
         senderJob = null
+        handshakeJob?.cancel()
+        handshakeJob = null
+        searchOpen = false
         val link = linkSlot.link
         if (link != null && linkSlot.release(link)) {
-            // Синхронно, до отмены scope: иначе объявление могло пережить Activity.
+            // Synchronously, before the scope dies: otherwise advertising could
+            // outlive the Activity.
             link.stop()
         }
         outbound.close()
@@ -156,15 +192,41 @@ class PrimaryPairingGraph(context: Context) {
         if (senderJob != null) return
         senderJob = scope.launch {
             for (frame in outbound) {
-                if (!coordinator.allowsOutbound(frame)) continue
+                // One gate for every frame: a closed identity gate means the frame
+                // does not reach the transport at all (ADR-006).
                 val link = linkSlot.link ?: continue
-                link.send(frame)
+                GatedSender(coordinator, link).send(frame)
             }
         }
     }
 
+    /**
+     * Advertise now if allowed: no link, no platform block, and the restart
+     * interval has passed (AD-10). Otherwise schedule one for later.
+     */
+    private fun maybeOpenLink() {
+        if (!searchOpen) return
+        if (linkSlot.link != null) return
+        if (coordinator.degradation.value != null) return
+        val now = clock.nowMillis()
+        val wait = coordinator.millisUntilAdvertisingAllowed(now)
+        if (wait > 0L) {
+            scheduleAdvertising(wait)
+            return
+        }
+        openLink()
+    }
+
+    private fun scheduleAdvertising(waitMillis: Long) {
+        if (advertisingJob?.isActive == true) return
+        advertisingJob = scope.launch {
+            delay(waitMillis)
+            advertisingJob = null
+            maybeOpenLink()
+        }
+    }
+
     private fun openLink() {
-        watchJob?.cancel()
         val link = linkSlot.open {
             val candidate = BlePrimaryTransport(appContext, capabilities, permissions, clock)
             when (val result = candidate.start()) {
@@ -176,19 +238,23 @@ class PrimaryPairingGraph(context: Context) {
 
                 LinkStartResult.Started -> {
                     _linkRefusal.value = null
+                    coordinator.onAdvertisingStarted(clock.nowMillis())
                     candidate
                 }
             }
         } ?: return
 
+        startHandshakeTicker()
+        watchJob?.cancel()
         watchJob = scope.launch {
             launch {
                 link.state.collect { state ->
                     when (state) {
-                        is LinkState.Live -> enqueue(coordinator.onLinkLive())
+                        is LinkState.Live -> enqueue(coordinator.onLinkLive(clock.nowMillis()))
                         is LinkState.Lost -> {
-                            coordinator.onLinkLost()
+                            coordinator.onPeerDisconnected(clock.nowMillis())
                             releaseLink(link)
+                            maybeOpenLink()
                         }
 
                         is LinkState.Closed -> releaseLink(link)
@@ -202,14 +268,42 @@ class PrimaryPairingGraph(context: Context) {
                 }
             }
             launch {
-                link.peerAddress.collect { address -> coordinator.onPeerAddress(address) }
+                link.peer.collect { peer ->
+                    if (peer != null) {
+                        coordinator.onPeerConnected(
+                            peer = peer,
+                            bonded = link.bond.value == PeerBond.BONDED,
+                            nowMillis = clock.nowMillis(),
+                        )
+                    }
+                }
+            }
+            launch {
+                link.bond.collect { bond ->
+                    val peer = coordinator.connectedPeer ?: return@collect
+                    coordinator.onBondChanged(peer.address, bond)
+                }
             }
         }
     }
 
     /**
-     * Потеря связи или закрытие: транспорт не переиспользуется, слот
-     * освобождается, и следующее действие райдера создаст новый линк (F-5).
+     * The handshake clock (R43): one repeat of our hello through the protocol
+     * limiter and the deadline that reports a silent peer.
+     */
+    private fun startHandshakeTicker() {
+        if (handshakeJob != null) return
+        handshakeJob = scope.launch {
+            while (isActive) {
+                delay(HANDSHAKE_TICK_MILLIS)
+                enqueue(coordinator.onTick(clock.nowMillis()))
+            }
+        }
+    }
+
+    /**
+     * The link is over: the transport is not reused, the slot is freed, and the
+     * next advertising decision goes through [maybeOpenLink] again.
      */
     private fun releaseLink(link: BlePrimaryTransport) {
         if (!linkSlot.release(link)) return
@@ -221,7 +315,10 @@ class PrimaryPairingGraph(context: Context) {
     }
 
     private companion object {
-        /** Ёмкость исходящего канала: рукопожатие и ответы, не поток данных. */
+        /** Outbound capacity: handshake and answers, not the data stream. */
         const val OUTBOUND_CAPACITY: Int = 64
+
+        /** Step of the handshake clock: six seconds are checked with 250 ms of slack. */
+        const val HANDSHAKE_TICK_MILLIS: Long = 250L
     }
 }

@@ -7,7 +7,7 @@ import com.velocompanion.protocol.FrameType
  *
  * Каждая реализация знает свой [frameType] и умеет отдать канонические байты.
  * Фрагмент — тоже payload, но отдельный: он не притворяется целым
- * `notification` или `pair_proof` (E01-REQ-26).
+ * `notification` или `media_metadata` (E01-REQ-26).
  */
 sealed interface FramePayload {
     val frameType: FrameType
@@ -36,7 +36,7 @@ data class FragmentPayload(
         require(frameType.isBulk) { "фрагментировать можно только bulk-кадр: $frameType" }
         require(messageId in 0..0xFF) { "messageId вне байта: $messageId" }
         require(fragmentIndex in 0 until FrameType.MAX_FRAGMENTS) {
-            "fragmentIndex вне v1: $fragmentIndex"
+            "fragmentIndex вне v2: $fragmentIndex"
         }
         require(data.isNotEmpty()) { "фрагмент без данных бессмысленен" }
         require(data.size <= frameType.maxPayloadBytes - FrameType.FRAGMENT_HEADER_BYTES) {

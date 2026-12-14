@@ -6,16 +6,13 @@ import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.NotificationPayload
-import com.velocompanion.protocol.payload.PairProofPayload
-import com.velocompanion.protocol.payload.PairReplyPayload
-import com.velocompanion.protocol.payload.PairRequestPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideControlPayload
 import com.velocompanion.protocol.payload.Role
 import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
 
-/** Общие фиксированные входы для golden-векторов и round-trip тестов. */
+/** Shared fixed inputs for the golden vectors and the round-trip tests. */
 internal object TestFrames {
 
     const val NOTIFICATION_SENDER: String = "Аня"
@@ -57,8 +54,8 @@ internal object TestFrames {
     fun hello(seq: Int = 4): Frame = Frame(
         seq = seq,
         payload = HelloPayload(
-            protoMin = Version.V1_0,
-            protoMax = Version.V1_0,
+            protoMin = Version.V2_0,
+            protoMax = Version.V2_0,
             role = Role.COMPANION,
             caps = 1,
             deviceId = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8),
@@ -84,11 +81,11 @@ internal object TestFrames {
     )
 
     /**
-     * Тот же кадр с `event = call (5)`: значение вписано литералом, а не
-     * константой, чтобы смена `NotificationEvent.CALL` ломала вектор, а не
-     * подстраивала его под себя (E02-REQ-153).
+     * The same frame with `event = call (5)`, and deliberately the same `seq`:
+     * only one byte of the frame may change, which is what makes the new value
+     * additive (E02-REQ-153, AD-5).
      */
-    fun notificationCall(seq: Int = 23): Frame = Frame(
+    fun notificationCall(seq: Int = 6): Frame = Frame(
         seq = seq,
         payload = NotificationPayload(
             event = 5,
@@ -115,6 +112,17 @@ internal object TestFrames {
         payload = MediaMetadataPayload(state = 1, player = "Spotify", title = "Track", artist = "Artist"),
     )
 
+    /** Documented maximum form: 136 bytes, ten fragments at MTU 23 (ADR-008). */
+    fun mediaMetadataMaximal(seq: Int = 0): Frame = Frame(
+        seq = seq,
+        payload = MediaMetadataPayload(
+            state = 1,
+            player = "p".repeat(MediaMetadataPayload.PLAYER_LIMIT_BYTES),
+            title = "t".repeat(MediaMetadataPayload.TITLE_LIMIT_BYTES),
+            artist = "a".repeat(MediaMetadataPayload.ARTIST_LIMIT_BYTES),
+        ),
+    )
+
     fun mediaCommand(seq: Int = 9): Frame = Frame(
         seq = seq,
         payload = MediaCommandPayload(command = 1, commandId = 0x42),
@@ -123,34 +131,6 @@ internal object TestFrames {
     fun rideControl(seq: Int = 10): Frame = Frame(
         seq = seq,
         payload = RideControlPayload(action = 1),
-    )
-
-    fun pairRequest(seq: Int = 11): Frame = Frame(
-        seq = seq,
-        payload = PairRequestPayload(
-            protoMin = Version.V1_0,
-            protoMax = Version.V1_0,
-            ephemeralPublicKey = byteArrayOf(0x04) + ByteArray(64) { it.toByte() },
-            proof = ByteArray(8) { (0xA0 + it).toByte() },
-        ),
-    )
-
-    fun pairReply(seq: Int = 12): Frame = Frame(
-        seq = seq,
-        payload = PairReplyPayload(
-            status = 0,
-            ephemeralPublicKey = byteArrayOf(0x04) + ByteArray(64) { (0x40 + it).toByte() },
-            confirm = ByteArray(8) { (0xB0 + it).toByte() },
-        ),
-    )
-
-    fun pairProof(seq: Int = 13): Frame = Frame(
-        seq = seq,
-        payload = PairProofPayload(
-            sessionId = 42,
-            nonce = ByteArray(8) { it.toByte() },
-            tag = ByteArray(16) { (0xC0 + it).toByte() },
-        ),
     )
 
     fun all(): List<Frame> = listOf(
@@ -164,13 +144,10 @@ internal object TestFrames {
         mediaMetadata(),
         mediaCommand(),
         rideControl(),
-        pairRequest(),
-        pairReply(),
-        pairProof(),
     )
 }
 
-/** Hex-хелперы тестов: векторы записаны литералами и сравниваются с байтами. */
+/** Hex helpers for the tests: vectors are literals and are compared with bytes. */
 internal object Hex {
 
     fun encode(bytes: ByteArray): String {
@@ -183,7 +160,7 @@ internal object Hex {
     }
 
     fun decode(hex: String): ByteArray {
-        require(hex.length % 2 == 0) { "hex нечётной длины: $hex" }
+        require(hex.length % 2 == 0) { "hex has odd length: $hex" }
         return ByteArray(hex.length / 2) { index ->
             hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
         }

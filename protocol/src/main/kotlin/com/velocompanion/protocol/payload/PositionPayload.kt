@@ -7,7 +7,7 @@ import com.velocompanion.protocol.FrameType
  *
  * payload 16 байт: `lat:i32` и `lon:i32` (1e-7 градуса) | `speed:u16`
  * (0,01 м/с) | `accuracy:u8` (дециметры) | `flags:u8` | `sampledAt:u32` (мс).
- * Высота и курс в v1 не передаются — это был бы новый тип, а не выросший кадр.
+ * Высота и курс в v2 не передаются — это был бы новый тип, а не выросший кадр.
  */
 data class PositionPayload(
     val latitudeE7: Int,

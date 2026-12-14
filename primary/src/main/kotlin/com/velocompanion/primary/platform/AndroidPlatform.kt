@@ -7,6 +7,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import com.velocompanion.primary.pairing.PairingRecord
+import com.velocompanion.primary.pairing.PairingRecordStore
+import androidx.core.content.edit
+import java.util.Base64
 
 /**
  * Android-реализации фасада ADR-011 для `primary`: единственные файлы
@@ -30,9 +34,6 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S
 
     override val supportsLeAdvertising: Boolean get() = adapterSupportsAdvertising()
-
-    override val supportsStrongBox: Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     /** API 33+: без `POST_NOTIFICATIONS` сервис не увидит райдер в шторке (E01-REQ-71). */
     override val requiresNotificationPermission: Boolean =
@@ -108,11 +109,11 @@ class AndroidBluetoothStatusSource(private val context: Context) : BluetoothStat
 }
 
 /**
- * Идентификатор устройства — 8 байт, как `deviceId` в `hello` (ADR-005).
+ * Device identifier: 8 bytes, as `hello.deviceId` (ADR-005).
  *
- * Генерируется один раз и живёт в приватных настройках приложения: он не секрет
- * (это часть соли пары), но обязан переживать перезапуск, иначе `pairingKey`
- * перестанет выводиться на обеих сторонах одинаково.
+ * Generated once and kept in the app's private preferences. It is not a secret —
+ * it is the fact the peer is checked against — but it must survive a restart,
+ * otherwise the recorded pair would stop matching after every process death.
  */
 class DeviceIdentity(context: Context) {
 
@@ -122,18 +123,80 @@ class DeviceIdentity(context: Context) {
         if (!prefs.contains(KEY)) {
             val bytes = ByteArray(DEVICE_ID_BYTES)
             java.security.SecureRandom().nextBytes(bytes)
-            prefs.edit().putString(KEY, java.util.Base64.getEncoder().encodeToString(bytes)).apply()
+            prefs.edit { putString(KEY, Base64.getEncoder().encodeToString(bytes)) }
         }
     }
 
     fun deviceId(): ByteArray {
         val stored = prefs.getString(KEY, null) ?: return ByteArray(DEVICE_ID_BYTES)
-        return java.util.Base64.getDecoder().decode(stored).copyOf(DEVICE_ID_BYTES)
+        return Base64.getDecoder().decode(stored).copyOf(DEVICE_ID_BYTES)
     }
 
     private companion object {
         const val PREFS: String = "velocompanion.link"
         const val KEY: String = "device_id"
         const val DEVICE_ID_BYTES: Int = 8
+    }
+}
+
+/**
+ * Pair record on plain preferences — no keys, because there are none (ADR-006).
+ *
+ * Stored: both `deviceId`s, the peer's BLE identity address, the pairing time and
+ * the schema version of the record itself. A record written by the PIN era has a
+ * different schema and does not decode into [PairingRecord.SCHEMA_VERSION]; it is
+ * treated as "not paired", which is exactly what the rider has to do after the
+ * upgrade.
+ */
+class AndroidPairingRecordStore(context: Context) : PairingRecordStore {
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    override fun load(): PairingRecord? {
+        if (prefs.getInt(KEY_SCHEMA, 0) != PairingRecord.SCHEMA_VERSION) return null
+        val primary = prefs.getString(KEY_DEVICE_PRIMARY, null) ?: return null
+        val companion = prefs.getString(KEY_DEVICE_COMPANION, null) ?: return null
+        val address = prefs.getString(KEY_PEER_ADDRESS, null) ?: return null
+        return try {
+            val primaryId = Base64.getDecoder().decode(primary)
+            val companionId = Base64.getDecoder().decode(companion)
+            if (primaryId.size != PairingRecord.DEVICE_ID_BYTES ||
+                companionId.size != PairingRecord.DEVICE_ID_BYTES
+            ) {
+                return null
+            }
+            PairingRecord(
+                deviceIdPrimary = primaryId,
+                deviceIdCompanion = companionId,
+                peerAddress = address,
+                pairedAtMillis = prefs.getLong(KEY_PAIRED_AT, 0L),
+                schemaVersion = prefs.getInt(KEY_SCHEMA, PairingRecord.SCHEMA_VERSION),
+            )
+        } catch (malformed: IllegalArgumentException) {
+            null
+        }
+    }
+
+    override fun save(record: PairingRecord) {
+        prefs.edit {
+            putString(KEY_DEVICE_PRIMARY, Base64.getEncoder().encodeToString(record.deviceIdPrimary))
+            putString(KEY_DEVICE_COMPANION, Base64.getEncoder().encodeToString(record.deviceIdCompanion))
+            putString(KEY_PEER_ADDRESS, record.peerAddress)
+            putLong(KEY_PAIRED_AT, record.pairedAtMillis)
+            putInt(KEY_SCHEMA, record.schemaVersion)
+        }
+    }
+
+    override fun clear() {
+        prefs.edit { clear() }
+    }
+
+    private companion object {
+        const val PREFS: String = "velocompanion.pairing"
+        const val KEY_DEVICE_PRIMARY: String = "device_id_primary"
+        const val KEY_DEVICE_COMPANION: String = "device_id_companion"
+        const val KEY_PEER_ADDRESS: String = "peer_address"
+        const val KEY_PAIRED_AT: String = "paired_at"
+        const val KEY_SCHEMA: String = "schema_version"
     }
 }

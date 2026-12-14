@@ -20,8 +20,9 @@ enum class Role(val code: Int) {
  * `hello` (`0x04`) — ровно 19 байт, форма заморожена (AD-5).
  *
  * payload 15 байт: `[protoMin:u8][protoMax:u8][role:u8][caps:u16][deviceId:8]
- * [appVersion:u16]`. Доказательство пары сюда не влезает и живёт отдельным
- * кадром `pair_proof`; добавить поле в `hello` нельзя — только новый тип.
+ * [appVersion:u16]`. Доказательства пары в схеме v2 нет: аутентичность даёт
+ * системный bond, а `hello` лишь сообщает версию и `deviceId` (ADR-006).
+ * Добавить поле в `hello` нельзя — только новый тип.
  */
 data class HelloPayload(
     val protoMin: Version,

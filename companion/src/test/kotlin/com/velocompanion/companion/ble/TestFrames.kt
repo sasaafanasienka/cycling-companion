@@ -2,11 +2,11 @@ package com.velocompanion.companion.ble
 
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.payload.AckPayload
+import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.MediaPlaybackState
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
-import com.velocompanion.protocol.payload.PairProofPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
@@ -14,8 +14,8 @@ import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
 
 /**
- * Кадры для тестов очереди и loopback: по одному на каждый класс приоритета,
- * плюс граничные случаи (bulk-кадр, который фрагментируется).
+ * Frames for the queue and loopback tests: one per priority class plus the
+ * boundary cases (a bulk frame that must be fragmented).
  */
 internal object TestFrames {
 
@@ -74,7 +74,12 @@ internal object TestFrames {
         payload = TimeSyncPayload(t0Millis = 0x01020304, t1Millis = 0x05060708),
     )
 
-    /** Максимальная документированная форма: 136 байт, 10 фрагментов при MTU 23. */
+    fun mediaCommand(seq: Int = 9): Frame = Frame(
+        seq = seq,
+        payload = MediaCommandPayload(command = 1, commandId = 0x42),
+    )
+
+    /** Documented maximum form: 136 bytes, ten fragments at MTU 23 (ADR-008). */
     fun maximalMediaMetadata(seq: Int = 6): Frame = Frame(
         seq = seq,
         payload = MediaMetadataPayload(
@@ -82,16 +87,6 @@ internal object TestFrames {
             player = "p".repeat(MediaMetadataPayload.PLAYER_LIMIT_BYTES),
             title = "t".repeat(MediaMetadataPayload.TITLE_LIMIT_BYTES),
             artist = "a".repeat(MediaMetadataPayload.ARTIST_LIMIT_BYTES),
-        ),
-    )
-
-    /** `pair_proof` — 32 байта: при `attPayload` 20 это ровно два фрагмента. */
-    fun pairProof(seq: Int = 7): Frame = Frame(
-        seq = seq,
-        payload = PairProofPayload(
-            sessionId = 42,
-            nonce = ByteArray(8) { it.toByte() },
-            tag = ByteArray(16) { (0xC0 + it).toByte() },
         ),
     )
 }

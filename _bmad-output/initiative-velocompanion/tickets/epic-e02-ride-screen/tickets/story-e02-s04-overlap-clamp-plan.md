@@ -16,7 +16,9 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#layout--spacing
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
   - AGENTS.md

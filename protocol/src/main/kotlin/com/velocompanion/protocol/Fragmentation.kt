@@ -128,7 +128,7 @@ class BulkReassembler(
 
     init {
         require(timeoutMillis > 0) { "таймаут фрагмента должен быть положительным: $timeoutMillis" }
-        require(maxFragments in 1..FrameType.MAX_FRAGMENTS) { "maxFragments вне v1: $maxFragments" }
+        require(maxFragments in 1..FrameType.MAX_FRAGMENTS) { "maxFragments вне v2: $maxFragments" }
     }
 
     private data class Key(val frameType: FrameType, val messageId: Int)

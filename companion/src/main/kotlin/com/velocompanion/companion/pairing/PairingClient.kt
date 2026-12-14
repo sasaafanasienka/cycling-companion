@@ -3,98 +3,114 @@ package com.velocompanion.companion.pairing
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.FrameType
+import com.velocompanion.protocol.HelloRateLimiter
+import com.velocompanion.protocol.NegotiationResult
 import com.velocompanion.protocol.Version
-import com.velocompanion.protocol.crypto.EcdhP256
-import com.velocompanion.protocol.crypto.KeyConfirmation
-import com.velocompanion.protocol.crypto.PairingKey
-import com.velocompanion.protocol.crypto.PairingTranscript
-import com.velocompanion.protocol.crypto.PinKdf
+import com.velocompanion.protocol.VersionNegotiation
+import com.velocompanion.protocol.VersionRange
 import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.AckStatus
 import com.velocompanion.protocol.payload.HelloPayload
-import com.velocompanion.protocol.payload.PairProofPayload
-import com.velocompanion.protocol.payload.PairReplyPayload
-import com.velocompanion.protocol.payload.PairReplyStatus
-import com.velocompanion.protocol.payload.PairRequestPayload
 import com.velocompanion.protocol.payload.Role
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Машина сопряжения на `companion` (AD-6, E01-REQ-43..50, E01-REQ-99..101).
+ * Pairing machine of `companion`: the client half of ADR-006 (R39..R50, INV-20).
  *
- * Симметрична [PairingCoordinator] на `primary` и так же не знает Android: время,
- * случайность, хранилище и транспорт приходят интерфейсами, поэтому PIN-сценарий,
- * три отказа и `pair_proof` проверяются на JVM.
+ * It is the mirror image of `PairingCoordinator` on the primary phone, not a copy
+ * of it: the two roles differ in who searches, who bonds and who opens the
+ * stream, so their state machines live in separate files and are not mirrored.
+ * What they share is the vocabulary in [PairingContract] — limits, the pair
+ * record, the bond states and the `seq` counter.
  *
- * Что делает клиент:
+ * The order is the one ADR-006 fixed — **GATT first, bond second**:
  *
- * 1. Ссылка поднялась — отправляет `hello` ([onLinkLive]).
- * 2. Получил `hello` от `primary`: если `pairingKey` сохранён — сразу
- *    `pair_proof` с номером сессии на единицу больше сохранённого; если нет —
- *    переходит в [CompanionPairingState.PinEntry].
- * 3. PIN с экрана `primary` превращается в `pair_request` ([submitPin]); сам PIN
- *    нигде не сохраняется, остаётся только PBKDF2-ключ до ответа.
- * 4. `pair_reply(status=0)` с верным `confirm` — ключ и запись пары сохранены,
- *    сессия подтверждена. `status=1` — PIN не подошёл, счётчик растёт.
- * 5. На `pair_proof` ждёт `ack` 500 мс; один повтор с новым `nonce`, дальше
- *    отказ. Три отрицательных `ack` — [CompanionPairingState.PairNotConfirmed],
- *    без бесконечного ретрая (INV-5).
+ * 1. [startSearch] opens the rider-facing search with its 30 s window (R47,
+ *    R49) and Retry (R50).
+ * 2. [onPeerFound] takes the connected primary as the OS reports it. A recorded
+ *    pair whose address differs is another phone before any bond (INV-20).
+ * 3. The rider taps "Pair" on the **primary**; this side never calls
+ *    `createBond()`, because the system dialog would then appear on the other
+ *    phone without its rider acting (ADR-006). Until `BOND_BONDED` the screen
+ *    shows the waiting state (R43).
+ * 4. After the bond the OS accepts the `CCCD` subscription; [onLinkLive] sends
+ *    `hello` with this device's identity and schema range (ADR-005).
+ * 5. [onFrame] checks the primary's `hello` — the BLE address from the link plus
+ *    `hello.deviceId` against the record — and answers `ack(5
+ *    peer-identity-mismatch)` when it is another phone. An `ack(ok)` for our own
+ *    `hello` opens the stream, an `ack(4)` or a foreign schema says "versions
+ *    incompatible".
+ *
+ * The class is deliberately not thread-safe: on the device one link thread owns
+ * it, and the JVM tests need reproducibility rather than a mutex.
  */
 class PairingClient(
     private val localDeviceId: ByteArray,
-    private val ephemeralKeys: EphemeralKeySource,
-    private val nonces: NonceSource,
-    private val store: PairingStore,
-    private val audit: PairingAudit = PairingAudit.NONE,
+    private val store: PairingRecordStore,
     private val limits: PairingLimits = PairingLimits(),
     private val seq: SeqCounter = SeqCounter(),
+    /** The protocol's `hello` limiter: state lives with the app, not the module (ADR-005). */
+    private val hellos: HelloRateLimiter = HelloRateLimiter(),
 ) {
 
     init {
         require(localDeviceId.size == PairingRecord.DEVICE_ID_BYTES) {
-            "deviceId должен быть ${PairingRecord.DEVICE_ID_BYTES} байт: ${localDeviceId.size}"
+            "deviceId must be ${PairingRecord.DEVICE_ID_BYTES} bytes: ${localDeviceId.size}"
         }
     }
-
-    /** Запрос собран, ждём `pair_reply`; PIN уже превращён в ключ и забыт. */
-    private class PendingRequest(
-        val ephemeral: EphemeralKeyPair,
-        val pinKey: ByteArray,
-        val protoMin: Version,
-        val protoMax: Version,
-    )
-
-    /** Доказательство отправлено, ждём `ack`; повтор разрешён один раз. */
-    private class PendingProof(
-        val sessionId: Long,
-        var nonce: ByteArray,
-        var sentAtMillis: Long,
-        var retried: Boolean,
-        /** `seq` отправленного кадра: `ack` обязан ссылаться именно на него (F-3). */
-        var seq: Int = 0,
-    )
 
     private val _state = MutableStateFlow<CompanionPairingState>(CompanionPairingState.Idle)
     private val _degradation = MutableStateFlow<CompanionDegradation?>(null)
 
-    /** Что показать на экране руля. */
+    /** What the rider sees: searching, waiting, connected or refused. */
     val state: StateFlow<CompanionPairingState> = _state.asStateFlow()
 
-    /** Почему сопряжение сейчас невозможно (INV-5); `null` — всё в порядке. */
+    /** Why pairing is impossible right now (INV-5); `null` when nothing blocks it. */
     val degradation: StateFlow<CompanionDegradation?> = _degradation.asStateFlow()
 
+    private var peer: PairingPeer? = null
     private var peerDeviceId: ByteArray? = null
-    private var peerAddress: String? = null
-    private var pendingRequest: PendingRequest? = null
-    private var pendingProof: PendingProof? = null
-    private var failures: Int = 0
-    private var proofSentForSession: Boolean = false
+    private var identityConfirmed: Boolean = false
 
-    /** Подтверждена ли пара в этой сессии; открывается только `ack(0)`. */
-    val sessionConfirmed: Boolean get() = _state.value is CompanionPairingState.Paired
+    /** `seq` of the `hello` this side sent; the answering `ack` must point at it. */
+    private var helloSeq: Int? = null
 
+    /** `true` between `Live` and the end of the link: only there does `hello` make sense. */
+    private var linkLive: Boolean = false
+
+    /** When the current `hello` went out, in monotonic milliseconds (R43). */
+    private var helloSentAtMillis: Long? = null
+
+    /** When this handshake began: the deadline counts from here, never from the repeat. */
+    private var handshakeStartedAtMillis: Long? = null
+
+    /** The one repeat of `hello` already went out: no third try (INV-5). */
+    private var helloRepeated: Boolean = false
+
+    /** An answer is still expected; `false` once any of them arrived or the deadline passed. */
+    private var awaitingAnswer: Boolean = false
+
+    /** An `ack(ok)` that arrived before the primary's `hello`: completes when it does. */
+    private var pendingOkAck: Boolean = false
+
+    /** The connected primary, or `null` when there is no link. */
+    val connectedPeer: PairingPeer? get() = peer
+
+    /** `true` only after the primary confirmed our identity; it is what opens the walkie-talkie. */
+    val isIdentityConfirmed: Boolean get() = identityConfirmed
+
+    /** The recorded pair, if the phones were paired before. */
+    fun pairRecord(): PairingRecord? = store.load()
+
+    /**
+     * Platform limits: permissions and the adapter (INV-5).
+     *
+     * A search that is already running is not cancelled: the rider turns
+     * Bluetooth on and continues from the same screen.
+     */
     fun onPlatformStatus(permissions: PermissionState, bluetooth: BluetoothStatus) {
         _degradation.value = when {
             bluetooth == BluetoothStatus.NO_ADAPTER -> CompanionDegradation.BluetoothUnavailable
@@ -102,77 +118,86 @@ class PairingClient(
             permissions is PermissionState.Denied ->
                 CompanionDegradation.PermissionDenied(permissions.missing, permissions.reason)
 
-            permissions is PermissionState.Unavailable ->
-                CompanionDegradation.BluetoothUnavailable
-
+            permissions is PermissionState.Unavailable -> CompanionDegradation.BluetoothUnavailable
             else -> null
         }
     }
 
-    /** Ссылка поднялась: `hello` — первый кадр сессии. */
-    fun onLinkLive(): List<Frame> {
-        pendingRequest = null
-        pendingProof = null
-        proofSentForSession = false
-        failures = 0
-        _state.value = CompanionPairingState.Idle
-        return listOf(helloFrame())
-    }
-
-    /** Ссылка пропала: неподтверждённое доказательство больше не ждём. */
-    fun onLinkLost() {
-        pendingProof = null
-        pendingRequest = null
-        proofSentForSession = false
-        peerAddress = null
-    }
-
     /**
-     * Адрес подключившегося `primary` из линка (ADR-006, правило идентичности).
+     * The rider tapped Connect (R39): start the search window.
      *
-     * `deviceId` из `hello` — заявка и подделывается; адрес приходит из
-     * соединения. При существующей записи чужой адрес — «это не та пара»: тег не
-     * выдаётся, запись цела.
+     * Returns `false` when the platform does not allow it; nothing starts
+     * silently, the screen shows [degradation] instead.
      */
-    fun onPeerAddress(address: String?) {
-        peerAddress = address
-        val record = store.loadRecord() ?: return
-        if (!addressMatches(record, address)) {
-            _state.value = CompanionPairingState.ForeignPeer
-        }
+    fun startSearch(nowMillis: Long): Boolean {
+        if (_degradation.value != null) return false
+        _state.value = CompanionPairingState.Searching(nowMillis)
+        return true
     }
 
-    private fun addressMatches(record: PairingRecord, address: String?): Boolean =
-        record.peerAddress == null || address == record.peerAddress
+    /** The rider tapped Retry after an empty result (R50). */
+    fun retry(nowMillis: Long): Boolean = startSearch(nowMillis)
 
-    /** OS-bond потерян: пара остаётся, но линк без шифрования не поднимется (E01-REQ-50). */
-    fun onBondMissing() {
-        pendingProof = null
-        _state.value = CompanionPairingState.PairAgainNeeded
+    /** `true` when the search has produced nothing for too long (R49). */
+    fun searchTimedOut(nowMillis: Long): Boolean {
+        val current = _state.value as? CompanionPairingState.Searching ?: return false
+        return nowMillis - current.startedAtMillis >= limits.searchTimeoutMillis
+    }
+
+    /** Seconds the search has been running, or `null` when no search is running (R47). */
+    fun searchingSeconds(nowMillis: Long): Long? {
+        val current = _state.value as? CompanionPairingState.Searching ?: return null
+        return (nowMillis - current.startedAtMillis).coerceAtLeast(0L) / 1_000L
     }
 
     /**
-     * OS требует спаривания, а записи пары нет: это не «пара не подтверждена»,
-     * а шаг системного диалога (F-6, E01-REQ-50).
+     * The GATT link to a primary is up, as the OS reports it (R39).
+     *
+     * [bonded] is the OS bond state at that moment: a pair made by hand in the
+     * Android settings arrives as `true` and must work without a second pairing
+     * (ADR-006). With no record the primary still has to bond, and the screen
+     * shows the waiting state (R43).
      */
-    fun onBondRequired(encryptionRequiredByOs: Boolean) {
-        pendingProof = null
-        _state.value = CompanionPairingState.BondRequired(encryptionRequiredByOs)
-    }
-
-    /** Найден `primary`: показываем, что идёт подключение/спаривание (скан — s05/s06). */
-    fun onPeerFound() {
-        if (_state.value is CompanionPairingState.Idle) {
-            _state.value = CompanionPairingState.Scanning
+    fun onPeerFound(peer: PairingPeer, bonded: Boolean, nowMillis: Long) {
+        this.peer = peer
+        peerDeviceId = null
+        helloSeq = null
+        identityConfirmed = false
+        awaitingAnswer = false
+        pendingOkAck = false
+        val record = store.load()
+        _state.value = when {
+            record != null && !record.matchesAddress(peer.address) -> CompanionPairingState.IdentityMismatch(peer)
+            bonded -> CompanionPairingState.Bonded(peer)
+            record != null -> CompanionPairingState.BondMissing(peer)
+            else -> CompanionPairingState.WaitingForBond(peer)
         }
     }
 
-    /** `hello` на руль; роль, версии и `deviceId` — из реестра v1. */
+    /** What the OS reports about the bond of the connected primary (R43). */
+    fun onBondChanged(peerAddress: String, bond: PeerBond) {
+        val current = peer ?: return
+        if (!current.address.equals(peerAddress, ignoreCase = true)) return
+        if (_state.value is CompanionPairingState.IdentityMismatch) return
+        val recorded = store.load() != null
+        _state.value = when (bond) {
+            PeerBond.BONDED -> CompanionPairingState.Bonded(current)
+            PeerBond.BONDING -> CompanionPairingState.WaitingForBond(current)
+            PeerBond.NONE ->
+                if (recorded) {
+                    CompanionPairingState.BondMissing(current)
+                } else {
+                    CompanionPairingState.WaitingForBond(current)
+                }
+        }
+    }
+
+    /** `hello` of `companion`: role, schema version and `deviceId` (ADR-005). */
     fun helloFrame(): Frame = Frame(
         seq = seq.next(),
         payload = HelloPayload(
-            protoMin = Version.V1_0,
-            protoMax = Version.V1_0,
+            protoMin = Version.V2_0,
+            protoMax = Version.V2_0,
             role = Role.COMPANION,
             caps = CAPABILITIES,
             deviceId = localDeviceId.copyOf(),
@@ -180,352 +205,300 @@ class PairingClient(
         ),
     )
 
-    /** Кадр от `primary`; всё незнакомое — пустой список (ADR-005). */
-    fun onFrame(frame: Frame, nowMillis: Long): List<Frame> = when (val payload = frame.payload) {
-        is HelloPayload -> onPeerHello(payload, nowMillis)
-        is PairReplyPayload -> onPairReply(payload, nowMillis)
-        is AckPayload -> onAck(payload, nowMillis)
+    /**
+     * The link is live and encrypted — the subscription went through, so the
+     * bond exists: `hello` is the first frame of the session (ADR-006 step 4).
+     *
+     * [nowMillis] starts the handshake deadline: an unanswered `hello` must end
+     * in an explicit state, not in a screen that says "checking your phone"
+     * forever (R43).
+     */
+    fun onLinkLive(nowMillis: Long): List<Frame> {
+        linkLive = true
+        identityConfirmed = false
+        peerDeviceId = null
+        pendingOkAck = false
+        return startHandshake(nowMillis)
+    }
 
+    /** The link dropped: the answers we were waiting for are gone (story 5 reconnects). */
+    fun onLinkLost() {
+        peer = null
+        peerDeviceId = null
+        helloSeq = null
+        identityConfirmed = false
+        linkLive = false
+        helloSentAtMillis = null
+        handshakeStartedAtMillis = null
+        helloRepeated = false
+        pendingOkAck = false
+        awaitingAnswer = false
+        _state.value = when (_state.value) {
+            // A diagnosis outlives the link: the rider has to read it, not watch
+            // it blink away when the radio drops.
+            is CompanionPairingState.IdentityMismatch,
+            is CompanionPairingState.NoResponse,
+            CompanionPairingState.VersionMismatch,
+            -> _state.value
+
+            else -> CompanionPairingState.Idle
+        }
+    }
+
+    /**
+     * The handshake clock (R43). Called by the graph while a link is live.
+     *
+     * Nothing happens before [PairingLimits.handshakeRepeatMillis]; then the
+     * `hello` is repeated once, and only if the protocol's hello limiter allows
+     * it — the schema promises at most one `hello` per peer per five seconds
+     * (ADR-005). At [PairingLimits.handshakeTimeoutMillis] the state becomes
+     * [CompanionPairingState.NoResponse] and the screen offers Retry and
+     * "Forget pair" instead of waiting forever.
+     */
+    fun onTick(nowMillis: Long): List<Frame> {
+        if (!awaitingAnswer) return emptyList()
+        val sentAt = helloSentAtMillis ?: return emptyList()
+        val elapsed = nowMillis - sentAt
+        val handshakeElapsed = nowMillis - (handshakeStartedAtMillis ?: sentAt)
+        if (handshakeElapsed >= limits.handshakeTimeoutMillis) {
+            awaitingAnswer = false
+            val current = peer
+            _state.value = if (current != null) {
+                CompanionPairingState.NoResponse(current)
+            } else {
+                CompanionPairingState.Idle
+            }
+            return emptyList()
+        }
+        if (!helloRepeated && elapsed >= limits.handshakeRepeatMillis) {
+            helloRepeated = true
+            if (!hellos.allow(nowMillis)) return emptyList()
+            helloSentAtMillis = nowMillis
+            val repeat = helloFrame()
+            helloSeq = repeat.seq
+            return listOf(repeat)
+        }
+        return emptyList()
+    }
+
+    /**
+     * A frame from the primary. Returns the answers to send; anything
+     * unrecognised yields an empty list, because unknown frames are dropped
+     * before business logic (ADR-005).
+     */
+    fun onFrame(frame: Frame, nowMillis: Long): List<Frame> = when (val payload = frame.payload) {
+        is HelloPayload -> onPeerHello(frame, payload, nowMillis)
+        is AckPayload -> onAck(payload, nowMillis)
         else -> emptyList()
     }
 
     /**
-     * Райдер ввёл PIN с экрана `primary` (E01-REQ-43, E01-REQ-45).
+     * May this frame go out (the data gate of ADR-006)?
      *
-     * Возвращает `pair_request` к отправке; пустой список — ввод не принят
-     * (не шесть цифр или ещё не известен `deviceId` `primary`), счётчик отказов
-     * при этом не растёт: это ошибка ввода, а не отказ пары.
+     * The companion sends control frames only, but the rule is the same on both
+     * ends: nothing that carries ride data leaves before the identity check
+     * passed. Control frames pass, or the handshake could never open the gate.
      */
-    fun submitPin(pin: String, nowMillis: Long): List<Frame> {
-        if (_state.value is CompanionPairingState.PairNotConfirmed) return emptyList()
-        if (_state.value is CompanionPairingState.WindowClosed) return emptyList()
-        if (_state.value is CompanionPairingState.ForeignPeer) return emptyList()
-        if (pin.length != limits.pinDigits || pin.any { !it.isDigit() }) return emptyList()
-        val pinValue = pin.toInt()
-        if (pinValue !in PairingLimits.PIN_MIN..PairingLimits.PIN_MAX) return emptyList()
-        val peerId = peerDeviceId ?: return emptyList()
-        val record = store.loadRecord()
-        if (record != null && (!peerId.contentEquals(record.deviceIdPrimary) ||
-                !addressMatches(record, peerAddress))
-        ) {
-            _state.value = CompanionPairingState.ForeignPeer
+    fun allowsOutbound(frame: Frame): Boolean =
+        !frame.type.carriesData() || identityConfirmed
+
+    /**
+     * Forget the pair on this side, so another primary may be recorded (ADR-006).
+     *
+     * On a live link the handshake starts over immediately: both sides forget at
+     * the same moment, and without a fresh `hello` the pair would come back only
+     * after a restart. Returns the frames to send, empty when there is no link.
+     */
+    fun forgetPair(nowMillis: Long): List<Frame> {
+        store.clear()
+        identityConfirmed = false
+        peerDeviceId = null
+        val current = peer
+        if (current == null || !linkLive) {
+            _state.value = CompanionPairingState.Idle
             return emptyList()
         }
-        val ephemeral = ephemeralKeys.generate()
-        val pinKey = PinKdf.derive(pin.toCharArray(), PairingKey.pairSalt(peerId, localDeviceId))
-        pendingRequest = PendingRequest(ephemeral, pinKey, Version.V1_0, Version.V1_0)
-        _state.value = CompanionPairingState.PairingInProgress(failures)
-        return listOf(
-            Frame(
-                seq = seq.next(),
-                payload = PairRequestPayload(
-                    protoMin = Version.V1_0,
-                    protoMax = Version.V1_0,
-                    ephemeralPublicKey = ephemeral.publicKey,
-                    proof = PairingTranscript.requestProof(
-                        pinKey = pinKey,
-                        protoMin = Version.V1_0,
-                        protoMax = Version.V1_0,
-                        deviceIdCompanion = localDeviceId,
-                        deviceIdPrimary = peerId,
-                        ephemeralPublicCompanion = ephemeral.publicKey,
-                    ),
-                ),
-            ),
-        )
+        _state.value = CompanionPairingState.Bonded(current)
+        return startHandshake(nowMillis)
     }
 
-    /**
-     * Пора отправлять `pair_proof`: вызывается по таймеру сессии.
-     *
-     * `null` — либо пары нет, либо доказательство уже ушло в этой сессии.
-     */
-    fun buildPairProof(nowMillis: Long): Frame? {
-        if (proofSentForSession) return null
-        store.loadRecord() ?: return null
-        val pairingKey = store.loadKey() ?: return null
-        val sessionId = nextSessionId()
-        if (sessionId == null) {
-            // u32 исчерпан: номер обязан только расти, поэтому нужна новая пара (F-17).
-            _state.value = CompanionPairingState.PairAgainNeeded
-            return null
-        }
-        val nonce = nonces.nextNonce()
-        val frame = proofFrame(sessionId, nonce, pairingKey)
-        pendingProof = PendingProof(sessionId, nonce, nowMillis, retried = false, seq = frame.seq)
-        proofSentForSession = true
-        _state.value = CompanionPairingState.PairingInProgress(failures)
-        return frame
-    }
-
-    /**
-     * Ожидание `ack` истекло (ADR-006): один повтор с новым `nonce`, дальше
-     * отказ. Возвращает кадр к отправке или `null`, если повтор уже был.
-     */
-    fun onAckTimeout(nowMillis: Long): Frame? {
-        val pending = pendingProof ?: return null
-        if (nowMillis - pending.sentAtMillis < limits.ackTimeoutMillis) return null
-        val pairingKey = store.loadKey() ?: return null
-        if (pending.retried) {
-            pendingProof = null
-            val counted = countFailure()
-            if (counted < limits.maxFailures) {
-                _state.value = CompanionPairingState.PairingInProgress(counted)
-            }
-            return null
-        }
-        val nonce = nonces.nextNonce()
-        val retry = proofFrame(pending.sessionId, nonce, pairingKey)
-        pending.nonce = nonce
-        pending.sentAtMillis = nowMillis
-        pending.retried = true
-        pending.seq = retry.seq
-        return retry
-    }
-
-    private fun onPeerHello(payload: HelloPayload, nowMillis: Long): List<Frame> {
+    private fun onPeerHello(frame: Frame, payload: HelloPayload, nowMillis: Long): List<Frame> {
         if (payload.role != Role.PRIMARY) return emptyList()
+        val current = peer ?: return emptyList()
+        if (!speaksOurSchema(payload)) {
+            awaitingAnswer = false
+            _state.value = CompanionPairingState.VersionMismatch
+            return listOf(ack(frame, AckStatus.VERSION_MISMATCH))
+        }
         peerDeviceId = payload.deviceId.copyOf()
-        val record = store.loadRecord()
-        if (record != null && (!payload.deviceId.contentEquals(record.deviceIdPrimary) ||
-                !addressMatches(record, peerAddress))
-        ) {
-            // При существующей паре чужой `deviceId` или чужой адрес — не наш
-            // primary: тег не выдаём, запись цела, экран объясняет (F-4).
-            _state.value = CompanionPairingState.ForeignPeer
+        val record = store.load()
+        if (record != null) {
+            val sameAddress = record.matchesAddress(current.address)
+            val sameDevice = record.deviceIdPrimary.contentEquals(payload.deviceId)
+            if (!sameAddress || !sameDevice) {
+                // Another phone: ack(5), no record written, gate stays closed.
+                identityConfirmed = false
+                awaitingAnswer = false
+                _state.value = CompanionPairingState.IdentityMismatch(current)
+                return listOf(ack(frame, AckStatus.PEER_IDENTITY_MISMATCH))
+            }
+        }
+        // The two halves of the handshake may arrive in either order, and a lost
+        // `hello` must not leave an already-accepted link waiting: an `ack(ok)`
+        // that came first completes here, now that the primary's `deviceId` is
+        // known.
+        if (pendingOkAck && !identityConfirmed) {
+            pendingOkAck = false
+            openLink(current, nowMillis)
             return emptyList()
         }
-        if (store.loadKey() == null) {
-            _state.value = CompanionPairingState.PinEntry
-            return emptyList()
-        }
-        val proof = buildPairProof(nowMillis) ?: return emptyList()
-        return listOf(proof)
-    }
-
-    private fun onPairReply(payload: PairReplyPayload, nowMillis: Long): List<Frame> {
-        val pending = pendingRequest ?: return emptyList()
-        val peerId = peerDeviceId ?: return emptyList()
-        when (payload.status) {
-            PairReplyStatus.OK -> {
-                val confirmMatches = PairingTranscript.verifyReplyConfirm(
-                    pinKey = pending.pinKey,
-                    protoMin = pending.protoMin,
-                    protoMax = pending.protoMax,
-                    deviceIdCompanion = localDeviceId,
-                    deviceIdPrimary = peerId,
-                    ephemeralPublicCompanion = pending.ephemeral.publicKey,
-                    ephemeralPublicPrimary = payload.ephemeralPublicKey,
-                    confirm = payload.confirm,
-                )
-                if (!confirmMatches) {
-                    // primary подтвердил не тот ключ: доверять нельзя, пары нет.
-                    pendingRequest = null
-                    val counted = countFailure()
-                    if (counted < limits.maxFailures) {
-                        _state.value = CompanionPairingState.WrongPin(limits.maxFailures - counted)
-                    }
-                    audit(PairAuditEvent.NAME_PAIR_RESULT, PairReplyStatus.PROOF_REJECTED, counted, ProofRejection.PROOF_MISMATCH)
-                    return emptyList()
-                }
-                val sharedSecret = runCatching {
-                    EcdhP256.sharedSecret(pending.ephemeral.privateKey, payload.ephemeralPublicKey)
-                }.getOrNull()
-                if (sharedSecret == null) {
-                    pendingRequest = null
-                    val counted = countFailure()
-                    if (counted < limits.maxFailures) {
-                        _state.value = CompanionPairingState.WrongPin(limits.maxFailures - counted)
-                    }
-                    return emptyList()
-                }
-                val pairingKey = PairingKey.derive(sharedSecret, pending.pinKey, peerId, localDeviceId)
-                val sessionId = nextSessionId()
-                pendingRequest = null
-                if (sessionId == null) {
-                    countFailure()
-                    audit(
-                        PairAuditEvent.NAME_PAIR_RESULT,
-                        PairReplyStatus.PROOF_REJECTED,
-                        failures,
-                        ProofRejection.SESSION_EXHAUSTED,
-                    )
-                    _state.value = CompanionPairingState.PairAgainNeeded
-                    return emptyList()
-                }
-                val stored = runCatching {
-                    store.save(
-                        PairingRecord(
-                            deviceIdPrimary = peerId.copyOf(),
-                            deviceIdCompanion = localDeviceId.copyOf(),
-                            sessionId = sessionId,
-                            pairedAtMillis = nowMillis,
-                            peerAddress = peerAddress,
-                        ),
-                        pairingKey,
-                    )
-                }
-                if (stored.isFailure) {
-                    // Keystore не смог обернуть ключ: явный отказ вместо падения.
-                    countFailure()
-                    audit(
-                        PairAuditEvent.NAME_PAIR_RESULT,
-                        PairReplyStatus.PROOF_REJECTED,
-                        failures,
-                        ProofRejection.STORAGE_UNAVAILABLE,
-                    )
-                    _state.value = CompanionPairingState.PairAgainNeeded
-                    return emptyList()
-                }
-                failures = 0
-                audit(PairAuditEvent.NAME_PAIR_RESULT, PairReplyStatus.OK, 0, sessionId = sessionId)
-                _state.value = CompanionPairingState.Paired(sessionId)
-            }
-
-            PairReplyStatus.PROOF_REJECTED -> {
-                pendingRequest = null
-                val counted = countFailure()
-                if (counted < limits.maxFailures) {
-                    _state.value = CompanionPairingState.WrongPin(limits.maxFailures - counted)
-                }
-                audit(PairAuditEvent.NAME_PAIR_RESULT, PairReplyStatus.PROOF_REJECTED, counted, ProofRejection.PROOF_MISMATCH)
-            }
-
-            else -> {
-                pendingRequest = null
-                audit(PairAuditEvent.NAME_PAIR_RESULT, PairReplyStatus.WINDOW_CLOSED, failures, ProofRejection.WINDOW_CLOSED)
-                _state.value = CompanionPairingState.WindowClosed
-            }
+        // The primary started a new handshake after "forget pair" on its side.
+        // Our own handshake may already be over in a diagnosis, so waiting is a
+        // dead end: answer in kind and the pair comes back without a restart.
+        val diagnosed = _state.value is CompanionPairingState.NoResponse ||
+            _state.value is CompanionPairingState.IdentityMismatch
+        if (linkLive && !awaitingAnswer && !identityConfirmed && diagnosed) {
+            return startHandshake(nowMillis)
         }
         return emptyList()
     }
 
     private fun onAck(payload: AckPayload, nowMillis: Long): List<Frame> {
-        val pending = pendingProof ?: return emptyList()
-        // `ack` привязан к конкретному доказательству: чужой `ackedSeq` (hello или
-        // предыдущая попытка) не подтверждает ничего (F-3).
-        if (payload.ackedSeq != pending.seq) return emptyList()
+        // `ack` belongs to a concrete `hello`: a stray one confirms nothing.
+        if (payload.ackedSeq != helloSeq) return emptyList()
+        val current = peer ?: return emptyList()
         when (payload.status) {
             AckStatus.OK -> {
-                val record = store.loadRecord()
-                val pairingKey = store.loadKey()
-                if (record == null || pairingKey == null) {
-                    countFailure()
+                // The primary said "ok" but its own `hello` has not arrived yet:
+                // without its `deviceId` no record may be written. The clock keeps
+                // running and the `hello` completes the same handshake.
+                if (peerDeviceId == null && store.load() == null) {
+                    pendingOkAck = true
                     return emptyList()
                 }
-                val persisted = runCatching { store.save(record.withSessionId(pending.sessionId), pairingKey) }
-                pendingProof = null
-                if (persisted.isFailure) {
-                    countFailure()
-                    audit(
-                        PairAuditEvent.NAME_PROOF_RESULT,
-                        AckStatus.PROOF_REJECTED,
-                        failures,
-                        ProofRejection.STORAGE_UNAVAILABLE,
-                        pending.sessionId,
-                    )
-                    _state.value = CompanionPairingState.PairAgainNeeded
-                    return emptyList()
-                }
-                failures = 0
-                audit(PairAuditEvent.NAME_PROOF_RESULT, AckStatus.OK, 0, sessionId = pending.sessionId)
-                _state.value = CompanionPairingState.Paired(pending.sessionId)
-            }
-
-            AckStatus.REPLAY -> {
-                // Номер меньше сохранённого: первичный телефон видел другую сессию.
-                pendingProof = null
-                store.clear()
-                audit(PairAuditEvent.NAME_PROOF_RESULT, AckStatus.REPLAY, failures, ProofRejection.REPLAY, pending.sessionId)
-                _state.value = CompanionPairingState.PairAgainNeeded
+                awaitingAnswer = false
+                openLink(current, nowMillis)
             }
 
             AckStatus.PEER_IDENTITY_MISMATCH -> {
-                // Отвечает не та пара: запись цела, доказательство больше не шлём.
-                pendingProof = null
-                val counted = countFailure()
-                audit(
-                    PairAuditEvent.NAME_PROOF_RESULT,
-                    AckStatus.PEER_IDENTITY_MISMATCH,
-                    counted,
-                    ProofRejection.PEER_MISMATCH,
-                    pending.sessionId,
-                )
-                _state.value = CompanionPairingState.ForeignPeer
+                awaitingAnswer = false
+                identityConfirmed = false
+                _state.value = CompanionPairingState.IdentityMismatch(current)
             }
 
-            else -> {
-                val counted = countFailure()
-                audit(PairAuditEvent.NAME_PROOF_RESULT, payload.status, counted, ProofRejection.PROOF_MISMATCH, pending.sessionId)
-                if (counted >= limits.maxFailures) {
-                    pendingProof = null
-                    return emptyList()
-                }
-                // Отказ не прекращает сессию: пробуем ещё раз с новым nonce, пока
-                // счётчик не дошёл до трёх. Дальше — только состояние
-                // «пара не подтверждена» и никаких ретраев (AD-6, INV-5).
-                val pairingKey = store.loadKey() ?: return emptyList()
-                val nonce = nonces.nextNonce()
-                val retry = proofFrame(pending.sessionId, nonce, pairingKey)
-                pending.nonce = nonce
-                pending.sentAtMillis = nowMillis
-                pending.retried = true
-                pending.seq = retry.seq
-                _state.value = CompanionPairingState.PairingInProgress(counted)
-                return listOf(retry)
+            AckStatus.VERSION_MISMATCH -> {
+                awaitingAnswer = false
+                identityConfirmed = false
+                _state.value = CompanionPairingState.VersionMismatch
             }
+
+            // Any other refusal is a value, not a state of its own: the gate stays
+            // closed and the screen keeps saying that the identity is unconfirmed.
+            else -> identityConfirmed = false
         }
         return emptyList()
     }
 
-    private fun countFailure(): Int {
-        failures++
-        if (failures >= limits.maxFailures) {
-            _state.value = CompanionPairingState.PairNotConfirmed
+    /**
+     * The handshake is complete on both halves: write the record if there is
+     * none, open the gate and say so (ADR-006).
+     *
+     * A promise of "ok" never opens the gate for a stranger: with a record in
+     * place the address from the link and the announced `deviceId` still have to
+     * match it (INV-20).
+     */
+    private fun openLink(current: PairingPeer, nowMillis: Long) {
+        awaitingAnswer = false
+        pendingOkAck = false
+        val record = store.load()
+        if (record != null) {
+            val sameAddress = record.matchesAddress(current.address)
+            val sameDevice = peerDeviceId?.let { record.deviceIdPrimary.contentEquals(it) } ?: false
+            if (!sameAddress || !sameDevice) {
+                identityConfirmed = false
+                _state.value = CompanionPairingState.IdentityMismatch(current)
+                return
+            }
+        } else {
+            val primaryId = peerDeviceId ?: return
+            // The record is written from facts: the address from the link and the
+            // `deviceId` the primary announced. It is never replaced while one
+            // exists (ADR-006).
+            store.save(
+                PairingRecord(
+                    deviceIdPrimary = primaryId.copyOf(),
+                    deviceIdCompanion = localDeviceId.copyOf(),
+                    peerAddress = current.address,
+                    pairedAtMillis = nowMillis,
+                ),
+            )
         }
-        return failures
+        identityConfirmed = true
+        _state.value = CompanionPairingState.Connected(current)
     }
 
-    /** Следующий номер сессии или `null`, если u32 исчерпан (F-17). */
-    private fun nextSessionId(): Long? {
-        val previous = store.loadRecord()?.sessionId ?: 0L
-        if (previous >= PairingRecord.MAX_SESSION_ID) return null
-        return previous + 1
+    /** Is the primary's `hello` range inside schema major 2 (ADR-005)? */
+    private fun speaksOurSchema(payload: HelloPayload): Boolean {
+        if (payload.protoMin.major != payload.protoMax.major) return false
+        if (payload.protoMin.minor > payload.protoMax.minor) return false
+        val remote = VersionRange(payload.protoMin, payload.protoMax)
+        return VersionNegotiation.negotiate(LOCAL_RANGE, remote) is NegotiationResult.Compatible
     }
 
-    private fun proofFrame(sessionId: Long, nonce: ByteArray, pairingKey: ByteArray): Frame = Frame(
+    /**
+     * Fresh `hello` and a fresh deadline: called on `Live` and after "forget
+     * pair", so both sides re-run the handshake without a restart.
+     */
+    private fun startHandshake(nowMillis: Long): List<Frame> {
+        val hello = helloFrame()
+        helloSeq = hello.seq
+        helloSentAtMillis = nowMillis
+        handshakeStartedAtMillis = nowMillis
+        helloRepeated = false
+        pendingOkAck = false
+        awaitingAnswer = true
+        // The first hello of a link is always sent: a reconnect may follow a
+        // drop inside five seconds, and a gate that stays shut is worse than the
+        // limiter. The limiter then decides whether a repeat is allowed.
+        hellos.allow(nowMillis)
+        return listOf(hello)
+    }
+
+    private fun ack(hello: Frame, status: Int): Frame = Frame(
         seq = seq.next(),
-        payload = PairProofPayload(
-            sessionId = sessionId,
-            nonce = nonce,
-            tag = KeyConfirmation.pairProofTag(pairingKey, sessionId, nonce),
-        ),
+        payload = AckPayload(ackedSeq = hello.seq, status = status),
     )
 
-    private fun audit(
-        name: String,
-        status: Int,
-        failures: Int,
-        rejection: ProofRejection? = null,
-        sessionId: Long? = null,
-    ) {
-        audit.record(
-            PairAuditEvent(
-                role = PairRole.COMPANION,
-                name = name,
-                sessionId = sessionId,
-                status = status,
-                failures = failures,
-                rejection = rejection,
-            ),
-        )
-    }
-
     private companion object {
-        /** Возможности не объявляются: `hello`-переговоры — история s05. */
+        /** No optional capabilities are declared: `caps` is reserved (ADR-005). */
         const val CAPABILITIES: Int = 0
 
-        /** Версия приложения для `hello`. */
+        /** Application version for `hello`; catalog versions do not belong here. */
         const val APP_VERSION: Int = 1
+
+        /** The only schema this build speaks: major 2, minor 0. */
+        val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_0)
     }
+}
+
+/**
+ * Which frames carry ride data and are therefore gated by identity.
+ *
+ * The list is the one ADR-006 gives: `telemetry`, `position`, `notification`,
+ * `icon`, `media_metadata`. Everything else is control and must pass.
+ */
+private fun FrameType.carriesData(): Boolean = when (this) {
+    FrameType.TELEMETRY,
+    FrameType.POSITION,
+    FrameType.NOTIFICATION,
+    FrameType.ICON,
+    FrameType.MEDIA_METADATA,
+    -> true
+
+    FrameType.ACK,
+    FrameType.HELLO,
+    FrameType.TIME_SYNC,
+    FrameType.MEDIA_COMMAND,
+    FrameType.RIDE_CONTROL,
+    -> false
 }

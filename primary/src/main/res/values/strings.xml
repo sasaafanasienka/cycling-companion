@@ -2,16 +2,16 @@
 <resources>
     <string name="app_name">Velocompanion primary</string>
 
-    <!-- Онбординг доступа (s06): шесть шагов, PIN и строка special access. -->
-    <string name="onboarding_title">Сопряжение</string>
-    <string name="onboarding_intro">Шесть шагов. Здесь — PIN и кнопки, на руле — поиск и подтверждение.</string>
+    <!-- Сопряжение (R37..R52): одно нажатие, системный bond, identity вместо PIN. -->
+    <string name="pairing_title">Сопряжение</string>
+    <string name="pairing_intro">Одно нажатие: приложение само спросит разрешения, включит Bluetooth и начнёт ждать руль. Код сопряжения показывает Android — своего кода у приложения нет.</string>
 
     <string name="step_permissions">Разрешения</string>
     <string name="step_bluetooth">Bluetooth включён</string>
-    <string name="step_open_window">Открыть окно сопряжения</string>
-    <string name="step_system_pairing">Сопрячь телефоны</string>
-    <string name="step_enter_pin">Ввести PIN на руле</string>
-    <string name="step_paired">Пара подтверждена</string>
+    <string name="step_connect">Подключиться и ждать руль</string>
+    <string name="step_found">Найден телефон на руле</string>
+    <string name="step_bond">Сопряжение</string>
+    <string name="step_connected">Подключено</string>
     <string name="step_status_done">готово</string>
     <string name="step_status_current">сейчас</string>
     <string name="step_status_pending">потом</string>
@@ -21,22 +21,26 @@
     <string name="notice_permission_denied_for_good">Разрешения выключены в настройках. Откройте настройки приложения и включите их вручную.</string>
     <string name="notice_bluetooth_off">Bluetooth выключен. Включите его — без него руль не найдёт телефон.</string>
     <string name="notice_no_adapter">В этом телефоне нет Bluetooth: сопряжение невозможно. Остальные экраны работают.</string>
-    <string name="notice_window_not_open">Откройте окно сопряжения: появится PIN на пять минут.</string>
-    <string name="notice_window_expired">Окно истекло. Откройте его заново.</string>
-    <string name="notice_window_closed">Окно закрыто после %1$d отказов. Открыть заново может только райдер.</string>
-    <string name="notice_system_pairing">Спаривать нужно в настройках Bluetooth: нажмите кнопку и подтвердите запрос на обоих телефонах. Затем введите PIN с этого экрана на руле.</string>
-    <string name="notice_enter_pin">Введите этот PIN на телефоне на руле.</string>
-    <string name="notice_pair_again">Нужно сопряжение заново: номер сессии сброшен.</string>
-    <string name="notice_foreign_peer">Подключился другой телефон: его доказательство пары не принимается, текущая пара сохранена.</string>
-    <string name="notice_paired">Пара подтверждена, PIN больше не нужен.</string>
+    <string name="notice_ready_to_connect">Нажмите «Подключиться»: приложение само спросит разрешения, включит Bluetooth и начнёт рекламу.</string>
+    <string name="notice_searching">Ищем руль… %1$d с</string>
+    <string name="notice_search_timed_out">Ничего не нашли за 30 секунд. Проверьте, что на руле открыто приложение, и повторите.</string>
+    <string name="notice_found_on_bars">Найден телефон на руле: %1$s · %2$s</string>
+    <string name="notice_bonding">Подтвердите сопряжение на обоих телефонах: код покажет Android.</string>
+    <string name="notice_checking_identity">Сопряжено. Проверяем, что это ваш телефон…</string>
+    <string name="notice_bond_failed">Сопряжение не удалось. Попробуйте ещё раз.</string>
+    <string name="notice_connected">Подключено: %1$s · %2$s</string>
+    <string name="notice_identity_mismatch">Это другой телефон. Чтобы подключить его, сначала забудьте пару.</string>
+    <string name="notice_no_response">%1$s не ответил на рукопожатие. Сопрягите заново или забудьте пару.</string>
+    <string name="notice_version_mismatch">Версии приложений несовместимы. Обновите приложение на обоих телефонах.</string>
+    <string name="peer_unnamed">телефон на руле</string>
 
+    <string name="action_connect">Подключиться</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_pair">Сопрячь</string>
+    <string name="action_forget_pair">Забыть пару</string>
     <string name="action_request_permissions">Разрешить</string>
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
-    <string name="action_open_bluetooth_settings">Открыть настройки Bluetooth</string>
-    <string name="action_start_window">Открыть окно сопряжения</string>
 
     <string name="unsupported_device">Этот телефон слишком старый: нужно Android 10 или новее.</string>
-    <string name="window_remaining">Окно открыто ещё %1$s</string>
-    <string name="pairing_pin_label">PIN на экране руля</string>
 </resources>

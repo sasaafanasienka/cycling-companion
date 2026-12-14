@@ -3,7 +3,7 @@ package com.velocompanion.protocol
 /**
  * Байт `flags` заголовка (AD-4, ADR-004, ADR-005).
  *
- * Определённые биты v1.0: b0 `FRAGMENT_START`, b1 `FRAGMENT_MORE`, b2
+ * Определённые биты v2.0: b0 `FRAGMENT_START`, b1 `FRAGMENT_MORE`, b2
  * `ACK_REQUESTED`, b3 `RESPONSE`, b4 `TRUNCATED`; b5..b7 зарезервированы и
  * читаются как 0. Получатель хранит их как есть и не падает на незнакомых —
  * это правило совместимости AD-5.
@@ -40,7 +40,7 @@ value class FrameFlags(val bits: Int) {
         /** Биты уровня сообщения, а не отдельного кадра серии. */
         const val MESSAGE_BITS: Int = ACK_REQUESTED or RESPONSE or TRUNCATED
 
-        /** Все биты, которые знает v1; b5..b7 зарезервированы. */
+        /** Все биты, которые знает v2; b5..b7 зарезервированы. */
         const val KNOWN_BITS: Int = MESSAGE_BITS or FRAGMENT_START or FRAGMENT_MORE
 
         val NONE: FrameFlags = FrameFlags(0)

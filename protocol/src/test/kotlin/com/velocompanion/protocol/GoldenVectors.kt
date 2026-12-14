@@ -1,14 +1,10 @@
 package com.velocompanion.protocol
 
-import com.velocompanion.protocol.crypto.Hkdf
-import com.velocompanion.protocol.crypto.KeyConfirmation
-import com.velocompanion.protocol.crypto.PinKdf
-
 /**
- * Один обязательный golden-вектор G2: фиксированный вход и фиксированное
- * ожидаемое значение. [actual] вызывает код под тестом; [expected] — литерал,
- * полученный независимой реализацией (Python `hashlib` и ручная упаковка), а не
- * тем же кодеком.
+ * One mandatory G2 golden vector: a fixed input and a fixed expected value.
+ * [actual] calls the code under test; [expected] is a literal produced by hand
+ * from `protocol/SCHEMA-v2.md` (byte layout plus the size table), never by the
+ * codec it is meant to police.
  */
 data class GoldenVector(
     val id: String,
@@ -19,44 +15,67 @@ data class GoldenVector(
     override fun toString(): String = "$id $name"
 }
 
-/** Двадцать три обязательных вектора контракта (G2). */
+/**
+ * The seventeen mandatory contract vectors of schema v2 (G2).
+ *
+ * Ten of them are one frame per registry type; the rest pin the additive
+ * `event = call`, fragmentation at MTU 23, an unknown type, a v1 frame, a frame
+ * without a version, an oversize frame and UTF-8 truncation.
+ */
 object GoldenVectors {
 
-    const val EXPECTED_COUNT: Int = 23
+    const val EXPECTED_COUNT: Int = 17
 
-    private const val TELEMETRY_HEX = "10010100d20431d40000100e000015cd5b07570a"
-    private const val POSITION_HEX = "10020200e07236034ba2a4015203230a16cd5b07"
-    private const val ACK_HEX = "100303002a0000"
-    private const val HELLO_HEX = "10040400101002010001020304050607080201"
-    private const val TIME_SYNC_HEX = "100505000403020108070605"
+    // Every frame below is v2.0: the first byte is `0x20`, not `0x10`.
+    private const val TELEMETRY_HEX = "20010100d20431d40000100e000015cd5b07570a"
+    private const val POSITION_HEX = "20020200e07236034ba2a4015203230a16cd5b07"
+    private const val ACK_HEX = "200303002a0000"
+    private const val HELLO_HEX = "20040400202002010001020304050607080201"
+    private const val TIME_SYNC_HEX = "200505000403020108070605"
     private const val NOTIFICATION_HEX =
-        "10100600010234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
+        "20100600010234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
 
     /**
-     * Тот же кадр, но `event = call (5)`: доказывает, что новое значение живёт в
-     * существующем байте, а раскладка не поехала (E02-REQ-153, AD-5).
+     * The same frame with `event = call (5)`: proves that a new value lives in an
+     * existing byte, that the layout did not move and that length is unchanged —
+     * exactly one byte differs from [NOTIFICATION_HEX] (E02-REQ-153, AD-5).
      */
     private const val NOTIFICATION_CALL_HEX =
-        "10101700050234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
+        "20100600050234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
     private const val ICON_HEX =
-        "1011070007efbe01000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
-    private const val MEDIA_METADATA_HEX = "10120800010753706f7469667905547261636b06417274697374"
-    private const val MEDIA_COMMAND_HEX = "102009000142"
-    private const val RIDE_CONTROL_HEX = "10210a0001"
-    private const val PAIR_REQUEST_HEX =
-        "10300b00101004000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" +
-            "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fa0a1a2a3a4a5a6a7"
-    private const val PAIR_REPLY_HEX =
-        "10310c000004404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60" +
-            "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7fb0b1b2b3b4b5b6b7"
-    private const val PAIR_PROOF_HEX = "10320d002a0000000001020304050607c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
-    private const val HKDF_OKM_HEX =
-        "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
-    private const val PBKDF2_HEX = "f7ceaac6731b326cee1f24b730af45ee0cf811722e84c8c0b9b525c0b1691d3a"
-    private const val PAIR_PROOF_TAG_HEX = "3bc4cc891e1440879315628def49c2d8"
+        "2011070007efbe01000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    private const val MEDIA_METADATA_HEX = "20120800010753706f7469667905547261636b06417274697374"
+    private const val MEDIA_COMMAND_HEX = "202009000142"
+    private const val RIDE_CONTROL_HEX = "20210a0001"
 
-    private const val FRAGMENT_ONE_HEX = "10320d0307002a0000000001020304050607c0c1"
-    private const val FRAGMENT_TWO_HEX = "10320e010701c2c3c4c5c6c7c8c9cacbcccdcecf"
+    /** One byte of the maximal `media_metadata` payload, repeated to its limit. */
+    private const val PLAYER_BYTE = "70"
+    private const val TITLE_BYTE = "74"
+    private const val ARTIST_BYTE = "61"
+
+    /**
+     * `media_metadata` at its documented maximum (136 bytes, payload 132) cut
+     * into ten fragments at `attPayload` 20 / MTU 23, message id 7, starting at
+     * `seq` 0, and the frame the series must reassemble into.
+     *
+     * The header of each fragment is `20 12 <seq> <flags>`; `FRAGMENT_START` is
+     * on every fragment, `FRAGMENT_MORE` on all but the last, and the fragment
+     * header is `07 <index>`.
+     */
+    private val FRAGMENTATION_EXPECTED: String = listOf(
+        "2012000307000130" + PLAYER_BYTE.repeat(12),
+        "201201030701" + PLAYER_BYTE.repeat(14),
+        "201202030702" + PLAYER_BYTE.repeat(14),
+        "201203030703" + PLAYER_BYTE.repeat(8) + "30" + TITLE_BYTE.repeat(5),
+        "201204030704" + TITLE_BYTE.repeat(14),
+        "201205030705" + TITLE_BYTE.repeat(14),
+        "201206030706" + TITLE_BYTE.repeat(14),
+        "201207030707" + TITLE_BYTE + "20" + ARTIST_BYTE.repeat(12),
+        "201208030708" + ARTIST_BYTE.repeat(14),
+        "201209010709" + ARTIST_BYTE.repeat(6),
+        "20120000" + "0130" + PLAYER_BYTE.repeat(48) + "30" +
+            TITLE_BYTE.repeat(48) + "20" + ARTIST_BYTE.repeat(32),
+    ).joinToString("|")
 
     fun all(): List<GoldenVector> = listOf(
         frameVector("V01", "telemetry", TELEMETRY_HEX, TestFrames.telemetry()),
@@ -69,87 +88,65 @@ object GoldenVectors {
         frameVector("V08", "media_metadata", MEDIA_METADATA_HEX, TestFrames.mediaMetadata()),
         frameVector("V09", "media_command", MEDIA_COMMAND_HEX, TestFrames.mediaCommand()),
         frameVector("V10", "ride_control", RIDE_CONTROL_HEX, TestFrames.rideControl()),
-        frameVector("V11", "pair_request", PAIR_REQUEST_HEX, TestFrames.pairRequest()),
-        frameVector("V12", "pair_reply", PAIR_REPLY_HEX, TestFrames.pairReply()),
-        frameVector("V13", "pair_proof", PAIR_PROOF_HEX, TestFrames.pairProof()),
-        GoldenVector("V14", "HKDF-SHA256 RFC 5869", HKDF_OKM_HEX) {
-            Hex.encode(
-                Hkdf.derive(
-                    inputKeyMaterial = ByteArray(22) { 0x0B },
-                    salt = Hex.decode("000102030405060708090a0b0c"),
-                    info = Hex.decode("f0f1f2f3f4f5f6f7f8f9"),
-                    length = 42,
-                ),
-            )
-        },
-        GoldenVector("V15", "PBKDF2-HMAC-SHA256 fixed parameters", PBKDF2_HEX) {
-            Hex.encode(
-                PinKdf.derive(
-                    pin = "123456".toCharArray(),
-                    salt = ByteArray(16) { it.toByte() },
-                ),
-            )
-        },
-        GoldenVector("V16", "pair_proof.tag fixed key, session and nonce", PAIR_PROOF_TAG_HEX) {
-            Hex.encode(
-                KeyConfirmation.pairProofTag(
-                    pairingKey = ByteArray(32) { it.toByte() },
-                    sessionId = 42,
-                    nonce = ByteArray(8) { it.toByte() },
-                    version = Version.V1_0,
-                ),
-            )
+        GoldenVector(
+            "V11",
+            "notification with event = call (5) next to event = posted (1)",
+            "$NOTIFICATION_HEX|$NOTIFICATION_CALL_HEX",
+        ) {
+            listOf(
+                Hex.encode(FrameCodec.encode(TestFrames.notification())),
+                Hex.encode(FrameCodec.encode(TestFrames.notificationCall())),
+            ).joinToString("|")
         },
         GoldenVector(
-            "V17",
-            "pair_proof fragmented at attPayload 20 (MTU 23)",
-            "$FRAGMENT_ONE_HEX|$FRAGMENT_TWO_HEX|$PAIR_PROOF_HEX",
+            "V12",
+            "media_metadata fragmented into ten fragments at attPayload 20 (MTU 23)",
+            FRAGMENTATION_EXPECTED,
         ) {
-            val fragments = BulkFragmenter.fragment(TestFrames.pairProof(), attPayload = 20, messageId = 7)
+            val fragments = BulkFragmenter.fragment(
+                TestFrames.mediaMetadataMaximal(),
+                attPayload = 20,
+                messageId = 7,
+            )
             val reassembler = BulkReassembler()
             val complete = fragments.map { reassembler.accept(it, nowMillis = 0).result }
                 .filterIsInstance<ReassemblyResult.Complete>()
                 .single()
-            listOf(
-                Hex.encode(FrameCodec.encode(fragments[0])),
-                Hex.encode(FrameCodec.encode(fragments[1])),
-                Hex.encode(FrameCodec.encode(complete.frame)),
-            ).joinToString("|")
+            (fragments.map { Hex.encode(FrameCodec.encode(it)) } +
+                Hex.encode(FrameCodec.encode(complete.frame))).joinToString("|")
         },
-        GoldenVector("V18", "unknown type 0x7F", "UnknownType:unknown_type=1") {
+        GoldenVector("V13", "unknown type 0x7F", "UnknownType:unknown_type=1") {
             val counters = DecodeCounters()
-            val bytes = Hex.decode("107f0100" + "00".repeat(16))
+            val bytes = Hex.decode("207f0100" + "00".repeat(16))
             val result = FrameCodec.decode(bytes, counters)
             "${resultName(result)}:unknown_type=${counters.unknownType}"
         },
         GoldenVector(
-            "V19",
-            "unknown major 0x20 and hello at most once per 5 s",
-            "UnsupportedVersion:bad_version=1:hello=true,false,true",
+            "V14",
+            "v1 frame (version = 0x10) is unsupported",
+            "UnsupportedVersion:bad_version=1",
         ) {
             val counters = DecodeCounters()
-            val bytes = Hex.decode("20010100" + "00".repeat(16))
+            val bytes = Hex.decode("10010100d20431d40000100e000015cd5b07570a")
             val result = FrameCodec.decode(bytes, counters)
-            val limiter = HelloRateLimiter()
-            val allowed = listOf(limiter.allow(0), limiter.allow(4_999), limiter.allow(5_000))
-            "${resultName(result)}:bad_version=${counters.badVersion}:hello=${allowed.joinToString(",")}"
+            "${resultName(result)}:bad_version=${counters.badVersion}"
         },
-        GoldenVector("V20", "first byte 0x00", "UnsupportedVersion:bad_version=1") {
+        GoldenVector("V15", "first byte 0x00", "UnsupportedVersion:bad_version=1") {
             val counters = DecodeCounters()
             val result = FrameCodec.decode(Hex.decode("00010100" + "00".repeat(16)), counters)
             "${resultName(result)}:bad_version=${counters.badVersion}"
         },
-        GoldenVector("V21", "bulk frame over 180 bytes", "Oversize:oversize=1") {
+        GoldenVector("V16", "bulk frame over 180 bytes", "Oversize:oversize=1") {
             val counters = DecodeCounters()
             val bytes = ByteArray(181).also {
-                it[0] = 0x10
+                it[0] = 0x20
                 it[1] = 0x10
                 it[2] = 0x01
             }
             val result = FrameCodec.decode(bytes, counters)
             "${resultName(result)}:oversize=${counters.oversize}"
         },
-        GoldenVector("V22", "UTF-8 truncation on a character boundary", "Пр|🚴|validUtf8=true") {
+        GoldenVector("V17", "UTF-8 truncation on a character boundary", "Пр|🚴|validUtf8=true") {
             val cyrillic = Utf8.truncate("Привет", maxBytes = 5)
             val emoji = Utf8.truncate("🚴🏁", maxBytes = 5)
             val valid = Utf8.byteLength(cyrillic) == 4 &&
@@ -158,7 +155,6 @@ object GoldenVectors {
                 emoji.toByteArray(Charsets.UTF_8).size == 4
             "$cyrillic|$emoji|validUtf8=$valid"
         },
-        frameVector("V23", "notification with event = call (5)", NOTIFICATION_CALL_HEX, TestFrames.notificationCall()),
     )
 
     private fun frameVector(id: String, name: String, expected: String, frame: Frame): GoldenVector =

@@ -17,13 +17,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.velocompanion.companion.ble.FrameTransport
 import com.velocompanion.companion.ble.LinkLossReason
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.ble.TransportError
 import com.velocompanion.companion.ble.TransportResult
+import com.velocompanion.companion.pairing.PairingPeer
+import com.velocompanion.companion.pairing.PeerBond
 import com.velocompanion.companion.platform.BleAccess
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.companion.platform.PermissionGateway
@@ -43,71 +47,46 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Состояние OS-bond глазами приложения (E01-REQ-50, G3). */
-sealed interface CompanionBondState {
-
-    /** Ещё не спрашивали. */
-    data object Unknown : CompanionBondState
-
-    /** ОС показывает системный диалог спаривания. */
-    data object Bonding : CompanionBondState
-
-    /** Bond есть: линк зашифрован, кадры проходят. */
-    data object Bonded : CompanionBondState
-
-    /**
-     * Bond нужен. [encryptionRequiredByOs] — ОС уже отказала в доступе до
-     * шифрования, то есть INV-12 исполняется самой ОС, а не кодом приложения.
-     */
-    data class Required(val encryptionRequiredByOs: Boolean) : CompanionBondState
-}
-
 /**
- * Что стало с нажатием «Сопрячь телефоны» (E01-REQ-80).
+ * `FrameTransport` on top of the GATT client of `companion` (INV-1, INV-12, AD-6).
  *
- * Спаривание инициирует райдер кнопкой: приложение не подсовывает системный
- * диалог само (ADR-006, E01-REQ-50). Поэтому у попытки есть явный исход, и
- * экран говорит, что делать дальше, вместо молчания.
- */
-sealed interface BondRequestResult {
-
-    /** `createBond()` принят: ОС показывает системный диалог. */
-    data object Requested : BondRequestResult
-
-    /** Ещё не найден основной телефон: спаривать нечего. */
-    data object NoPeer : BondRequestResult
-
-    /** Нет `BLUETOOTH_CONNECT`: сначала шаг разрешений. */
-    data object MissingPermissions : BondRequestResult
-
-    /** ОС отказала в запуске спаривания (стек занят, адаптер выключился). */
-    data object Refused : BondRequestResult
-}
-
-/**
- * `FrameTransport` поверх GATT-клиента `companion` (INV-1, INV-12, E01-REQ-42).
+ * The seam (s03) does not change: the same `state`/`incoming`/`send`/`close`, and
+ * inside a scan, a client and three characteristics. Frames travel only over the
+ * frame characteristic, which the primary declared with
+ * `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`: before
+ * encryption the OS refuses the subscription and the app cannot work around it
+ * (INV-12).
  *
- * Шов s03 не меняется: снаружи те же `state`/`incoming`/`send`/`close`. Внутри:
- * поиск `primary` по UUID сервиса через фасад платформы, подключение, системный
- * bond, подписка на характеристику кадров и запись с подтверждением.
+ * The order is **GATT first, bond second** (ADR-006):
  *
- * До bond подписка (CCCD с правами `ENCRYPTED_MITM`) отклоняется самой ОС со
- * статусом `GATT_INSUFFICIENT_ENCRYPTION` — именно это состояние показывает
- * [CompanionBondState.Required.encryptionRequiredByOs], и именно его проверяет
- * G3 на стенде. Приложение не обходит отказ, а просит ОС спариться.
+ * 1. The scan finds the primary by service UUID, GATT connects unencrypted.
+ * 2. Before the bond this side writes the `announce` characteristic —
+ *    `[len:u8][name:UTF-8 ≤ 20]`, at most one write per second, nothing but the
+ *    name — so the primary can show "found the phone on the bars" (R41). The
+ *    name is cleared on disconnect and is never used for identity.
+ * 3. `createBond()` is **not** called here: the rider pairs the found device on
+ *    the primary (R42), and both phones show the system passkey dialog.
+ * 4. After `BOND_BONDED` the `CCCD` subscription is retried and succeeds; the
+ *    link becomes [LinkState.Live] and `hello` goes out.
  *
- * MTU не запрашивается (это s05): `attPayload` — 20 байт, `pair_request`
- * фрагментируется на шесть частей, `pair_proof` — на две (ADR-004).
+ * A pair made by hand in the Android settings arrives as `BOND_BONDED` already:
+ * the subscription is written right after service discovery, without a second
+ * ceremony (ADR-006).
+ *
+ * MTU is not negotiated here: `attPayload` stays 20 bytes, so bulk frames are
+ * fragmented by `:protocol` (ADR-004).
  */
 @SuppressLint("MissingPermission")
 class BleCompanionTransport(
@@ -116,9 +95,10 @@ class BleCompanionTransport(
     private val permissions: PermissionGateway,
     private val clock: MonotonicClock,
     /**
-     * Адрес пира из записи пары (ADR-006, шаг 3 порядка сессии): провайдер
-     * читается в момент старта скана, чтобы только что сохранённая пара
-     * подхватилась без пересоздания транспорта. `null` — пары нет.
+     * Address of the recorded peer (ADR-006): the scan then takes exactly that
+     * device instead of the first one advertising the service. `null` — no pair
+     * yet, the first result wins. Read at scan start, so a pair saved a moment
+     * ago is picked up without recreating the transport.
      */
     private val expectedPeerAddress: () -> String?,
 ) : FrameTransport {
@@ -130,19 +110,22 @@ class BleCompanionTransport(
     private val _state = MutableStateFlow<LinkState>(LinkState.Idle)
     override val state: StateFlow<LinkState> = _state.asStateFlow()
 
-    private val _bond = MutableStateFlow<CompanionBondState>(CompanionBondState.Unknown)
-    val bond: StateFlow<CompanionBondState> = _bond.asStateFlow()
+    private val _bond = MutableStateFlow(PeerBond.NONE)
+
+    /** Bond state of the connected primary, as the OS broadcasts it (R43). */
+    val bond: StateFlow<PeerBond> = _bond.asStateFlow()
 
     private val incomingChannel = Channel<Frame>(capacity = INCOMING_CAPACITY)
     override val incoming: Flow<Frame> = incomingChannel.receiveAsFlow()
 
-    private val _peerAddress = MutableStateFlow<String?>(null)
+    private val _peer = MutableStateFlow<PairingPeer?>(null)
 
     /**
-     * BLE-адрес подключённого `primary` (ADR-006, правило идентичности).
-     * Адрес приходит из линка, а не из кадра; `null` — соединения нет.
+     * The connected primary: its BLE identity address (the only fact the OS gives
+     * us) and the system device name, if one was readable. Display material only
+     * — identity never uses the name.
      */
-    val peerAddress: StateFlow<String?> = _peerAddress.asStateFlow()
+    val peer: StateFlow<PairingPeer?> = _peer.asStateFlow()
 
     private val outgoing = Channel<Frame>(capacity = OUTGOING_CAPACITY)
     private val writeLock = Mutex()
@@ -150,22 +133,16 @@ class BleCompanionTransport(
     private var scanner: BluetoothLeScanner? = null
     private var selector: PeerSelector = PeerSelector(null)
     private var gatt: BluetoothGatt? = null
-
-    /**
-     * Устройство, найденное сканом, до и после подключения.
-     *
-     * Нужно кнопке «Сопрячь телефоны»: `createBond()` вызывается по нажатию
-     * райдера, а адрес есть уже на первом результате скана — до `gatt`.
-     */
-    private var foundDevice: BluetoothDevice? = null
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
+    private var announceCharacteristic: BluetoothGattCharacteristic? = null
     private var configurationDescriptor: BluetoothGattDescriptor? = null
     private var messageId: Int = 0
     private var writerJob: Job? = null
+    private var announceJob: Job? = null
     private var writeCompletion: CompletableDeferred<Int>? = null
     private var receiverRegistered: Boolean = false
 
-    /** Начать поиск `primary`; вызывается действием райдера. */
+    /** Start the search for the primary; called by the rider's action. */
     fun startScan(): LinkStartResult {
         if (_state.value is LinkState.Closed) return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
         val access = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT))
@@ -210,10 +187,12 @@ class BleCompanionTransport(
         scanner = null
         gatt?.close()
         gatt = null
-        foundDevice = null
         unregisterBondReceiver()
+        stopAnnouncing()
         writerJob?.cancel()
         writerJob = null
+        _peer.value = null
+        _bond.value = PeerBond.NONE
         incomingChannel.close()
         outgoing.close()
         _state.value = LinkState.Closed
@@ -224,35 +203,11 @@ class BleCompanionTransport(
         scope.cancel()
     }
 
-    /**
-     * Системное спаривание по нажатию райдера (E01-REQ-80, ADR-006).
-     *
-     * Раньше здесь был только текст «нужно спаривание»: райдер должен был сам
-     * догадаться уйти в настройки. Теперь кнопка вызывает `createBond()` у
-     * найденного устройства, а состояние `Bonding` показывает, что диалог ОС
-     * уже на экране. Автоматического вызова нет ни на одном пути.
-     */
-    @SuppressLint("MissingPermission")
-    fun createBond(): BondRequestResult {
-        if (permissions.bleAccess(setOf(BleAccess.CONNECT)) !is PermissionState.Granted) {
-            return BondRequestResult.MissingPermissions
-        }
-        val device = gatt?.device ?: foundDevice ?: return BondRequestResult.NoPeer
-        if (device.bondState == BluetoothDevice.BOND_BONDED) {
-            _bond.value = CompanionBondState.Bonded
-            return BondRequestResult.Requested
-        }
-        val started = runCatching { device.createBond() }.getOrDefault(false)
-        if (!started) return BondRequestResult.Refused
-        _bond.value = CompanionBondState.Bonding
-        return BondRequestResult.Requested
-    }
-
     private fun scanFilters(): List<ScanFilter> = listOf(
         ScanFilter.Builder().apply {
             setServiceUuid(ParcelUuid(LinkUuids.SERVICE))
-            // Запись пары знает адрес — фильтруем по нему, а не по первому
-            // рекламирующему: иначе на стенде с двумя primary выбор случаен (N-1).
+            // The record knows the address — filter by it, or a stand with two
+            // primary phones would pick at random.
             selector.scanAddress?.let { setDeviceAddress(it) }
         }.build(),
     )
@@ -263,12 +218,11 @@ class BleCompanionTransport(
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            // Фильтр по адресу — не единственная защита: результат сверяется ещё
-            // раз, и чужой не останавливает скан, а игнорируется.
+            // The address filter is not the only guard: the result is checked
+            // again and a foreign one is ignored instead of stopping the scan.
             if (!selector.accepts(result.device.address)) return
             scanner?.stopScan(this)
             scanner = null
-            foundDevice = result.device
             connect(result.device)
         }
 
@@ -288,7 +242,15 @@ class BleCompanionTransport(
         override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    _peerAddress.value = connection.device.address
+                    // The bond state is readable as soon as the link exists, and
+                    // it decides "waiting for the primary" versus "bonded": the
+                    // screen must not flash "the pair is lost" at a phone that
+                    // was paired by hand in the Android settings (ADR-006).
+                    _bond.value = bondOf(connection.device)
+                    _peer.value = PairingPeer(
+                        address = connection.device.address,
+                        name = runCatching { connection.device.name }.getOrNull().orEmpty(),
+                    )
                     connection.discoverServices()
                 }
 
@@ -316,16 +278,16 @@ class BleCompanionTransport(
             }
             frameCharacteristic = characteristic
             configurationDescriptor = descriptor
-            connection.setCharacteristicNotification(characteristic, true)
-            // Подписка до bond: ОС откажет, и этот отказ — доказательство INV-12.
-            subscribe(connection, descriptor)
-            // Спаривание инициирует райдер (или онбординг s06), а не приложение:
-            // после потери пары мы показываем состояние, а не подсовываем
-            // системный диалог (E01-REQ-50, INV-5).
-            _bond.value = if (connection.device.bondState == BluetoothDevice.BOND_BONDED) {
-                CompanionBondState.Bonded
+            announceCharacteristic = service.getCharacteristic(LinkUuids.ANNOUNCE)
+            // The bond may already exist — made by hand in the Android settings,
+            // or kept from the previous session. Then the order is simply
+            // GATT → subscribe → `hello`, with no second pairing (ADR-006).
+            val bond = bondOf(connection.device)
+            _bond.value = bond
+            if (bond == PeerBond.BONDED) {
+                subscribe(connection, descriptor)
             } else {
-                CompanionBondState.Required(encryptionRequiredByOs = false)
+                startAnnouncing()
             }
         }
 
@@ -335,11 +297,20 @@ class BleCompanionTransport(
             status: Int,
         ) {
             if (descriptor.uuid != LinkUuids.CLIENT_CONFIGURATION) return
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                _bond.value = CompanionBondState.Bonded
-                _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
-            } else if (status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
-                _bond.value = CompanionBondState.Required(encryptionRequiredByOs = true)
+            when (status) {
+                BluetoothGatt.GATT_SUCCESS -> {
+                    // A subscription means the link is already encrypted, so the
+                    // bond exists: nothing is announced any more.
+                    stopAnnouncing()
+                    _bond.value = PeerBond.BONDED
+                    _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
+                }
+
+                // Expected before the bond: the OS refuses the encrypted CCCD.
+                // The rider pairs on the primary and we retry after `BOND_BONDED`.
+                BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> _bond.value = bondOf(connection.device)
+
+                else -> markLost(LinkLossReason.CONNECTION_FAILED)
             }
         }
 
@@ -363,23 +334,34 @@ class BleCompanionTransport(
         }
     }
 
+    /**
+     * The OS bond changes arrive as a broadcast: the rider accepts the passkey
+     * outside our process, and the OS is the only source of truth (R43).
+     */
     private val bondReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
-            when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+            val device = IntentCompat.getParcelableExtra(
+                intent,
+                BluetoothDevice.EXTRA_DEVICE,
+                BluetoothDevice::class.java,
+            ) ?: return
+            val current = gatt?.device ?: return
+            if (device.address != current.address) return
+            val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+            when (state) {
                 BluetoothDevice.BOND_BONDED -> {
-                    _bond.value = CompanionBondState.Bonded
+                    _bond.value = PeerBond.BONDED
+                    stopAnnouncing()
                     val connection = gatt ?: return
                     val descriptor = configurationDescriptor ?: return
+                    // The primary bonded us: retry the subscription and let
+                    // `hello` follow, which the graph sends on Live.
                     subscribe(connection, descriptor)
                 }
 
-                BluetoothDevice.BOND_BONDING -> _bond.value = CompanionBondState.Bonding
-
-                BluetoothDevice.BOND_NONE -> {
-                    val wasBonded = _bond.value is CompanionBondState.Bonded
-                    _bond.value = CompanionBondState.Required(encryptionRequiredByOs = wasBonded)
-                }
+                BluetoothDevice.BOND_BONDING -> _bond.value = PeerBond.BONDING
+                else -> _bond.value = PeerBond.NONE
             }
         }
     }
@@ -397,13 +379,77 @@ class BleCompanionTransport(
 
     private fun unregisterBondReceiver() {
         if (!receiverRegistered) return
-        appContext.unregisterReceiver(bondReceiver)
+        try {
+            appContext.unregisterReceiver(bondReceiver)
+        } catch (notRegistered: IllegalArgumentException) {
+            // The receiver was already gone: nothing to release.
+        }
         receiverRegistered = false
+    }
+
+    /**
+     * `announce` while the bond is missing: `[len:u8][name:UTF-8 ≤ 20]`, at most
+     * one write per second, nothing but the name (ADR-006, R41).
+     *
+     * The loop stops on the bond, on `Live` and on disconnect, and the name is
+     * never used for identity.
+     */
+    private fun startAnnouncing() {
+        val characteristic = announceCharacteristic ?: return
+        if (announceJob?.isActive == true) return
+        announceJob = scope.launch {
+            while (isActive) {
+                writeAnnounce(characteristic)
+                delay(LinkUuids.ANNOUNCE_MIN_INTERVAL_MILLIS)
+            }
+        }
+    }
+
+    private fun stopAnnouncing() {
+        announceJob?.cancel()
+        announceJob = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeAnnounce(characteristic: BluetoothGattCharacteristic) {
+        val connection = gatt ?: return
+        val payload = announcePayload()
+        characteristic.value = payload
+        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        runCatching { connection.writeCharacteristic(characteristic) }
+    }
+
+    /** The announced name: this phone's model, cut to 20 UTF-8 bytes. */
+    private fun announcePayload(): ByteArray {
+        val model = runCatching { Build.MODEL }.getOrNull().orEmpty()
+        val bytes = fitAnnounceName(model).toByteArray(Charsets.UTF_8)
+        return ByteArray(bytes.size + 1).also { out ->
+            out[0] = bytes.size.toByte()
+            bytes.copyInto(out, destinationOffset = 1)
+        }
+    }
+
+    /**
+     * Cut [name] so that its UTF-8 encoding fits
+     * [LinkUuids.ANNOUNCE_NAME_MAX_BYTES]: whole characters only, never half of
+     * a code point. A blank model falls back to a fixed short name.
+     */
+    private fun fitAnnounceName(name: String): String {
+        val limit = LinkUuids.ANNOUNCE_NAME_MAX_BYTES
+        val fitted = StringBuilder()
+        for (character in name) {
+            val candidate = fitted.toString() + character
+            if (candidate.toByteArray(Charsets.UTF_8).size > limit) break
+            fitted.append(character)
+        }
+        return fitted.toString().ifBlank { ANNOUNCE_FALLBACK_NAME }
     }
 
     @Suppress("DEPRECATION")
     private fun subscribe(connection: BluetoothGatt, descriptor: BluetoothGattDescriptor) {
+        val characteristic = frameCharacteristic ?: return
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        connection.setCharacteristicNotification(characteristic, true)
         connection.writeDescriptor(descriptor)
     }
 
@@ -456,9 +502,20 @@ class BleCompanionTransport(
         return BulkFragmenter.fragment(frame, ATT_PAYLOAD_BYTES, id)
     }
 
+    private fun bondOf(device: BluetoothDevice): PeerBond = when (device.bondState) {
+        BluetoothDevice.BOND_BONDED -> PeerBond.BONDED
+        BluetoothDevice.BOND_BONDING -> PeerBond.BONDING
+        else -> PeerBond.NONE
+    }
+
     private fun markLost(reason: LinkLossReason) {
         if (_state.value is LinkState.Closed) return
-        _peerAddress.value = null
+        stopAnnouncing()
+        // The announced name lives for one connection: after the bond the name
+        // and the address come from the record, and a stale name would lie.
+        announceCharacteristic = null
+        _peer.value = null
+        _bond.value = PeerBond.NONE
         _state.value = LinkState.Lost(reason)
         gatt?.close()
         gatt = null
@@ -470,10 +527,13 @@ class BleCompanionTransport(
     }
 
     private companion object {
-        /** `attPayload` при MTU 23; переговоры MTU — s05. */
+        /** `attPayload` at MTU 23 (ADR-004); MTU negotiation is a later story. */
         const val ATT_PAYLOAD_BYTES: Int = 20
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
         const val WRITE_TIMEOUT_MILLIS: Long = 2_000L
+
+        /** Name used when the model is unreadable; fits the 20-byte cap. */
+        const val ANNOUNCE_FALLBACK_NAME: String = "companion"
     }
 }

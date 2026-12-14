@@ -3,28 +3,24 @@ package com.velocompanion.companion.app
 import android.content.Context
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.BleCompanionTransport
-import com.velocompanion.companion.link.BondRequestResult
-import com.velocompanion.companion.link.CompanionBondState
 import com.velocompanion.companion.link.LinkSlot
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.onboarding.requiredPermissions
-import com.velocompanion.companion.pairing.PairingAudit
 import com.velocompanion.companion.pairing.PairingClient
-import com.velocompanion.companion.pairing.PairingLimits
-import com.velocompanion.companion.pairing.PinSubmitResult
-import com.velocompanion.companion.pairing.SecureEphemeralKeySource
-import com.velocompanion.companion.pairing.SecureNonceSource
+import com.velocompanion.companion.pairing.PairingPeer
+import com.velocompanion.companion.pairing.PeerBond
+import com.velocompanion.companion.pairing.RetryAction
+import com.velocompanion.companion.pairing.retryAction
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
+import com.velocompanion.companion.platform.AndroidPairingRecordStore
 import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.BleAccess
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.DeviceIdentity
-import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.companion.platform.PlatformCapabilities
 import com.velocompanion.companion.platform.SystemMonotonicClock
-import com.velocompanion.companion.platform.keystore.AndroidPairingStore
 import com.velocompanion.protocol.Frame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,19 +36,20 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Ручной контейнер сопряжения `companion` (ADR-014).
+ * Manual container of the `companion` device link (ADR-014).
  *
- * Собирает клиент сопряжения, GATT-клиент в [LinkSlot] и платформенные
- * реализации. Состояние связи (s05), карта (E03) и сервисы (s07) сюда не входят:
- * эта история отвечает за PIN, `pair_proof` и явные отказы.
+ * It assembles exactly what this flow needs: the pairing client, the GATT client
+ * in [LinkSlot], and the platform implementations. The ride session (E02), the
+ * map (E03) and the foreground service (s07) are not here.
  *
- * Все отправки идут через один канал и одного отправителя, поэтому `hello`,
- * `pair_request` и `pair_proof` не обгоняют друг друга (F-16). Потеря связи
- * освобождает слот: следующий поиск создаёт новый транспорт (F-5).
+ * The stream is one-way and serialised: `transport.incoming` → [PairingClient] →
+ * answers into one outbound channel → a single sender → `transport.send`. One
+ * channel rather than a coroutine per batch, so `hello` and `ack` cannot overtake
+ * each other and the handshake cannot fall apart.
  *
- * Онбординг s06 видит наружу ровно то, что ему нужно для шагов: стадию линка,
- * адрес найденного `primary`, OS-bond и исход нажатий. Модель экрана остаётся
- * чистой (`onboarding/CompanionOnboarding.kt`), а здесь — только платформа.
+ * The bond is **read** here and never created: `createBond()` belongs to the
+ * primary phone's rider tap (ADR-006, R42). This side only shows the waiting
+ * state and subscribes once the OS reports `BOND_BONDED`.
  */
 class CompanionPairingGraph(context: Context) {
 
@@ -61,154 +58,124 @@ class CompanionPairingGraph(context: Context) {
     private val capabilities = AndroidPlatformCapabilities(appContext)
     private val permissions = AndroidPermissionGateway(appContext, capabilities)
     private val bluetooth = AndroidBluetoothStatusSource(appContext)
-    private val store = AndroidPairingStore(appContext, capabilities)
+    private val store = AndroidPairingRecordStore(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val linkSlot = LinkSlot<BleCompanionTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
 
     private val _linkRefusal = MutableStateFlow<LinkStartFailure?>(null)
-    private val _bond = MutableStateFlow<CompanionBondState>(CompanionBondState.Unknown)
     private val _linkStage = MutableStateFlow<LinkState>(LinkState.Idle)
-    private val _peerAddress = MutableStateFlow<String?>(null)
+    private val _peer = MutableStateFlow<PairingPeer?>(null)
+    private val _bond = MutableStateFlow(PeerBond.NONE)
 
-    /** Почему линк не поднялся; `null` — попытка удалась или ещё не было. */
+    /** Why the link did not start; `null` when the last attempt worked or none ran. */
     val linkRefusal: StateFlow<LinkStartFailure?> = _linkRefusal.asStateFlow()
 
-    /** Состояние OS-bond: именно оно объясняет «нужно сопряжение снова» (E01-REQ-50). */
-    val bond: StateFlow<CompanionBondState> = _bond.asStateFlow()
-
-    /** Стадия линка для шагов онбординга (E01-REQ-80): идёт поиск или уже связь. */
+    /** Link stage for the onboarding steps: searching, connected or lost. */
     val linkStage: StateFlow<LinkState> = _linkStage.asStateFlow()
 
-    /** Адрес найденного `primary`; `null` — ещё не нашли (шаг 3). */
-    val peerAddress: StateFlow<String?> = _peerAddress.asStateFlow()
+    /** The connected primary, or `null` while nothing is connected. */
+    val peer: StateFlow<PairingPeer?> = _peer.asStateFlow()
 
-    /** Возможности платформы: порог API и требование runtime-разрешений (INV-11). */
+    /** Bond state of the connected primary, read-only (R43). */
+    val bond: StateFlow<PeerBond> = _bond.asStateFlow()
+
+    /** Platform capabilities: API floor and permission requirements (INV-11). */
     val platformCapabilities: PlatformCapabilities get() = capabilities
 
-    /**
-     * Аудит пока никуда не пишется: журнал — история s09. Интерфейс уже отдаёт
-     * только метаданные, без PIN, ключа, proof и tag (E01-REQ-51).
-     */
+    /** The pairing machine: search window, identity check and the data gate. */
     val client = PairingClient(
         localDeviceId = DeviceIdentity(appContext).deviceId(),
-        ephemeralKeys = SecureEphemeralKeySource(),
-        nonces = SecureNonceSource(),
         store = store,
-        audit = PairingAudit.NONE,
     )
 
     private var watchJob: Job? = null
     private var senderJob: Job? = null
-    private var ackTickerJob: Job? = null
+    private var handshakeJob: Job? = null
 
-    /**
-     * Вторая и последующие попытки поиска не пиннятся по адресу.
-     *
-     * Первый поиск идёт строго по адресу из записи (ADR-006, шаг 3). Если адрес
-     * недостижим — пир сменил приватный адрес, запись от другого телефона, —
-     * пиннинг не даёт результатов вовсе; тогда повторный поиск отпускает
-     * зависшее подключение и сканирует без адресного фильтра, а от чужого пира
-     * защищает проверка идентичности (`ForeignPeer`, `ack(7)`), а не радио.
-     */
-    private var unpinnedScan: Boolean = false
+    /** `true` when a pair record exists; the screen uses it for its wording. */
+    fun pairKnown(): Boolean = client.pairRecord() != null
 
-    /** Действие райдера: искать `primary` и поднимать линк. */
-    fun start() {
+    /** Monotonic milliseconds, the only clock the search window uses. */
+    fun nowMillis(): Long = clock.nowMillis()
+
+    /** Permission names the first step asks for. */
+    fun onboardingPermissions(): List<String> = requiredPermissions(capabilities)
+
+    /** Which runtime permissions are missing right now. */
+    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
+
+    /** Adapter state right now: the second step is recomputed on every return. */
+    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
+
+    /** Re-read the platform after returning from a system screen. */
+    fun refresh() {
         refreshPlatformStatus()
-        startSender()
-        openLink()
+        linkSlot.link?.let { link -> _linkStage.value = link.state.value }
     }
 
     /**
-     * Повторный поиск после потери связи или зависшего скана (автоподключение —
-     * история s05).
+     * The rider tapped Connect (R39): start the search window and the scan.
      *
-     * Живой линк (`Live`) не трогается: поиск не должен рвать подтверждённую
-     * сессию. Зависшее подключение (`Connecting`, скан без результатов, пир не
-     * отвечает) освобождается и пересоздаётся — иначе экран навсегда остаётся на
-     * «Ищу основной телефон», а кнопка мертва (R-2, тот же класс, что F-5).
+     * Returns `false` when the platform refuses; the screen shows the reason
+     * instead of a dead button.
      */
-    fun rescan() {
+    fun connect(): Boolean {
+        refreshPlatformStatus()
+        startSender()
+        if (!client.startSearch(clock.nowMillis())) return false
+        openLink()
+        return true
+    }
+
+    /** Search again after an empty result (R50), or out of a diagnosis. */
+    fun retry(): Boolean {
         refreshPlatformStatus()
         startSender()
         val current = linkSlot.link
-        if (current != null &&
-            linkSlot.releaseIfStale(current) { it.state.value is LinkState.Connecting }
-        ) {
-            watchJob?.cancel()
-            watchJob = null
-            current.stop()
-            // Зависший скан мог упереться в недостижимый адрес: следующая
-            // попытка идёт без адресного фильтра (R-2).
-            unpinnedScan = true
+        val live = current != null && current.state.value is LinkState.Live
+        // A diagnosis that lives in the handshake is not fixed by waiting: the
+        // primary already refused this phone or stopped answering, so the link
+        // is dropped and a fresh one opened. A plain search timeout keeps it.
+        val reopen = retryAction(live = live, state = client.state.value) == RetryAction.ReopenLink
+        if (!client.retry(clock.nowMillis())) return false
+        if (!reopen) return true
+        if (current == null) {
+            openLink()
+            return true
         }
-        if (linkSlot.link == null) openLink()
+        if (!linkSlot.release(current)) return true
+        current.stop()
+        watchJob?.cancel()
+        watchJob = null
+        openLink()
+        return true
     }
 
     /**
-     * Каких runtime-разрешений не хватает прямо сейчас (E01-REQ-70).
-     *
-     * Список читается при каждом `onResume`, поэтому возврат из системных
-     * настроек сразу виден на экране.
+     * The rider tapped "Forget pair" (ADR-006): the record goes and the
+     * handshake runs again on the same link, so the pair can be made anew
+     * without a restart on either phone.
      */
-    fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
-
-    /** Имена разрешений, которые спрашивает шаг 1: поиск и подключение. */
-    fun onboardingPermissions(): List<String> = requiredPermissions(capabilities)
-
-    /** Состояние адаптера на сейчас: шаг 2 пересчитывается при каждом возврате. */
-    fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
-
-    /** Перечитать платформу: разрешения и адаптер. */
-    fun refresh() {
+    fun forgetPair() {
         refreshPlatformStatus()
+        startSender()
+        enqueue(client.forgetPair(clock.nowMillis()))
     }
 
-    /**
-     * PIN с экрана `primary` (E01-REQ-43, E01-REQ-78).
-     *
-     * Возвращает **причину**, а не `Boolean`: нет связки, нет разрешений, не тот
-     * ввод или окно закрыто — разные советы райдеру, и экран обязан их назвать
-     * (INV-5).
-     */
-    fun submitPin(pin: String): PinSubmitResult {
-        if (permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT)) is PermissionState.Denied) {
-            return PinSubmitResult.MissingPermissions
-        }
-        val link = linkSlot.link ?: return PinSubmitResult.NoLink
-        if (link.state.value !is LinkState.Live) return PinSubmitResult.NoLink
-        if (pin.length != PairingLimits.PIN_DIGITS || pin.any { !it.isDigit() }) {
-            return PinSubmitResult.InvalidPin
-        }
-        val frames = client.submitPin(pin, clock.nowMillis())
-        if (frames.isEmpty()) return PinSubmitResult.NotAccepted
-        if (!frames.all { outbound.trySend(it).isSuccess }) return PinSubmitResult.NotAccepted
-        return PinSubmitResult.Sent
-    }
-
-    /**
-     * Кнопка «Сопрячь телефоны» (E01-REQ-80): системное спаривание по нажатию.
-     *
-     * Автоматического вызова нет ни на одном пути: райдер нажимает — ОС
-     * показывает диалог.
-     */
-    fun requestBond(): BondRequestResult {
-        val link = linkSlot.link ?: return BondRequestResult.NoPeer
-        return link.createBond()
-    }
-
+    /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
         watchJob?.cancel()
         watchJob = null
         senderJob?.cancel()
         senderJob = null
-        ackTickerJob?.cancel()
-        ackTickerJob = null
+        handshakeJob?.cancel()
+        handshakeJob = null
         val link = linkSlot.link
         if (link != null && linkSlot.release(link)) {
-            // Синхронно, до отмены scope: скан и GATT не должны пережить Activity.
+            // Synchronously, before the scope dies: the scan and GATT must not
+            // outlive the Activity.
             link.stop()
         }
         outbound.close()
@@ -220,7 +187,6 @@ class CompanionPairingGraph(context: Context) {
             permissions = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT)),
             bluetooth = bluetooth.status(),
         )
-        linkSlot.link?.let { link -> _linkStage.value = link.state.value }
     }
 
     private fun startSender() {
@@ -228,12 +194,16 @@ class CompanionPairingGraph(context: Context) {
         senderJob = scope.launch {
             for (frame in outbound) {
                 val link = linkSlot.link ?: continue
+                // One gate for every frame: a closed identity gate means the
+                // frame does not reach the transport at all (ADR-006).
+                if (!client.allowsOutbound(frame)) continue
                 link.send(frame)
             }
         }
     }
 
     private fun openLink() {
+        if (client.degradation.value != null) return
         watchJob?.cancel()
         val link = linkSlot.open {
             val candidate = BleCompanionTransport(
@@ -241,9 +211,7 @@ class CompanionPairingGraph(context: Context) {
                 capabilities = capabilities,
                 permissions = permissions,
                 clock = clock,
-                expectedPeerAddress = {
-                    if (unpinnedScan) null else store.loadRecord()?.peerAddress
-                },
+                expectedPeerAddress = { store.load()?.peerAddress },
             )
             when (val result = candidate.startScan()) {
                 is LinkStartResult.Refused -> {
@@ -260,21 +228,21 @@ class CompanionPairingGraph(context: Context) {
             }
         } ?: return
 
+        startHandshakeTicker()
         watchJob = scope.launch {
             launch {
                 link.state.collect { state ->
                     _linkStage.value = state
                     when (state) {
                         is LinkState.Live -> {
-                            // Связь состоялась: следующий поиск снова пиннится по
-                            // адресу из записи.
-                            unpinnedScan = false
-                            enqueue(client.onLinkLive())
+                            _bond.value = PeerBond.BONDED
+                            enqueue(client.onLinkLive(clock.nowMillis()))
                         }
 
                         is LinkState.Lost -> {
                             client.onLinkLost()
-                            _peerAddress.value = null
+                            _peer.value = null
+                            _bond.value = PeerBond.NONE
                             releaseLink(link)
                         }
 
@@ -289,48 +257,42 @@ class CompanionPairingGraph(context: Context) {
                 }
             }
             launch {
-                link.peerAddress.collect { address ->
-                    _peerAddress.value = address
-                    client.onPeerAddress(address)
+                link.peer.collect { peer ->
+                    _peer.value = peer
+                    if (peer != null) {
+                        client.onPeerFound(
+                            peer = peer,
+                            bonded = link.bond.value == PeerBond.BONDED,
+                            nowMillis = clock.nowMillis(),
+                        )
+                    }
                 }
             }
-            launch { link.bond.collect { state -> onBondChanged(state) } }
-        }
-        startAckTicker()
-    }
-
-    private fun startAckTicker() {
-        if (ackTickerJob != null) return
-        ackTickerJob = scope.launch {
-            while (isActive) {
-                delay(ACK_TICK_MILLIS)
-                client.onAckTimeout(clock.nowMillis())?.let { enqueue(listOf(it)) }
+            launch {
+                link.bond.collect { bond ->
+                    _bond.value = bond
+                    val address = link.peer.value?.address ?: return@collect
+                    client.onBondChanged(address, bond)
+                }
             }
         }
     }
 
     /**
-     * OS-bond: при существующей записи пары потеря bond'а — это «нужно сопряжение
-     * снова»; без записи — шаг системного диалога. Реагируем на само состояние
-     * `Required`, а не только на переход, иначе после перезапуска с уже удалённым
-     * bond'ом экран молчал бы (F-6).
+     * The handshake clock (R43): one repeat of hello and the deadline that
+     * turns silence into an explicit state with an action.
      */
-    private fun onBondChanged(state: CompanionBondState) {
-        _bond.value = state
-        when (state) {
-            is CompanionBondState.Bonded -> client.onPeerFound()
-            is CompanionBondState.Required ->
-                if (store.loadRecord() != null) {
-                    client.onBondMissing()
-                } else {
-                    client.onBondRequired(state.encryptionRequiredByOs)
-                }
-
-            else -> Unit
+    private fun startHandshakeTicker() {
+        if (handshakeJob != null) return
+        handshakeJob = scope.launch {
+            while (isActive) {
+                delay(HANDSHAKE_TICK_MILLIS)
+                enqueue(client.onTick(clock.nowMillis()))
+            }
         }
     }
 
-    /** Потеря связи: транспорт не переиспользуется, слот свободен для нового (F-5). */
+    /** The link is over: the transport is not reused, the slot is freed (story 5 reconnects). */
     private fun releaseLink(link: BleCompanionTransport) {
         if (!linkSlot.release(link)) return
         scope.launch { link.close() }
@@ -341,10 +303,10 @@ class CompanionPairingGraph(context: Context) {
     }
 
     private companion object {
-        /** Ёмкость исходящего канала: рукопожатие, PIN и доказательство. */
+        /** Outbound capacity: the handshake and its answers, not a data stream. */
         const val OUTBOUND_CAPACITY: Int = 64
 
-        /** Шаг тикера таймаута `ack`: 500 мс проверяются с точностью 100 мс. */
-        const val ACK_TICK_MILLIS: Long = 100L
+        /** Step of the handshake clock: six seconds are checked with 250 ms of slack. */
+        const val HANDSHAKE_TICK_MILLIS: Long = 250L
     }
 }

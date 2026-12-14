@@ -8,39 +8,40 @@ import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.NotificationPayload
-import com.velocompanion.protocol.payload.PairProofPayload
-import com.velocompanion.protocol.payload.PairReplyPayload
-import com.velocompanion.protocol.payload.PairRequestPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideControlPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
 
 /**
- * Результат разбора одного кадра. Ни один путь не бросает исключение в
- * GATT-callback (E01-REQ-31): всё, что не распознано, становится значением.
+ * Result of decoding one frame. No path throws into a GATT callback: everything
+ * unrecognised becomes a value.
  */
 sealed interface DecodeResult {
 
     data class Decoded(val frame: Frame) : DecodeResult
 
-    /** Тип не входит в реестр v1 (E01-REQ-27). */
+    /** Type is not part of the v2 registry. */
     data object UnknownType : DecodeResult
 
-    /** Major версии не тот, что знает эта сборка (E01-REQ-28, E01-REQ-29). */
+    /**
+     * Major is not the one this build knows — including a v1 frame (`0x1x`),
+     * which schema v2 dropped on purpose (ADR-005). The caller shows the
+     * explicit "versions incompatible" state and keeps the ride screen usable.
+     */
     data object UnsupportedVersion : DecodeResult
 
-    /** Байты не складываются в объявленную раскладку (E01-REQ-31). */
+    /** Bytes do not form the declared layout. */
     data object Malformed : DecodeResult
 
-    /** Кадр длиннее объявленного максимума типа (E01-REQ-32). */
+    /** Frame is longer than the declared maximum of its type. */
     data object Oversize : DecodeResult
 }
 
 /**
- * Счётчики отбросов для журнала сессии (`unknown_type`, `bad_version`,
- * `oversize`, `fragment_timeout`). Счётчики — состояние вызывающего, а не
- * контракта: `:protocol` не пишет их никуда сам.
+ * Drop counters for the session journal (`unknown_type`, `bad_version`,
+ * `oversize`, `fragment_timeout`). Counters are caller state, not contract
+ * state: `:protocol` never writes them anywhere.
  */
 class DecodeCounters {
     var unknownType: Int = 0
@@ -96,17 +97,17 @@ class DecodeCounters {
 }
 
 /**
- * Кодек кадров v1: четыре байта заголовка `version|type|seq|flags` плюс payload
- * (AD-4). Little-endian во всех многобайтных полях.
+ * Schema v2 codec: four header bytes `version|type|seq|flags` plus the payload
+ * (AD-4). Little-endian in every multi-byte field.
  *
- * Кодирование тотально для любых строковых значений: лимиты полей структурно
- * держат payload ниже потолка, а если поле урезано, к `flags` добавляется
- * `TRUNCATED` (ADR-005, ADR-008) — отправитель не может забыть бит. Ошибкой
- * программиста остаётся только несогласованный вызов (фрагмент без `START`,
- * целый кадр с фрагментными битами, кадр длиннее объявленного максимума).
+ * Encoding is total for any string values: field limits keep the payload under
+ * the ceiling structurally, and if a field was cut, `TRUNCATED` is added to
+ * `flags` (ADR-005, ADR-008) — the sender cannot forget the bit. Only an
+ * inconsistent call (a fragment without `START`, a whole frame with fragment
+ * bits, a frame above the declared maximum) is a programmer error.
  *
- * Декодирование контракт соблюдает: любая проблема возвращается значением
- * [DecodeResult] и увеличивает соответствующий счётчик.
+ * Decoding honours the contract: every problem comes back as a [DecodeResult]
+ * value and bumps exactly one counter.
  */
 object FrameCodec {
 
@@ -115,7 +116,7 @@ object FrameCodec {
         val type = frame.type
         val totalBytes = FrameType.FRAME_HEADER_BYTES + payloadBytes.size
         require(totalBytes <= type.maxFrameBytes) {
-            "${type.wireName} длиннее объявленного максимума: $totalBytes > ${type.maxFrameBytes}"
+            "${type.wireName} is longer than its declared maximum: $totalBytes > ${type.maxFrameBytes}"
         }
         val flags = if (frame.payload.wasTruncated) {
             frame.flags.with(FrameFlags.TRUNCATED)
@@ -124,21 +125,21 @@ object FrameCodec {
         }
         if (flags.isFragmented) {
             require(frame.payload is FragmentPayload) {
-                "фрагментные флаги без FragmentPayload у ${type.wireName}"
+                "fragment flags without FragmentPayload on ${type.wireName}"
             }
             require(flags.has(FrameFlags.FRAGMENT_START)) {
-                "фрагмент без FRAGMENT_START: комбинация (0,1) невалидна"
+                "fragment without FRAGMENT_START: combination (0,1) is invalid"
             }
             require(totalBytes <= FrameType.MESSAGE_CEILING_BYTES) {
-                "фрагмент длиннее потолка сообщения: $totalBytes"
+                "fragment is longer than the message ceiling: $totalBytes"
             }
         } else {
             require(frame.payload !is FragmentPayload) {
-                "FragmentPayload требует фрагментных флагов"
+                "FragmentPayload requires fragment flags"
             }
             val fixed = type.fixedFrameBytes
             require(fixed == null || totalBytes == fixed) {
-                "${type.wireName} должен быть ровно $fixed байт: $totalBytes"
+                "${type.wireName} must be exactly $fixed bytes: $totalBytes"
             }
         }
 
@@ -185,8 +186,8 @@ object FrameCodec {
                 counters.recordMalformed()
                 return DecodeResult.Malformed
             }
-            // (START=0, MORE=1) — невалидная комбинация: целый кадр никогда не
-            // выставляет MORE, фрагмент никогда не приходит без START (ADR-004).
+            // (START=0, MORE=1) is invalid: a whole frame never sets MORE and a
+            // fragment never arrives without START (ADR-004).
             if (!flags.has(FrameFlags.FRAGMENT_START)) {
                 counters.recordBadFragment()
                 return DecodeResult.Malformed
@@ -232,8 +233,5 @@ object FrameCodec {
         FrameType.MEDIA_METADATA -> MediaMetadataPayload.fromBytes(bytes)
         FrameType.MEDIA_COMMAND -> MediaCommandPayload.fromBytes(bytes)
         FrameType.RIDE_CONTROL -> RideControlPayload.fromBytes(bytes)
-        FrameType.PAIR_REQUEST -> PairRequestPayload.fromBytes(bytes)
-        FrameType.PAIR_REPLY -> PairReplyPayload.fromBytes(bytes)
-        FrameType.PAIR_PROOF -> PairProofPayload.fromBytes(bytes)
     }
 }

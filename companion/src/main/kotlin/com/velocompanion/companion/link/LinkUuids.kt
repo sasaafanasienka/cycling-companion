@@ -3,37 +3,50 @@ package com.velocompanion.companion.link
 import java.util.UUID
 
 /**
- * UUID сервиса и характеристик BLE-связки (AD-6, E01-REQ-41, E01-REQ-42).
+ * Service and characteristic UUIDs of the BLE link (AD-6, ADR-006).
  *
- * Значения — константы протокола, а не случайность: `primary` объявляет сервис,
- * `companion` ищет его по этому UUID, поэтому файл обязан быть буквально
- * одинаковым в обоих приложениях (проверяется `checkAppCopyParity`).
+ * The values are protocol constants, not chance: `primary` advertises the
+ * service and `companion` looks for exactly this UUID, so the file must be
+ * byte-for-byte identical in both apps (checked by `checkAppCopyParity`).
  *
- * Характеристик две, и обе несут ровно то, что разрешено ADR-006:
+ * Each characteristic carries only what the contract allows:
  *
- * - [FRAME] — кадры `:protocol`; права `ENCRYPTED_MITM` на чтение и запись, то
- *   есть до шифрования ОС отказывает в доступе, и «первый кадр до шифрования»
- *   невозможен ни одним кодом приложения (INV-12).
- * - [DISCOVERY] — обнаружение: читается без bond и несёт только публичную
- *   строку версии. Ни PIN, ни `pairingKey`, ни `sessionId` здесь не появляются.
+ * - [FRAME] — `:protocol` frames; read/write permissions are `ENCRYPTED_MITM`, so
+ *   the OS refuses access before the link is encrypted and "first frame before
+ *   encryption" is impossible for any app code (INV-12).
+ * - [DISCOVERY] — the public version string, read-only and unencrypted
+ *   (E01-REQ-42). A client can tell which build it talks to before bonding; it
+ *   carries no data, no identity and no secret.
+ * - [ANNOUNCE] — the pre-bond name: write-without-response, payload
+ *   `[len:u8][name:UTF-8 ≤ 20]`, at most one write per second, nothing but the
+ *   name (ADR-006). It exists so `primary` can show "found the phone on the bars"
+ *   before the bond. It is never used for identity: after the bond the name and
+ *   address come from the record, and the announced name is cleared on
+ *   disconnect.
  */
 object LinkUuids {
 
-    /** Сервис связки: объявляется на `primary`, ищется на `companion`. */
+    /** Link service: advertised by `primary`, searched for by `companion`. */
     val SERVICE: UUID = UUID.fromString("5f0c1e01-9d7a-4f2e-8b41-2c5a1d3e7a10")
 
-    /** Характеристика кадров: запись от клиента, notify от сервера. */
+    /** Frame characteristic: written by the client, notified by the server. */
     val FRAME: UUID = UUID.fromString("5f0c1e02-9d7a-4f2e-8b41-2c5a1d3e7a10")
 
-    /** Характеристика обнаружения: только чтение и только публичные константы. */
-    val DISCOVERY: UUID = UUID.fromString("5f0c1e03-9d7a-4f2e-8b41-2c5a1d3e7a10")
+    /** Pre-bond name announcement; write-without-response, name only (ADR-006). */
+    val ANNOUNCE: UUID = UUID.fromString("5f0c1e03-9d7a-4f2e-8b41-2c5a1d3e7a10")
 
-    /** Стандартный CCCD: без него сервер не шлёт уведомления. */
+    /** Public version string, read-only and unencrypted (E01-REQ-42). */
+    val DISCOVERY: UUID = UUID.fromString("5f0c1e04-9d7a-4f2e-8b41-2c5a1d3e7a10")
+
+    /** Standard CCCD: without it the server sends no notifications. */
     val CLIENT_CONFIGURATION: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-    /** Значение характеристики обнаружения; ровно одна публичная строка. */
-    const val DISCOVERY_VALUE: String = "velocompanion/1.0"
+    /** Value of the discovery characteristic: one public string, nothing else. */
+    const val DISCOVERY_VALUE: String = "velocompanion/2.0"
 
-    /** Локальное имя в scan response: человеку видно, что это `primary`. */
-    const val ADVERTISED_NAME: String = "velocompanion-primary"
+    /** Longest name `announce` may carry, in UTF-8 bytes (ADR-006). */
+    const val ANNOUNCE_NAME_MAX_BYTES: Int = 20
+
+    /** At most one accepted `announce` write per second (ADR-006). */
+    const val ANNOUNCE_MIN_INTERVAL_MILLIS: Long = 1_000L
 }

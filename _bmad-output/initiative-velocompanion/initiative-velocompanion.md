@@ -93,10 +93,11 @@ risk: high
 - **INV-17 — No player picker:** The companion shall not offer a list of media sessions.
 - **INV-18 — One stage item:** The center stage shall show no more than one item at any time.
 - **INV-19 — Map floor:** The center stage shall never cover the position puck, the map attribution, or more than 27% of the map band.
+- **INV-20 — One pairing ceremony:** The system shall not run a second pairing ceremony beside the Android system bond.
 
 ## Requirements
 
-Требования раскладки экрана, добавленные и переписанные решениями 2026-12-11, объявлены здесь, потому что их покрывают эпики: остальные `R1..R15`, `R17`, `R19..R29` остаются на уровне PRD и доходят до эпиков через `Epic map` и `covers` их `E0X`-идентификаторов, а не дублируются в контейнере.
+Требования, добавленные и переписанные решениями 2026-12-11 и 2026-12-14, объявлены здесь, потому что их покрывают эпики: остальные `R1..R15`, `R17`, `R19..R29` остаются на уровне PRD и доходят до эпиков через `Epic map` и `covers` их `E0X`-идентификаторов, а не дублируются в контейнере.
 
 - **R16 — Notification timing:** WHEN the companion shows a notification, the companion shall hide it after 3 s.
 - **R18 — Missed calls:** WHEN a call is missed, the companion shall show it in the center stage for 8 s.
@@ -107,6 +108,22 @@ risk: high
 - **R34 — Media card visible:** WHILE the media session is active on the primary, the companion shall keep the media card visible.
 - **R35 — Media card collapse:** WHEN the full media card stays for 8 s, the companion shall collapse it to a strip.
 - **R36 — Media card expand:** WHEN the rider taps the media strip, the companion shall expand the full media card.
+- **R37 — System pairing only:** The system shall pair the two devices only through the Android system bond dialog.
+- **R38 — No in-app code:** The system shall not show an in-app pairing code, a code window, or an attempt counter.
+- **R39 — Connect on the companion:** WHEN the rider taps Connect on the companion, the companion shall connect to the bonded primary.
+- **R40 — Connect on the primary:** WHEN the rider taps Connect on the primary, the primary shall start discovery.
+- **R41 — Found device shown:** WHEN discovery finds a device, the primary shall show its name and its address.
+- **R42 — Pair from the result:** WHEN the rider taps a found device, the primary shall open the system bond dialog.
+- **R43 — Waiting on the bars:** WHILE the primary bonds a device, the companion shall show the waiting-for-confirmation state.
+- **R44 — Missing permission:** WHEN the Connect action needs a permission, the system shall request it in the system dialog.
+- **R45 — Bluetooth off:** WHEN the Connect action finds Bluetooth off, the system shall show the system enable request.
+- **R46 — Denied for good:** IF a permission is denied permanently, THEN the Connect action shall open the app settings screen.
+- **R47 — Search progress:** WHILE a discovery runs, the companion shall show the search progress and the elapsed seconds.
+- **R48 — No dead button:** WHILE a discovery runs, the companion shall not show a search button that ignores taps.
+- **R49 — Search timeout:** WHEN a discovery finds nothing within 30 s, the companion shall show an explicit empty result.
+- **R50 — Retry:** WHEN the rider taps Retry, the companion shall start a new discovery.
+- **R51 — Auto connect:** WHEN both apps are open and Bluetooth is on, the companion shall connect to the bonded primary without a tap.
+- **R52 — Auto restore:** WHILE both apps are open, the companion shall restore a dropped link to the primary without a tap.
 
 ## Done when
 
@@ -145,6 +162,7 @@ risk: high
 - Decision: 2026-12-09 — шесть эпиков взяты дословно из Epic map PRD, один эпик на запись `E01..E06`, без переименования и без нарезки историй; порядок сборки E01 → E02 → E04 → E05 → E06 → E03 взят из PRD и решения OQ-11, поэтому таблицы в `tickets/` идут в порядке сборки, а `id` эпика равен его номеру в PRD.
 - Decision: 2026-12-09 — `CAP-1..CAP-7` и `INIT-01..INIT-04` остаются на уровне инициативы и распределены по эпикам дословно по Capabilities Matrix и Initiatives PRD; эпик покрывает и свой `E0X`, и свои `CAP-N`, и свои `INIT-N`, чтобы ни один родительский ID не остался без владельца.
 - Decision: 2026-12-09 — карте нужны и экран, и сеть, поэтому E03 идёт последним и ждёт E02 и E06, как записано в Epic map PRD; это порядок сборки, а не рычаг по срокам (OQ-11).
+- Decision: 2026-12-14 — сопряжение переписано владельцем: единственная церемония — системный bond Android, одно нажатие «Подключиться» на каждом телефоне, поиск с прогрессом и таймаутом, найденное устройство на `primary`, автоподключение и восстановление без нажатий (OQ-14, INV-20, R37..R52). OQ-9 и A-1 отменены, PIN-церемонии и кадров `pair_request`/`pair_reply`/`pair_proof` больше нет; схема `:protocol` — major 2, десять типов.
 - Decision: 2026-12-11 — раскладка экрана `companion` зафиксирована владельцем и проведена в PRD: одна раскладка вместо профилей, две ступени скорости, один жилец центральной сцены, полоса карты 30%, тайминги 3 с и 8 с, карточка плеера 8 с → полоска; добавлены `INV-18`, `INV-19` и `R30..R36`, переписаны `R8`, `R9`, `R11`, `R14..R18`, `R23` (PRD, `ux-system-companion-screen/`). Требования раскладки объявлены в этом контейнере, чтобы `covers` эпиков E02..E05 сходились с родителем.
 - Assumption: `id` в `tickets.toml` — целое 1..6 и соответствует `E01..E06`; таблицы идут в порядке сборки, а не по возрастанию `id`, как предписывает схема store.
 - Assumption: активная инициатива задана в `_bmad/custom/config.user.toml` (`core.active_initiative`), файл машинный и в git не попадает (`_bmad/custom/.gitignore`).

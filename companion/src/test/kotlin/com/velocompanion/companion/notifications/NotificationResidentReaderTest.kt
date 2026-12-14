@@ -119,18 +119,19 @@ class NotificationResidentReaderTest {
         const val EVENT_MISSED_CALL = 4
         const val EVENT_CALL = 5
 
-        /** Значение, которого в реестре v1.0 нет: безопасный дефолт и счётчик. */
+        /** Значение, которого в реестре v2.0 нет: безопасный дефолт и счётчик. */
         const val UNKNOWN_EVENT = 6
 
         const val EVENT_PLACEHOLDER = "ee"
 
         /**
-         * `version 10`, `type 10` (`notification`), `seq 17`, `flags 00`, затем
-         * payload: `event`, `verdict 02`, `notifId 3412`, `iconId 07`,
-         * `senderLen 06` «Аня», `textLen 0c` «Привет». Кадр совпадает с
-         * golden-вектором `V23` `:protocol` посимвольно, кроме байта `event`.
+         * `version 20` (schema v2.0), `type 10` (`notification`), `seq 17`,
+         * `flags 00`, затем payload: `event`, `verdict 02`, `notifId 3412`,
+         * `iconId 07`, `senderLen 06` «Аня», `textLen 0c` «Привет». Кадр
+         * совпадает с golden-вектором `V23` `:protocol` посимвольно, кроме
+         * байта `event`; эталоны переведены на v2 вместе со схемой (ADR-005).
          */
         const val HEADER_AND_BODY =
-            "10101700ee0234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
+            "20101700ee0234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
     }
 }

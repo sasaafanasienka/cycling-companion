@@ -22,7 +22,7 @@ related: [AD-1, AD-2, AD-3]
 |---|---|---|---|
 | `:primary` | `com.android.application` | 29 | телефон в кармане: GPS, сеть, уведомления, медиасессии, GATT-сервер, сессия поездки |
 | `:companion` | `com.android.application` | 26 | экран на руле: раскладка и центральная сцена, карта, пульт, GATT-клиент |
-| `:protocol` | `org.jetbrains.kotlin.jvm` | — | кадры, версии, кодирование, криптопримитивы |
+| `:protocol` | `org.jetbrains.kotlin.jvm` | — | кадры, версии, кодирование, фрагментация (без криптографии: её даёт системный bond, ADR-006) |
 
 `settings.gradle.kts` содержит `include(":protocol", ":primary", ":companion")`. Зависимости: `:primary` и `:companion` видят `:protocol` через `implementation` (не `api`), друг друга — не видят вовсе. `:protocol` не зависит ни от чего, кроме `kotlin-stdlib`.
 

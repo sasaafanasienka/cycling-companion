@@ -3,17 +3,18 @@ package com.velocompanion.protocol
 import com.velocompanion.protocol.payload.FramePayload
 
 /**
- * Кадр v1: четырёхбайтный заголовок `version|type|seq|flags` и payload (AD-4).
+ * Schema v2 frame: a four-byte header `version|type|seq|flags` and a payload
+ * (AD-4).
  *
- * Равенство — по байтам payload, а не по ссылке на массив: два независимо
- * собранных кадра с одинаковыми полями обязаны быть равны. `TRUNCATED` —
- * производный бит (`encode()` выставляет его, если payload урезан при
- * кодировании), поэтому в равенстве и `hashCode` он не участвует: иначе кадр с
- * переполненными строками не был бы равен своему `decode(encode())`, который
- * несёт этот бит в заголовке.
+ * Equality is by payload bytes, not by array identity: two independently built
+ * frames with the same fields must be equal. `TRUNCATED` is a derived bit
+ * (`encode()` sets it when the payload was cut while encoding), so it does not
+ * take part in equality or `hashCode`; otherwise a frame with over-long strings
+ * would not equal its own `decode(encode())`, which carries the bit in the
+ * header.
  */
 data class Frame(
-    val version: Version = Version.V1_0,
+    val version: Version = Version.V2_0,
     val seq: Int,
     val flags: FrameFlags = FrameFlags.NONE,
     val payload: FramePayload,
@@ -21,14 +22,14 @@ data class Frame(
 
     init {
         require(version.major == Version.CURRENT_MAJOR) {
-            "эта сборка знает только major ${Version.CURRENT_MAJOR}: $version"
+            "this build knows only major ${Version.CURRENT_MAJOR}: $version"
         }
-        require(seq in 0..0xFF) { "seq вне байта: $seq" }
+        require(seq in 0..0xFF) { "seq is outside a byte: $seq" }
     }
 
     val type: FrameType get() = payload.frameType
 
-    /** Биты заголовка без производного `TRUNCATED`. */
+    /** Header bits without the derived `TRUNCATED`. */
     private val identityFlags: Int get() = flags.bits and FrameFlags.TRUNCATED.inv()
 
     override fun equals(other: Any?): Boolean {
