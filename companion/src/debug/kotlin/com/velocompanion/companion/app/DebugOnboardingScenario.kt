@@ -2,6 +2,7 @@ package com.velocompanion.companion.app
 
 import com.velocompanion.companion.onboarding.CompanionOnboardingInput
 import com.velocompanion.companion.onboarding.CompanionOnboardingState
+import com.velocompanion.companion.onboarding.DiagnosticHandshake
 import com.velocompanion.companion.onboarding.OnboardingDemo
 import com.velocompanion.companion.onboarding.companionOnboarding
 import com.velocompanion.companion.pairing.CompanionPairingState
@@ -36,6 +37,14 @@ object DebugOnboardingScenario {
         // Found, and the ball is on the primary: the rider pairs there (R43).
         "waiting" -> ready(pairing = CompanionPairingState.WaitingForBond(DEMO_PEER))
 
+        // The bond is confirmed and the handshake is running: the line counts
+        // seconds next to the spinner (R43, INV-5).
+        "checking" -> ready(
+            pairing = CompanionPairingState.Bonded(DEMO_PEER),
+            handshakeSeconds = CHECKING_SECONDS,
+            handshake = DEMO_HANDSHAKE,
+        )
+
         // The identity check passed: the stream is open.
         "connected" -> ready(pairing = CompanionPairingState.Connected(DEMO_PEER))
 
@@ -55,6 +64,8 @@ object DebugOnboardingScenario {
     private fun ready(
         pairing: CompanionPairingState,
         nowMillis: Long? = null,
+        handshakeSeconds: Long? = null,
+        handshake: DiagnosticHandshake = DiagnosticHandshake(bonded = true),
     ): OnboardingDemo.Scenario {
         val state = companionOnboarding(
             CompanionOnboardingInput(
@@ -65,6 +76,8 @@ object DebugOnboardingScenario {
                 bluetooth = BluetoothStatus.ON,
                 state = pairing,
                 nowMillis = nowMillis ?: 0L,
+                handshakeSeconds = handshakeSeconds,
+                handshake = handshake,
             ),
         )
         return OnboardingDemo.Scenario(
@@ -86,6 +99,21 @@ object DebugOnboardingScenario {
 
     /** Seconds the frozen search shows; a real search would keep counting. */
     private const val SEARCHING_SECONDS: Long = 7L
+
+    /** Seconds the frozen handshake shows; a real one would keep counting. */
+    private const val CHECKING_SECONDS: Long = 3L
+
+    /**
+     * The 0.3.4 failure signature: two `hello` went out, the bond exists, the
+     * subscription is in place and the peer never answered. This is exactly what
+     * the rider's screenshot has to say.
+     */
+    private val DEMO_HANDSHAKE: DiagnosticHandshake = DiagnosticHandshake(
+        helloCount = 2,
+        acknowledged = false,
+        bonded = true,
+        subscribed = true,
+    )
 
     /** The peer for the demo lines: no real address appears on an emulator. */
     private val DEMO_PEER: PairingPeer = PairingPeer(address = "AA:BB:CC:DD:EE:FF", name = "Pixel 9")

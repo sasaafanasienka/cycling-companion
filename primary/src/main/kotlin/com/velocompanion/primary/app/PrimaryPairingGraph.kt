@@ -5,8 +5,10 @@ import com.velocompanion.primary.ble.LinkState
 import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.LinkSlot
 import com.velocompanion.primary.link.LinkStartResult
+import com.velocompanion.primary.pairing.DiagnosticHandshake
 import com.velocompanion.primary.pairing.GatedSender
 import com.velocompanion.primary.pairing.PairingCoordinator
+import com.velocompanion.primary.pairing.PairingState
 import com.velocompanion.primary.pairing.PeerBond
 import com.velocompanion.primary.pairing.primaryRequiredPermissions
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
@@ -168,14 +170,71 @@ class PrimaryPairingGraph(context: Context) {
     }
 
     /**
-     * Forget the pair so another phone may be recorded (ADR-006). On a live link
-     * the handshake runs again at once, so the pair comes back without a restart
-     * of the handlebar app.
+     * The rider tapped Retry after an empty result or out of a diagnosis (R50).
+     *
+     * A silent peer on a live link is not cured by waiting, but dropping the link
+     * from this side would leave the bars with nothing to reconnect to (story 5):
+     * one fresh `hello` is the honest retry there. Everything else — no link, a
+     * hung search, a search that found nothing — simply searches again.
+     */
+    fun retry(): Boolean {
+        refreshPlatformStatus()
+        startSender()
+        searchOpen = true
+        val link = linkSlot.link
+        val live = link != null && link.state.value is LinkState.Live
+        if (live && coordinator.state.value is PairingState.NoResponse) {
+            enqueue(coordinator.restartHandshake(clock.nowMillis()))
+            return true
+        }
+        if (!coordinator.retry(clock.nowMillis())) return false
+        if (link == null) maybeOpenLink()
+        return true
+    }
+
+    /**
+     * The rider tapped "Forget pair" (ADR-006).
+     *
+     * A return to the start, not a retry: the record goes, the link is closed and
+     * advertising stops, so nothing is left running. No `hello` is sent and
+     * nothing restarts by itself — the screen falls back to the «Подключиться»
+     * step, and the next attempt begins only when the rider taps it again.
      */
     fun forgetPair() {
-        startSender()
-        enqueue(coordinator.forgetPair(clock.nowMillis()))
+        refreshPlatformStatus()
+        coordinator.forgetPair()
+        searchOpen = false
+        advertisingJob?.cancel()
+        advertisingJob = null
+        watchJob?.cancel()
+        watchJob = null
+        handshakeJob?.cancel()
+        handshakeJob = null
+        val link = linkSlot.link
+        if (link != null && linkSlot.release(link)) {
+            // Synchronously: a server left alive would keep advertising and could
+            // deliver a `Live` after the state was reset.
+            link.stop()
+        }
+        _linkStage.value = LinkState.Closed
     }
+
+    /** Seconds of the running handshake, or `null` when nothing is being checked. */
+    fun handshakeSeconds(): Long? = coordinator.handshakeSeconds(clock.nowMillis())
+
+    /**
+     * The facts the «Рукопожатие» diagnostics row prints (INV-5).
+     *
+     * Read from the model and the link, never guessed by the screen: the rider
+     * sends one screenshot, so the row has to answer «ушёл ли `hello`, ответил ли
+     * руль, есть ли bond и есть ли подписка» on its own.
+     */
+    fun handshakeDiagnostics(): DiagnosticHandshake = DiagnosticHandshake(
+        helloCount = coordinator.helloSendCount,
+        acknowledged = coordinator.isIdentityConfirmed,
+        bonded = linkSlot.link?.bond?.value == PeerBond.BONDED,
+        subscribed = coordinator.isLinkLive,
+    )
 
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
@@ -303,10 +362,12 @@ class PrimaryPairingGraph(context: Context) {
             launch {
                 link.peer.collect { peer ->
                     if (peer != null) {
-                        coordinator.onPeerConnected(
-                            peer = peer,
-                            bonded = link.bond.value == PeerBond.BONDED,
-                            nowMillis = clock.nowMillis(),
+                        enqueue(
+                            coordinator.onPeerConnected(
+                                peer = peer,
+                                bonded = link.bond.value == PeerBond.BONDED,
+                                nowMillis = clock.nowMillis(),
+                            ),
                         )
                     }
                 }
@@ -315,6 +376,12 @@ class PrimaryPairingGraph(context: Context) {
                 link.bond.collect { bond ->
                     val peer = coordinator.connectedPeer ?: return@collect
                     coordinator.onBondChanged(peer.address, bond)
+                    // The bond is the second handshake trigger: this side can only
+                    // send once the peer subscribes, and the peer may subscribe the
+                    // instant the passkey is confirmed (ADR-006 step 4).
+                    if (bond == PeerBond.BONDED) {
+                        enqueue(coordinator.onBondReady(clock.nowMillis()))
+                    }
                 }
             }
         }

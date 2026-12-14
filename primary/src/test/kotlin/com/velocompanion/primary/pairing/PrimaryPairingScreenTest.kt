@@ -145,6 +145,43 @@ class PrimaryPairingScreenTest {
         assertTrue(bonded.buttons.isEmpty())
     }
 
+    // --- the progress of the handshake (R43, INV-5) -----------------------
+
+    @Test
+    fun `a running handshake shows a spinner and the growing seconds`() {
+        val state = ready(pairing = PairingState.Bonded(peer), handshakeSeconds = 4L)
+
+        assertTrue(state.handshakeInProgress)
+        assertEquals(4L, state.handshakeSeconds)
+        assertEquals(PairingNotice.CheckingIdentity(peer, 4L), state.notice)
+    }
+
+    @Test
+    fun `an error state has no spinner even when seconds are handed in`() {
+        val state = ready(pairing = PairingState.NoResponse(peer), handshakeSeconds = 6L)
+
+        assertFalse(state.handshakeInProgress)
+        assertNull(state.handshakeSeconds)
+        assertEquals(PairingNotice.NoResponse(peer), state.notice)
+    }
+
+    @Test
+    fun `the diagnostics row names the handshake facts`() {
+        val handshake = DiagnosticHandshake(
+            helloCount = 1,
+            acknowledged = true,
+            bonded = true,
+            subscribed = false,
+        )
+        val state = ready(pairing = PairingState.Bonded(peer), handshake = handshake)
+
+        assertEquals(handshake, state.diagnostics.handshake)
+        assertEquals(
+            "hello отправлен 1 раз · ack получен · bond: есть · подписка на кадры: нет",
+            handshakeDiagnosticsText(state.diagnostics.handshake),
+        )
+    }
+
     @Test
     fun `a failed bond lets the rider pair again`() {
         val state = ready(pairing = PairingState.BondFailed(peer))
@@ -247,17 +284,18 @@ class PrimaryPairingScreenTest {
     }
 
     @Test
-    fun `a silent peer is a state with two real actions`() {
+    fun `a silent peer is a state with retry and forget pair`() {
         val state = ready(pairing = PairingState.NoResponse(peer))
 
         assertEquals(PairingStep.Bond, state.current)
         assertEquals(PairingNotice.NoResponse(peer), state.notice)
         assertEquals(
             listOf(
-                PairingButton(PairingAction.Pair, primary = true),
+                PairingButton(PairingAction.Retry, primary = true),
                 PairingButton(PairingAction.ForgetPair),
             ),
             state.buttons,
+            "both actions work: retry repeats the handshake, forget returns to the start",
         )
     }
 
@@ -345,6 +383,8 @@ class PrimaryPairingScreenTest {
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
+        handshakeSeconds: Long? = null,
+        handshake: DiagnosticHandshake = DiagnosticHandshake(),
     ): PairingScreenState.Ready = assertIs(
         pairingScreen(
             input(
@@ -360,6 +400,8 @@ class PrimaryPairingScreenTest {
                 linkStage = linkStage,
                 recordedAddress = recordedAddress,
                 limits = limits,
+                handshakeSeconds = handshakeSeconds,
+                handshake = handshake,
             ),
         ),
     )
@@ -377,6 +419,8 @@ class PrimaryPairingScreenTest {
         linkStage: LinkState = LinkState.Idle,
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
+        handshakeSeconds: Long? = null,
+        handshake: DiagnosticHandshake = DiagnosticHandshake(),
     ) = PairingScreenInput(
         capabilities = capabilities,
         missingPermissions = missing,
@@ -390,6 +434,8 @@ class PrimaryPairingScreenTest {
         linkStage = linkStage,
         recordedAddress = recordedAddress,
         limits = limits,
+        handshakeSeconds = handshakeSeconds,
+        handshake = handshake,
     )
 
     private fun capabilities(

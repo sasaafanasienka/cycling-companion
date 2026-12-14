@@ -18,7 +18,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -284,46 +283,126 @@ class PairingClientTest {
     }
 
     @Test
-    fun `forgetting the pair removes the record`() {
+    fun `forgetting the pair removes the record and stops every wait`() {
         val fixture = PairingClientFixture()
         fixture.preloadRecord()
 
-        val frames = fixture.client.forgetPair(nowMillis = 5_000)
+        fixture.client.forgetPair()
 
         assertNull(fixture.store.load())
-        assertTrue(frames.isEmpty(), "нет связи — нечего пересылать")
         assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+        assertFalse(fixture.client.isLinkLive, "линк закрыт: подписки больше нет")
+        assertNull(fixture.client.handshakeSeconds(nowMillis = 10_000))
     }
 
     @Test
-    fun `forget pair on a live link starts a new handshake instead of a restart`() {
-        val fixture = PairingClientFixture()
-        fixture.preloadRecord()
-        fixture.searching().found(bonded = true)
-        val hello = fixture.live(nowMillis = 0)
-
-        val again = fixture.client.forgetPair(nowMillis = 10_000)
-
-        val repeated = assertIs<HelloPayload>(again.single().payload)
-        assertEquals(Role.COMPANION, repeated.role)
-        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
-        assertNull(fixture.store.load(), "запись забыта")
-        assertEquals(fixture.store.saveCount, 0)
-        assertNotEquals(hello.seq, again.single().seq, "рукопожатие новое, а не повтор старого кадра")
-    }
-
-    @Test
-    fun `a forgotten pair is recorded again from the next ack and hello`() {
+    fun `forget pair on a live link sends nothing and nothing starts by itself`() {
         val fixture = PairingClientFixture().bondAndConnect()
-        fixture.client.forgetPair(nowMillis = 100)
-        val hello = fixture.live(nowMillis = 200)
+        assertTrue(fixture.client.isIdentityConfirmed)
+        val hellosBefore = fixture.client.helloSendCount
 
-        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 210)
-        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 220)
+        fixture.client.forgetPair()
+
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+        assertEquals(hellosBefore, fixture.client.helloSendCount, "после «забыть пару» hello не уходит")
+        assertFalse(fixture.client.isIdentityConfirmed)
+        // Ten seconds later: no deadline, no repeat, no new handshake — the next
+        // cycle starts only when the rider taps «Подключиться».
+        assertTrue(fixture.client.onTick(nowMillis = 10_000).isEmpty(), "дедлайн отменён")
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+        fixture.client.onLinkLost()
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+        assertEquals(hellosBefore, fixture.client.helloSendCount)
+    }
+
+    @Test
+    fun `a forgotten pair is recorded again from the next connect`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+        fixture.client.forgetPair()
+        assertEquals(CompanionPairingState.Idle, fixture.client.state.value)
+
+        // The rider taps Connect again: a new link, a new search window.
+        fixture.searching(nowMillis = 100).found(bonded = true, nowMillis = 200)
+        val hello = fixture.live(nowMillis = 300)
+
+        fixture.client.onFrame(fixture.primary.hello(), nowMillis = 310)
+        fixture.client.onFrame(fixture.primary.ack(hello.seq, AckStatus.OK), nowMillis = 320)
 
         val record = requireNotNull(fixture.store.load())
         assertEquals(fixture.primary.address, record.peerAddress)
         assertEquals(CompanionPairingState.Connected(fixture.primary.peer()), fixture.client.state.value)
+    }
+
+    // --- the bond is the second handshake trigger (R43) -------------------
+
+    @Test
+    fun `a bond before the subscription arms the handshake and live sends the one hello`() {
+        // The real order on two phones: GATT is up, the OS bonds, the subscription
+        // only then succeeds. Without the bond trigger the deadline and the send
+        // had nothing to start them.
+        val fixture = PairingClientFixture().searching().found(bonded = false)
+
+        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
+        assertTrue(fixture.client.onBondReady(nowMillis = 1_000).isEmpty(), "подписки ещё нет — нечего слать")
+        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 1_000), "ожидание уже идёт")
+
+        val hello = fixture.client.onLinkLive(nowMillis = 1_200).single()
+
+        assertIs<HelloPayload>(hello.payload)
+        assertEquals(1, fixture.client.helloSendCount, "ровно один hello на попытку")
+        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 1_400), "дедлайн считается от отправки")
+    }
+
+    @Test
+    fun `a bond after the live link sends no second hello`() {
+        val fixture = PairingClientFixture().searching().found(bonded = false)
+        fixture.live(nowMillis = 0)
+        assertEquals(1, fixture.client.helloSendCount)
+
+        // `Live` and `BOND_BONDED` arrive in either order; the second one is a no-op.
+        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
+        assertTrue(fixture.client.onBondReady(nowMillis = 100).isEmpty())
+        assertEquals(1, fixture.client.helloSendCount, "повтор идёт только через лимитер")
+    }
+
+    @Test
+    fun `a live link that arrived before the peer starts the handshake when the peer is found`() {
+        val fixture = PairingClientFixture().searching()
+
+        assertTrue(fixture.client.onLinkLive(nowMillis = 0).isEmpty(), "peer ещё не известен")
+
+        fixture.found(bonded = true, nowMillis = 100)
+
+        assertEquals(1, fixture.client.helloSendCount, "найденный peer при уже живом линке шлёт hello")
+        assertEquals(0L, fixture.client.handshakeSeconds(nowMillis = 100))
+    }
+
+    @Test
+    fun `a bond that never becomes a live link reports no response six seconds later`() {
+        val fixture = PairingClientFixture().searching().found(bonded = false)
+        fixture.client.onBondChanged(fixture.primary.address, PeerBond.BONDED)
+        fixture.client.onBondReady(nowMillis = 1_000)
+
+        assertTrue(fixture.client.onTick(nowMillis = 6_999).isEmpty(), "до шести секунд ждём")
+        assertEquals(CompanionPairingState.Bonded(fixture.primary.peer()), fixture.client.state.value)
+
+        assertTrue(fixture.client.onTick(nowMillis = 7_000).isEmpty())
+        assertEquals(CompanionPairingState.NoResponse(fixture.primary.peer()), fixture.client.state.value)
+        assertNull(fixture.client.handshakeSeconds(nowMillis = 7_500), "в ошибке прогресса нет")
+    }
+
+    @Test
+    fun `the diagnostics count the hellos that really went out`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
+        assertEquals(0, fixture.client.helloSendCount)
+
+        fixture.live(nowMillis = 0)
+        assertEquals(1, fixture.client.helloSendCount)
+
+        fixture.client.onTick(nowMillis = 5_000)
+        assertEquals(2, fixture.client.helloSendCount, "один повтор через лимитер")
+        fixture.client.onTick(nowMillis = 5_100)
+        assertEquals(2, fixture.client.helloSendCount, "второго повтора нет")
     }
 
     // --- the handshake deadline (R43) -------------------------------------

@@ -169,8 +169,11 @@ class PairingCoordinatorTest {
         assertEquals(PairingState.IdentityMismatch(foreign), fixture.coordinator.state.value)
         assertEquals(0, fixture.store.saveCount)
 
-        fixture.coordinator.forgetPair(nowMillis = 0)
+        fixture.coordinator.forgetPair()
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value, "«Забыть пару» возвращает в начало")
 
+        // A new connection from that phone is now a first meeting, not a stranger.
+        fixture.connect(address = "AA:BB:CC:DD:EE:99", bonded = false, nowMillis = 5_000)
         assertEquals(PairingState.Found(foreign), fixture.coordinator.state.value)
         assertTrue(fixture.coordinator.onBondRequested(), "after forgetting, the flow may start again")
     }
@@ -192,12 +195,15 @@ class PairingCoordinatorTest {
     }
 
     @Test
-    fun `a repeated hello is answered once per live session`() {
+    fun `a repeated hello is answered every time it is valid`() {
+        // A peer that taps «Повторить» on an open link sends another hello; silence
+        // here was the six-second dead end of 0.3.3.
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
 
         assertEquals(1, fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0).size)
-        assertTrue(fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 10).isEmpty())
+        val answers = fixture.coordinator.onFrame(fixture.companionHello(seq = 31), nowMillis = 10)
+        assertEquals(AckStatus.OK, assertIs<AckPayload>(answers.single().payload).status)
     }
 
     @Test
@@ -216,35 +222,99 @@ class PairingCoordinatorTest {
     }
 
     @Test
-    fun `forgetting the pair reopens the flow and closes the gate`() {
+    fun `forgetting the pair returns to idle and closes the gate`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
         fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
 
-        fixture.coordinator.forgetPair(nowMillis = 0)
+        fixture.coordinator.forgetPair()
 
         assertNull(fixture.store.load(), "the record is gone")
         assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+        assertFalse(fixture.coordinator.isIdentityConfirmed)
+        assertFalse(fixture.coordinator.isLinkLive, "линк закрыт: подписки больше нет")
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
     }
 
     @Test
-    fun `forgetting the pair on a live link starts a new handshake`() {
+    fun `forget pair sends no hello and nothing starts by itself in ten seconds`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
+        fixture.coordinator.onLinkLive(nowMillis = 0)
+        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 10)
+        val hellosBefore = fixture.coordinator.helloSendCount
 
-        val frames = fixture.coordinator.forgetPair(nowMillis = 10_000)
+        fixture.coordinator.forgetPair()
 
-        val hello = assertIs<HelloPayload>(frames.single().payload)
-        assertEquals(Role.PRIMARY, hello.role)
-        assertFalse(fixture.coordinator.isIdentityConfirmed, "the peer proves identity again")
+        assertEquals(hellosBefore, fixture.coordinator.helloSendCount, "после «забыть пару» hello не уходит")
+        assertTrue(fixture.coordinator.onTick(nowMillis = 10_000).isEmpty(), "дедлайн отменён")
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+        // A late link loss must not turn the reset screen back into a search.
+        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+        assertEquals(hellosBefore, fixture.coordinator.helloSendCount)
+    }
 
-        // The companion answers with its own `hello` and the pair is recorded anew.
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 10_100)
-        assertEquals(AckStatus.OK, assertIs<AckPayload>(answers.single().payload).status)
-        assertEquals(2, fixture.store.saveCount, "запись создана заново после «забыть пару»")
-        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+    // --- the bond is the second handshake trigger (R43) -------------------
+
+    @Test
+    fun `a bond before the subscription arms the deadline and live sends one hello`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false)
+
+        fixture.coordinator.onBondRequested()
+        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
+        assertTrue(fixture.coordinator.onBondReady(nowMillis = 1_000).isEmpty(), "подписки ещё нет")
+        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(0L, fixture.coordinator.handshakeSeconds(nowMillis = 1_000), "ожидание уже идёт")
+
+        val hello = fixture.coordinator.onLinkLive(nowMillis = 1_200).single()
+
+        assertIs<HelloPayload>(hello.payload)
+        assertEquals(1, fixture.coordinator.helloSendCount, "ровно один hello на попытку")
+        assertEquals(0L, fixture.coordinator.handshakeSeconds(nowMillis = 1_400), "дедлайн от отправки")
+    }
+
+    @Test
+    fun `a bond after the live link sends no second hello`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false)
+        fixture.coordinator.onLinkLive(nowMillis = 0)
+        assertEquals(1, fixture.coordinator.helloSendCount)
+
+        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
+        assertTrue(fixture.coordinator.onBondReady(nowMillis = 100).isEmpty())
+        assertEquals(1, fixture.coordinator.helloSendCount, "повтор идёт только через лимитер")
+    }
+
+    @Test
+    fun `a bond that the peer never answers with a subscription ends in no response`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false)
+        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
+        fixture.coordinator.onBondReady(nowMillis = 1_000)
+
+        assertTrue(fixture.coordinator.onTick(nowMillis = 6_999).isEmpty(), "до шести секунд ждём")
+        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+
+        assertTrue(fixture.coordinator.onTick(nowMillis = 7_000).isEmpty())
+        assertEquals(PairingState.NoResponse(fixture.peer()), fixture.coordinator.state.value)
+        assertNull(fixture.coordinator.handshakeSeconds(nowMillis = 7_500), "в ошибке прогресса нет")
+    }
+
+    @Test
+    fun `retry on a live link repeats the handshake instead of dropping the link`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.coordinator.onLinkLive(nowMillis = 0)
+        fixture.coordinator.onTick(nowMillis = 6_000)
+        assertIs<PairingState.NoResponse>(fixture.coordinator.state.value)
+
+        val hello = fixture.coordinator.restartHandshake(nowMillis = 7_000).single()
+
+        assertIs<HelloPayload>(hello.payload)
+        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(2, fixture.coordinator.helloSendCount)
     }
 
     @Test

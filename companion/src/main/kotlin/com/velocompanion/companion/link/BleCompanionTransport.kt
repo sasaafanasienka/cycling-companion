@@ -148,6 +148,12 @@ class BleCompanionTransport(
     private var writeCompletion: CompletableDeferred<Int>? = null
     private var receiverRegistered: Boolean = false
 
+    /** `true` once the `CCCD` write of this link went through: the link may go live. */
+    private var subscribed: Boolean = false
+
+    /** Refused `writeDescriptor` calls of this link, so a stuck stack cannot spin. */
+    private var subscribeRetries: Int = 0
+
     private val _startFailure = MutableStateFlow<LinkStartResult.Refused?>(null)
 
     /**
@@ -222,6 +228,8 @@ class BleCompanionTransport(
         stopAnnouncing()
         writerJob?.cancel()
         writerJob = null
+        subscribed = false
+        subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
         incomingChannel.close()
@@ -328,7 +336,7 @@ class BleCompanionTransport(
             val bond = bondOf(connection.device)
             _bond.value = bond
             if (bond == PeerBond.BONDED) {
-                subscribe(connection, descriptor)
+                applyBond(bond)
             } else {
                 startAnnouncing()
             }
@@ -344,14 +352,23 @@ class BleCompanionTransport(
                 BluetoothGatt.GATT_SUCCESS -> {
                     // A subscription means the link is already encrypted, so the
                     // bond exists: nothing is announced any more.
+                    subscribed = true
+                    subscribeRetries = 0
                     stopAnnouncing()
                     _bond.value = PeerBond.BONDED
                     _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
                 }
 
                 // Expected before the bond: the OS refuses the encrypted CCCD.
-                // The rider pairs on the primary and we retry after `BOND_BONDED`.
-                BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> _bond.value = bondOf(connection.device)
+                // The rider pairs on the primary, and the bond broadcast below
+                // repeats the subscription — that repetition is what lets
+                // `hello` leave at all (ADR-006 step 4). A stack that reports
+                // both facts at once is retried here instead of waiting a round.
+                BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> {
+                    val bond = bondOf(connection.device)
+                    _bond.value = bond
+                    applyBond(bond)
+                }
 
                 else -> markLost(LinkLossReason.CONNECTION_FAILED)
             }
@@ -396,11 +413,10 @@ class BleCompanionTransport(
                 BluetoothDevice.BOND_BONDED -> {
                     _bond.value = PeerBond.BONDED
                     stopAnnouncing()
-                    val connection = gatt ?: return
-                    val descriptor = configurationDescriptor ?: return
-                    // The primary bonded us: retry the subscription and let
-                    // `hello` follow, which the graph sends on Live.
-                    subscribe(connection, descriptor)
+                    // The subscription the OS refused before the bond is written
+                    // again here, and only then can `hello` follow: this is the
+                    // event that proves the pair is ready (ADR-006 step 4).
+                    applyBond(PeerBond.BONDED)
                 }
 
                 BluetoothDevice.BOND_BONDING -> _bond.value = PeerBond.BONDING
@@ -488,12 +504,53 @@ class BleCompanionTransport(
         return fitted.toString().ifBlank { ANNOUNCE_FALLBACK_NAME }
     }
 
-    @Suppress("DEPRECATION")
-    private fun subscribe(connection: BluetoothGatt, descriptor: BluetoothGattDescriptor) {
-        val characteristic = frameCharacteristic ?: return
+    /**
+     * The bond is ready: write the frame `CCCD` — now, or after discovery when the
+     * descriptor is not known yet (ADR-006 step 4).
+     *
+     * The subscription is what turns the link [LinkState.Live], and `hello` only
+     * leaves from there. A bond that arrives before service discovery is not a
+     * dead end: `onServicesDiscovered` runs the same decision again, and the OS
+     * bond outlives that moment.
+     */
+    private fun applyBond(bond: PeerBond) {
+        val decision = bondSubscription(
+            bond = bond,
+            servicesReady = frameCharacteristic != null && configurationDescriptor != null,
+            alreadySubscribed = subscribed,
+        )
+        when (decision) {
+            BondSubscription.None -> Unit
+            BondSubscription.Subscribe -> writeSubscription()
+            // Nothing to write yet; discovery re-runs this decision.
+            BondSubscription.DeferredUntilServices -> Unit
+        }
+    }
+
+    /**
+     * Write the `CCCD` once, and retry a call the stack refused.
+     *
+     * `writeDescriptor` returns `false` when another GATT operation is still in
+     * flight — on a real phone that is the moment right after the bond, and a
+     * refusal treated as done leaves the link `Connecting` until the six-second
+     * deadline. One short retry is enough for that race and cannot become a loop.
+     */
+    private fun writeSubscription() {
+        val connection = gatt ?: return
+        val characteristic = frameCharacteristic
+        val descriptor = configurationDescriptor
+        // Discovery is still running: its callback calls back into `applyBond`.
+        if (characteristic == null || descriptor == null) return
+        @Suppress("DEPRECATION")
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         connection.setCharacteristicNotification(characteristic, true)
-        connection.writeDescriptor(descriptor)
+        if (connection.writeDescriptor(descriptor)) return
+        if (subscribeRetries >= SUBSCRIBE_RETRY_LIMIT) return
+        subscribeRetries++
+        scope.launch {
+            delay(SUBSCRIBE_RETRY_MILLIS)
+            if (gatt != null && !subscribed) writeSubscription()
+        }
     }
 
     private fun acceptFrameBytes(bytes: ByteArray) {
@@ -557,6 +614,8 @@ class BleCompanionTransport(
         // The announced name lives for one connection: after the bond the name
         // and the address come from the record, and a stale name would lie.
         announceCharacteristic = null
+        subscribed = false
+        subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
         _state.value = LinkState.Lost(reason)
@@ -575,6 +634,10 @@ class BleCompanionTransport(
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
         const val WRITE_TIMEOUT_MILLIS: Long = 2_000L
+
+        /** One short retry of a refused `CCCD` write; enough for the post-bond race. */
+        const val SUBSCRIBE_RETRY_MILLIS: Long = 250L
+        const val SUBSCRIBE_RETRY_LIMIT: Int = 2
 
         /** Name used when the model is unreadable; fits the 20-byte cap. */
         const val ANNOUNCE_FALLBACK_NAME: String = "companion"

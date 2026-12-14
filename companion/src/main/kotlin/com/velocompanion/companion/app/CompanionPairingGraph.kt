@@ -6,6 +6,7 @@ import com.velocompanion.companion.link.BleCompanionTransport
 import com.velocompanion.companion.link.LinkSlot
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.link.ScanThrottle
+import com.velocompanion.companion.onboarding.DiagnosticHandshake
 import com.velocompanion.companion.onboarding.requiredPermissions
 import com.velocompanion.companion.pairing.PairingClient
 import com.velocompanion.companion.pairing.PairingPeer
@@ -174,15 +175,48 @@ class CompanionPairingGraph(context: Context) {
     }
 
     /**
-     * The rider tapped "Forget pair" (ADR-006): the record goes and the
-     * handshake runs again on the same link, so the pair can be made anew
-     * without a restart on either phone.
+     * The rider tapped "Forget pair" (ADR-006).
+     *
+     * A return to the start, not a retry: the record goes, the link is closed and
+     * the watcher and the handshake clock stop, so nothing is left running. No
+     * `hello` is sent and nothing restarts by itself — the screen falls back to
+     * the «Подключиться» step, and the next attempt begins only when the rider
+     * taps it again.
      */
     fun forgetPair() {
         refreshPlatformStatus()
-        startSender()
-        enqueue(client.forgetPair(clock.nowMillis()))
+        client.forgetPair()
+        watchJob?.cancel()
+        watchJob = null
+        handshakeJob?.cancel()
+        handshakeJob = null
+        val link = linkSlot.link
+        if (link != null && linkSlot.release(link)) {
+            // Synchronously: a transport left alive would keep its GATT callbacks
+            // and could deliver a `Live` after the state was reset.
+            link.stop()
+        }
+        _peer.value = null
+        _bond.value = PeerBond.NONE
+        _linkStage.value = LinkState.Closed
     }
+
+    /** Seconds of the running handshake, or `null` when nothing is being checked. */
+    fun handshakeSeconds(): Long? = client.handshakeSeconds(clock.nowMillis())
+
+    /**
+     * The facts the «Рукопожатие» diagnostics row prints (INV-5).
+     *
+     * Read from the model and the link, never guessed by the screen: the rider
+     * sends one screenshot, so the row has to answer «ушёл ли `hello`, ответил ли
+     * руль, есть ли bond и есть ли подписка» on its own.
+     */
+    fun handshakeDiagnostics(): DiagnosticHandshake = DiagnosticHandshake(
+        helloCount = client.helloSendCount,
+        acknowledged = client.isIdentityConfirmed,
+        bonded = _bond.value == PeerBond.BONDED,
+        subscribed = client.isLinkLive,
+    )
 
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
@@ -289,10 +323,12 @@ class CompanionPairingGraph(context: Context) {
                 link.peer.collect { peer ->
                     _peer.value = peer
                     if (peer != null) {
-                        client.onPeerFound(
-                            peer = peer,
-                            bonded = link.bond.value == PeerBond.BONDED,
-                            nowMillis = clock.nowMillis(),
+                        enqueue(
+                            client.onPeerFound(
+                                peer = peer,
+                                bonded = link.bond.value == PeerBond.BONDED,
+                                nowMillis = clock.nowMillis(),
+                            ),
                         )
                     }
                 }
@@ -302,6 +338,12 @@ class CompanionPairingGraph(context: Context) {
                     _bond.value = bond
                     val address = link.peer.value?.address ?: return@collect
                     client.onBondChanged(address, bond)
+                    // The bond is the second handshake trigger: GATT is up before
+                    // it on both phones, so `Live` may already have happened and
+                    // would never fire again (ADR-006 step 4).
+                    if (bond == PeerBond.BONDED) {
+                        enqueue(client.onBondReady(clock.nowMillis()))
+                    }
                 }
             }
         }

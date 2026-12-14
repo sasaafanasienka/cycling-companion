@@ -424,15 +424,29 @@ class BlePrimaryTransport(
             var status = BluetoothGatt.GATT_FAILURE
             if (descriptor.uuid == LinkUuids.CLIENT_CONFIGURATION && !preparedWrite && offset == 0) {
                 status = BluetoothGatt.GATT_SUCCESS
-                // A subscription means the link is already encrypted (the CCCD
-                // permissions are the same ENCRYPTED_MITM), so the link is live.
-                _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
+                // Only a write that ENABLES notifications is a subscription: a
+                // descriptor write that disables them must not make the link live,
+                // or `hello` would leave for a peer that cannot receive it.
+                if (enablesNotifications(value)) {
+                    // A subscription means the link is already encrypted (the CCCD
+                    // permissions are the same ENCRYPTED_MITM), so the link is live.
+                    _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
+                }
             }
             if (responseNeeded) {
                 server?.sendResponse(device, requestId, status, offset, null)
             }
         }
     }
+
+    /**
+     * `true` when a `CCCD` write turns notifications on.
+     *
+     * The descriptor carries either `0x0001` (notify) or `0x0002` (indicate); the
+     * value `0x0000` disables both and is not a subscription.
+     */
+    private fun enablesNotifications(value: ByteArray): Boolean =
+        value.isNotEmpty() && value.any { byte -> byte.toInt() != 0 }
 
     /**
      * `announce`: `[len:u8][name:UTF-8 ≤ 20]`, at most one accepted write per

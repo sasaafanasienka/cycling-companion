@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -38,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,6 +64,7 @@ import com.velocompanion.companion.onboarding.StepStatus
 import com.velocompanion.companion.onboarding.StepView
 import com.velocompanion.companion.onboarding.SystemScreen
 import com.velocompanion.companion.onboarding.companionOnboarding
+import com.velocompanion.companion.onboarding.handshakeDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
@@ -157,6 +161,8 @@ class CompanionActivity : ComponentActivity() {
                             scanRefusal = refusal,
                             linkStage = linkStage,
                             recordedAddress = graph.recordedAddress(),
+                            handshakeSeconds = graph.handshakeSeconds(),
+                            handshake = graph.handshakeDiagnostics(),
                         ),
                     )
                     OnboardingScreen(
@@ -255,6 +261,8 @@ class CompanionActivity : ComponentActivity() {
         scanRefusal = graph.linkRefusal.value,
         linkStage = graph.linkStage.value,
         recordedAddress = graph.recordedAddress(),
+        handshakeSeconds = graph.handshakeSeconds(),
+        handshake = graph.handshakeDiagnostics(),
     )
 
     private fun openSystemScreen(screen: SystemScreen) {
@@ -324,11 +332,11 @@ private fun OnboardingScreen(
             is CompanionOnboardingState.Ready -> {
                 StepsSection(state.steps)
                 // One reason per state: the step line. A button below only
-                // clarifies its own refusal, if it has one.
-                Text(
-                    text = noticeText(state.notice),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = noticeColor(state.notice),
+                // clarifies its own refusal, if it has one. While the handshake
+                // runs the same line carries the spinner and the seconds.
+                NoticeLine(
+                    notice = state.notice,
+                    inProgress = state.handshakeInProgress,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
             }
@@ -355,12 +363,43 @@ private fun OnboardingScreen(
 }
 
 /**
+ * The one line that explains the current state (INV-5).
+ *
+ * While the handshake runs it is preceded by an indeterminate spinner and its
+ * text counts the seconds: «Сопряжено. Проверяем связь… N с». The spinner exists
+ * only for that state — [CompanionOnboardingState.Ready.handshakeInProgress] is
+ * `false` in every error, so a failure never keeps a spinning wheel on screen.
+ */
+@Composable
+private fun NoticeLine(notice: CompanionNotice, inProgress: Boolean) {
+    val colors = LocalVeloColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp),
+    ) {
+        if (inProgress) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(SPINNER_DP.dp),
+                strokeWidth = SPINNER_STROKE_DP.dp,
+                color = colors.accent,
+            )
+        }
+        Text(
+            text = noticeText(notice),
+            style = MaterialTheme.typography.bodyLarge,
+            color = noticeColor(notice),
+        )
+    }
+}
+
+/**
  * The collapsible «Диагностика» block (INV-5).
  *
  * Collapsed by default and one small text row, so it never competes with the
  * step line or the action; opening it lists facts only — no dialogs, no toasts,
- * nothing that covers the ride screen. It answers «ищет или не ищет?» without
- * logcat, which is exactly what the two-phone stand could not do.
+ * nothing that covers the ride screen. It answers «ищет или не ищет?» and «где
+ * оборвалось рукопожатие?» without logcat, which is exactly what the two-phone
+ * stand could not do.
  */
 @Composable
 private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
@@ -382,6 +421,7 @@ private fun DiagnosticsBlock(diagnostics: PairingDiagnostics) {
             DiagnosticRow(stringResource(R.string.diag_bluetooth), bluetoothText(diagnostics.bluetooth))
             DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
             DiagnosticRow(stringResource(R.string.diag_search), radioText(diagnostics.radio))
+            DiagnosticRow(stringResource(R.string.diag_handshake), handshakeDiagnosticsText(diagnostics.handshake))
             DiagnosticRow(
                 stringResource(R.string.diag_address),
                 diagnostics.recordedAddress ?: stringResource(R.string.diag_address_none),
@@ -600,7 +640,9 @@ private fun noticeText(notice: CompanionNotice): String = when (notice) {
     is CompanionNotice.WaitingForBond ->
         stringResource(R.string.notice_waiting_for_bond, peerLabel(notice.peer))
 
-    is CompanionNotice.Bonded -> stringResource(R.string.notice_bonded)
+    is CompanionNotice.Bonded -> notice.seconds?.let {
+        stringResource(R.string.notice_checking_connection_seconds, it)
+    } ?: stringResource(R.string.notice_checking_connection)
     is CompanionNotice.NoResponse ->
         stringResource(R.string.notice_no_response, peerLabel(notice.peer))
 
@@ -626,3 +668,8 @@ private fun actionLabel(action: CompanionAction): Int = when (action) {
     CompanionAction.Retry -> R.string.action_retry
     CompanionAction.ForgetPair -> R.string.action_forget_pair
 }
+
+/** Size of the handshake spinner: the step line stays the biggest thing. */
+private val SPINNER_DP: Int = 18
+private val SPINNER_STROKE_DP: Int = 2
+
