@@ -12,9 +12,9 @@
   Obtainium then offers the update. Nothing is copied into the repository.
 
 .EXAMPLE
-  .\scripts\release.ps1 0.3.3
-  .\scripts\release.ps1 0.3.3 -Notes "what changed"
-  .\scripts\release.ps1 0.3.3 -DryRun
+  .\scripts\release.ps1 0.3.5
+  .\scripts\release.ps1 0.3.5 -Notes "what changed"
+  .\scripts\release.ps1 0.3.5 -DryRun
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)]
@@ -27,6 +27,32 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Native tools write progress to stderr. With ErrorActionPreference=Stop that is a
+# terminating error even when the command succeeded, which is how the first version of
+# this script died right after a successful push. So native calls run with Continue and
+# their exit codes are checked explicitly.
+function Invoke-Native {
+    param(
+        [Parameter(Mandatory = $true)][string]$Command,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [switch]$ReturnOutput
+    )
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $Command @Arguments 2>&1
+        $code = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($code -ne 0) {
+        throw "$Command $($Arguments -join ' ') failed with exit code $code`n$(@($output) -join "`n")"
+    }
+    if ($ReturnOutput) { return (@($output) -join "`n") }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
@@ -37,15 +63,14 @@ try {
     $oldCode = [int]$codeMatch.Groups[1].Value
     $newCode = $oldCode + 1
 
-    $current = (git rev-parse --abbrev-ref HEAD).Trim()
+    $current = (Invoke-Native git @('rev-parse','--abbrev-ref','HEAD') -ReturnOutput).Trim()
     if ($current -ne 'main' -and -not $current.StartsWith('release/')) {
         throw "Release only from main (now on $current). Run: git checkout main; git pull"
     }
-    $dirty = (git status --porcelain) -join ''
-    if ($dirty.Length -gt 0) {
+    if ((Invoke-Native git @('status','--porcelain') -ReturnOutput).Trim().Length -gt 0) {
         throw "Working tree is not clean; commit or stash before releasing."
     }
-    $existing = gh release list --limit 100 2>$null
+    $existing = Invoke-Native gh @('release','list','--limit','100') -ReturnOutput
     if ($existing -match ("v" + [regex]::Escape($Version) + "\s")) {
         throw "Release v$Version already exists."
     }
@@ -71,26 +96,22 @@ try {
     Copy-Item 'primary/build/outputs/apk/debug/primary-debug.apk' $primaryOut -Force
 
     $branch = "release/$Version"
-    git checkout -q -b $branch 2>&1 | Out-Null
-    git add -A
-    git -c user.name="lead" -c user.email="lead@local" commit -q -m "release: $Version" 2>&1 | Out-Null
-    # git writes progress to stderr; with ErrorActionPreference=Stop that aborts the script
-    # even when the push succeeded, so native results are read explicitly.
-    git push -u origin $branch 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "git push failed for $branch" }
+    Invoke-Native git @('checkout','-q','-b',$branch)
+    Invoke-Native git @('add','-A')
+    Invoke-Native git @('-c','user.name=lead','-c','user.email=lead@local','commit','-q','-m',"release: $Version")
+    Invoke-Native git @('push','-u','origin',$branch)
 
     $body = if ($Notes.Trim().Length -gt 0) { $Notes } else { "Version $Version." }
-    $prUrl = (gh pr create --base main --head $branch --title "release: $Version" --body $body 2>&1 | Select-Object -Last 1)
-    if ($prUrl -notmatch '/pull/(\d+)') { throw "gh pr create failed: $prUrl" }
-    $prNumber = $Matches[1]
-    gh pr merge $prNumber --merge 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "gh pr merge failed for PR $prNumber" }
+    $prOut = Invoke-Native gh @('pr','create','--base','main','--head',$branch,'--title',"release: $Version",'--body',$body) -ReturnOutput
+    $prUrl = ($prOut -split "`n" | Where-Object { $_ -match 'https://.+/pull/\d+' } | Select-Object -Last 1)
+    if (-not $prUrl) { throw "gh pr create returned no pull request URL:`n$prOut" }
+    $prNumber = ($prUrl -replace '.*/','')
+    Invoke-Native gh @('pr','merge',$prNumber,'--merge')
     Write-Host "PR $prNumber merged into main." -ForegroundColor Green
 
-    git checkout -q main 2>&1 | Out-Null
-    git pull -q origin main 2>&1 | Out-Null
-    gh release create "v$Version" $companionOut $primaryOut --target main --title "Velocompanion $Version" --notes $body 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "gh release create failed for v$Version" }
+    Invoke-Native git @('checkout','-q','main')
+    Invoke-Native git @('pull','-q','origin','main')
+    Invoke-Native gh @('release','create',"v$Version",$companionOut,$primaryOut,'--target','main','--title',"Velocompanion $Version",'--notes',$body)
     Remove-Item $companionOut, $primaryOut -ErrorAction SilentlyContinue
 
     Write-Host "Done: v$Version published. Obtainium will see the update." -ForegroundColor Green
