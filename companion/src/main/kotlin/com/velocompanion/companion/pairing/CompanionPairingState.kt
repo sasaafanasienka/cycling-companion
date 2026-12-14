@@ -11,8 +11,10 @@ import com.velocompanion.companion.platform.BleAccess
  * and is drawn by the OS on both phones (ADR-006, R37, R38).
  *
  * The client's half of the order is: [Searching] → [WaitingForBond] (or
- * [BondMissing] when the OS forgot a recorded pair) → [Bonded] after
- * `BOND_BONDED` → [Connected] once `primary` answered `ack(ok)` for our `hello`.
+ * [BondMissing] when the OS forgot a recorded pair) → [CheckingIdentity] after
+ * `BOND_BONDED` → [Connected] once the `IDENTITY` read is ours. [LinkUpNoData]
+ * is deliberately a separate sentence: the link works and only the frames do
+ * not, and that is not a failed handshake.
  */
 sealed interface CompanionPairingState {
 
@@ -34,13 +36,24 @@ sealed interface CompanionPairingState {
     data class WaitingForBond(val peer: PairingPeer) : CompanionPairingState
 
     /**
-     * The OS reports `BOND_BONDED`: the subscription and `hello` are on their
-     * way, and the identity check has not answered yet.
+     * The OS reports `BOND_BONDED`: the `ANNOUNCE` write and the `IDENTITY` read
+     * are on their way, and the verdict has not arrived yet.
      */
-    data class Bonded(val peer: PairingPeer) : CompanionPairingState
+    data class CheckingIdentity(val peer: PairingPeer) : CompanionPairingState
 
-    /** The primary accepted our identity: `ack(ok)` came back and the link is open. */
+    /** The primary's answer is ours: the identity check passed and the link is open. */
     data class Connected(val peer: PairingPeer) : CompanionPairingState
+
+    /**
+     * Identity is confirmed but the frame subscription is not: the link works,
+     * data does not flow (INV-5).
+     *
+     * [code] is the GATT status of a refused `CCCD` write, or `null` when the
+     * subscription simply never happened inside its window. The screen offers
+     * «Повторить подписку» — a different action from «Повторить» — because the
+     * pair is not the problem here.
+     */
+    data class LinkUpNoData(val peer: PairingPeer, val code: Int? = null) : CompanionPairingState
 
     /**
      * A pair is recorded but the OS has no bond for it — forgotten in the system
@@ -51,26 +64,25 @@ sealed interface CompanionPairingState {
 
     /**
      * The phone that answered is not the recorded primary: another BLE address,
-     * another `hello.deviceId`, or both. The record is kept, no data frame is
-     * sent, and the screen says "это другой телефон" (INV-20).
+     * another `deviceId` in its `IDENTITY`, or both. The record is kept, no data
+     * frame is sent, and the screen says "это другой телефон" (INV-20).
      */
     data class IdentityMismatch(val peer: PairingPeer) : CompanionPairingState
 
     /**
-     * The link is live and the handshake went unanswered: `hello` was sent and
-     * repeated once, and neither a `hello` nor an `ack` came back inside
-     * [PairingLimits.handshakeTimeoutMillis].
+     * The identity operation neither answered nor failed: the write or the read
+     * ran out of its five-second window twice.
      *
      * A value instead of a silent wait: the screen offers Retry and "Forget
-     * pair", so a lost notification cannot leave the rider in "checking your
+     * pair", so a lost operation cannot leave the rider in "checking your
      * phone…" forever.
      */
     data class NoResponse(val peer: PairingPeer) : CompanionPairingState
 
     /**
-     * The primary speaks another schema major: `hello` carries no shared range,
-     * or its `ack` says version-mismatch. An explicit state instead of a silent
-     * idle link (ADR-005).
+     * The primary speaks another schema major: its `IDENTITY` (or `hello`) says
+     * so, or the characteristic is not there at all. An explicit state instead of
+     * a silent idle link (ADR-005).
      */
     data object VersionMismatch : CompanionPairingState
 }

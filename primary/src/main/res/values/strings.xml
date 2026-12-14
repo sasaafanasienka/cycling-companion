@@ -34,7 +34,9 @@
     <string name="notice_bond_failed">Сопряжение не удалось. Попробуйте ещё раз.</string>
     <string name="notice_connected">Подключено: %1$s · %2$s</string>
     <string name="notice_identity_mismatch">Это другой телефон. Чтобы подключить его, сначала забудьте пару.</string>
-    <string name="notice_no_response">Не отвечает: %1$s не ответил на рукопожатие. Нажмите «Повторить» или «Забыть пару».</string>
+    <string name="notice_no_response">Не отвечает: %1$s не ответил на проверку. Нажмите «Повторить» или «Забыть пару».</string>
+    <string name="notice_link_up_no_data">Связь есть, но данные не идут: руль не подписался на кадры. Нажмите «Повторить», чтобы переподключиться.</string>
+    <string name="notice_link_up_no_data_code">Связь есть, но данные не идут: руль отказал в подписке на кадры (код %1$d). Нажмите «Повторить», чтобы переподключиться.</string>
     <string name="notice_version_mismatch">Версии приложений несовместимы. Обновите приложение на обоих телефонах.</string>
     <string name="peer_unnamed">телефон на руле</string>
 
@@ -42,6 +44,8 @@
     <string name="action_retry">Повторить</string>
     <string name="action_pair">Сопрячь</string>
     <string name="action_forget_pair">Забыть пару</string>
+    <string name="action_copy_log">Скопировать журнал</string>
+    <string name="action_log_copied">Журнал скопирован</string>
     <string name="action_request_permissions">Разрешить</string>
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
@@ -52,7 +56,8 @@
     <string name="diag_bluetooth">Bluetooth</string>
     <string name="diag_permissions">Разрешения</string>
     <string name="diag_advertising">Реклама</string>
-    <string name="diag_handshake">Рукопожатие</string>
+    <string name="diag_identity">Identity</string>
+    <string name="diag_events">Журнал событий</string>
     <string name="diag_address">Адрес пары</string>
     <string name="diag_error">Код последней ошибки</string>
     <string name="diag_bluetooth_on">включён</string>

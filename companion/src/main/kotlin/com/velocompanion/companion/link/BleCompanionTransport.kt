@@ -26,6 +26,10 @@ import com.velocompanion.companion.ble.LinkLossReason
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.ble.TransportError
 import com.velocompanion.companion.ble.TransportResult
+import com.velocompanion.companion.pairing.AnnouncePayload
+import com.velocompanion.companion.pairing.GATT_SUCCESS
+import com.velocompanion.companion.pairing.IDENTITY_SCHEMA_MAJOR
+import com.velocompanion.companion.pairing.IdentityStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.pairing.PeerBond
 import com.velocompanion.companion.platform.BleAccess
@@ -63,27 +67,32 @@ import kotlinx.coroutines.withTimeoutOrNull
  * `FrameTransport` on top of the GATT client of `companion` (INV-1, INV-12, AD-6).
  *
  * The seam (s03) does not change: the same `state`/`incoming`/`send`/`close`, and
- * inside a scan, a client and three characteristics. Frames travel only over the
+ * inside a scan, a client and four characteristics. Frames travel only over the
  * frame characteristic, which the primary declared with
  * `PERMISSION_READ_ENCRYPTED_MITM` / `PERMISSION_WRITE_ENCRYPTED_MITM`: before
  * encryption the OS refuses the subscription and the app cannot work around it
  * (INV-12).
  *
- * The order is **GATT first, bond second** (ADR-006):
+ * The order is **GATT first, bond second** (ADR-006), and identity is an
+ * exchange of **reads and writes, never a notification**:
  *
  * 1. The scan finds the primary by service UUID, GATT connects unencrypted.
  * 2. Before the bond this side writes the `announce` characteristic —
- *    `[len:u8][name:UTF-8 ≤ 20]`, at most one write per second, nothing but the
- *    name — so the primary can show "found the phone on the bars" (R41). The
- *    name is cleared on disconnect and is never used for identity.
+ *    `[len:u8][name:UTF-8 ≤ 20][deviceId:8][schemaMajor:u8]`, at most one write
+ *    per second — so the primary can show "found the phone on the bars" (R41).
+ *    The name is never used for identity; the `deviceId` is.
  * 3. `createBond()` is **not** called here: the rider pairs the found device on
  *    the primary (R42), and both phones show the system passkey dialog.
- * 4. After `BOND_BONDED` the `CCCD` subscription is retried and succeeds; the
- *    link becomes [LinkState.Live] and `hello` goes out.
+ * 4. After `BOND_BONDED` the identity exchange runs: [IdentityStep.WriteAnnounce]
+ *    with a response, then [IdentityStep.ReadIdentity] of the primary's answer.
+ *    Each operation has a callback and a status, and each is retried by the
+ *    model — a notification that never arrives is not part of the path any more.
+ * 5. The frame `CCCD` subscription is retried after the bond and reported as its
+ *    own fact: a subscription that never comes up is «связь есть, но данные не
+ *    идут», not a failed handshake.
  *
  * A pair made by hand in the Android settings arrives as `BOND_BONDED` already:
- * the subscription is written right after service discovery, without a second
- * ceremony (ADR-006).
+ * the exchange starts right after service discovery, without a second ceremony.
  *
  * MTU is not negotiated here: `attPayload` stays 20 bytes, so bulk frames are
  * fragmented by `:protocol` (ADR-004).
@@ -101,6 +110,13 @@ class BleCompanionTransport(
      * ago is picked up without recreating the transport.
      */
     private val expectedPeerAddress: () -> String?,
+    /**
+     * The app's own `deviceId`, written into `ANNOUNCE`: the fact `primary`
+     * checks against its pair record. Not a secret and not a key (ADR-006).
+     */
+    private val localDeviceId: ByteArray,
+    /** The link journal: every fact of this connection, for the screen (INV-5). */
+    private val events: LinkEventLog = LinkEventLog(),
     /**
      * The app's scan budget; the OS limit is five starts per 30 s **per app**,
      * so it has to outlive one transport: the graph owns the instance and hands
@@ -136,20 +152,44 @@ class BleCompanionTransport(
     private val outgoing = Channel<Frame>(capacity = OUTGOING_CAPACITY)
     private val writeLock = Mutex()
 
+    /** Identity operations requested by the model, performed one at a time. */
+    private val identityRequests = Channel<IdentityStep>(capacity = IDENTITY_QUEUE_CAPACITY)
+    private val identityResultChannel = Channel<IdentityOpResult>(capacity = IDENTITY_QUEUE_CAPACITY)
+
+    /**
+     * Answers of the identity exchange: one value per requested [IdentityStep].
+     *
+     * A GATT operation has a callback and a status, so the model sees either an
+     * `OK` with the value it asked for, a refusal with the stack's code, or a
+     * failure the transport gave up on after its own window.
+     */
+    val identityResults: Flow<IdentityOpResult> = identityResultChannel.receiveAsFlow()
+
+    private val _subscribed = MutableStateFlow(false)
+
+    /** `true` while the frame `CCCD` is in place: frames can travel. */
+    val subscribed: StateFlow<Boolean> = _subscribed.asStateFlow()
+
+    private val _subscriptionFailure = MutableStateFlow<Int?>(null)
+
+    /** Last GATT status of a refused frame subscription, or `null` while none. */
+    val subscriptionFailure: StateFlow<Int?> = _subscriptionFailure.asStateFlow()
+
     private var scanner: BluetoothLeScanner? = null
     private var selector: PeerSelector = PeerSelector(null)
     private var gatt: BluetoothGatt? = null
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
     private var announceCharacteristic: BluetoothGattCharacteristic? = null
+    private var identityCharacteristic: BluetoothGattCharacteristic? = null
     private var configurationDescriptor: BluetoothGattDescriptor? = null
     private var messageId: Int = 0
     private var writerJob: Job? = null
+    private var identityJob: Job? = null
     private var announceJob: Job? = null
     private var writeCompletion: CompletableDeferred<Int>? = null
+    private var opWriteCompletion: CompletableDeferred<Int>? = null
+    private var readCompletion: CompletableDeferred<Pair<Int, ByteArray?>>? = null
     private var receiverRegistered: Boolean = false
-
-    /** `true` once the `CCCD` write of this link went through: the link may go live. */
-    private var subscribed: Boolean = false
 
     /** Refused `writeDescriptor` calls of this link, so a stuck stack cannot spin. */
     private var subscribeRetries: Int = 0
@@ -198,7 +238,26 @@ class BleCompanionTransport(
         _startFailure.value = null
         _state.value = LinkState.Connecting
         writerJob = scope.launch { writeLoop() }
+        identityJob = scope.launch { identityLoop() }
         return LinkStartResult.Started
+    }
+
+    /**
+     * Run one operation of the identity exchange.
+     *
+     * Called by the graph with the step the model returned; the answer arrives
+     * once, on [identityResults]. The operations are queued and performed one at
+     * a time, because a GATT client may have only one outstanding request.
+     */
+    fun performIdentity(step: IdentityStep) {
+        identityRequests.trySend(step)
+    }
+
+    /** Write the frame `CCCD` again: the rider's «Повторить подписку» (INV-5). */
+    fun resubscribe() {
+        _subscriptionFailure.value = null
+        subscribeRetries = 0
+        applyBond(PeerBond.BONDED)
     }
 
     override suspend fun send(frame: Frame): TransportResult {
@@ -228,11 +287,16 @@ class BleCompanionTransport(
         stopAnnouncing()
         writerJob?.cancel()
         writerJob = null
-        subscribed = false
+        identityJob?.cancel()
+        identityJob = null
+        identityRequests.close()
+        _subscribed.value = false
+        _subscriptionFailure.value = null
         subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
         incomingChannel.close()
+        identityResultChannel.close()
         outgoing.close()
         _state.value = LinkState.Closed
     }
@@ -278,7 +342,7 @@ class BleCompanionTransport(
             _startFailure.value = refused
             scanner?.stopScan(this)
             scanner = null
-            markLost(LinkLossReason.CONNECTION_FAILED)
+            markLost(LinkLossReason.CONNECTION_FAILED, errorCode)
         }
     }
 
@@ -297,6 +361,7 @@ class BleCompanionTransport(
                     // it decides "waiting for the primary" versus "bonded": the
                     // screen must not flash "the pair is lost" at a phone that
                     // was paired by hand in the Android settings (ADR-006).
+                    events.record(LinkEvent(LinkEventKind.GATT_CONNECTED), clock.nowMillis())
                     _bond.value = bondOf(connection.device)
                     _peer.value = PairingPeer(
                         address = connection.device.address,
@@ -311,28 +376,45 @@ class BleCompanionTransport(
                     } else {
                         LinkLossReason.LINK_ERROR
                     },
+                    status,
                 )
             }
         }
 
         override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                markLost(LinkLossReason.CONNECTION_FAILED)
+                events.record(
+                    LinkEvent(LinkEventKind.SERVICES_DISCOVERED, ok = false, code = status),
+                    clock.nowMillis(),
+                )
+                markLost(LinkLossReason.CONNECTION_FAILED, status)
                 return
             }
             val service = connection.getService(LinkUuids.SERVICE)
             val characteristic = service?.getCharacteristic(LinkUuids.FRAME)
             val descriptor = characteristic?.getDescriptor(LinkUuids.CLIENT_CONFIGURATION)
             if (characteristic == null || descriptor == null) {
-                markLost(LinkLossReason.CONNECTION_FAILED)
+                events.record(
+                    LinkEvent(LinkEventKind.SERVICES_DISCOVERED, ok = false, code = status),
+                    clock.nowMillis(),
+                )
+                markLost(LinkLossReason.CONNECTION_FAILED, status)
                 return
             }
+            events.record(LinkEvent(LinkEventKind.SERVICES_DISCOVERED), clock.nowMillis())
             frameCharacteristic = characteristic
             configurationDescriptor = descriptor
             announceCharacteristic = service.getCharacteristic(LinkUuids.ANNOUNCE)
+            identityCharacteristic = service.getCharacteristic(LinkUuids.IDENTITY)
+            if (announceCharacteristic == null || identityCharacteristic == null) {
+                // An older build has no identity surface: an explicit state, not
+                // a timeout that would look like a silent peer (ADR-005).
+                identityResultChannel.trySend(IdentityOpResult.Unsupported)
+                return
+            }
             // The bond may already exist — made by hand in the Android settings,
             // or kept from the previous session. Then the order is simply
-            // GATT → subscribe → `hello`, with no second pairing (ADR-006).
+            // GATT → announce → read `IDENTITY`, with no second pairing.
             val bond = bondOf(connection.device)
             _bond.value = bond
             if (bond == PeerBond.BONDED) {
@@ -349,28 +431,40 @@ class BleCompanionTransport(
         ) {
             if (descriptor.uuid != LinkUuids.CLIENT_CONFIGURATION) return
             when (status) {
-                BluetoothGatt.GATT_SUCCESS -> {
+                GATT_SUCCESS -> {
                     // A subscription means the link is already encrypted, so the
                     // bond exists: nothing is announced any more.
-                    subscribed = true
                     subscribeRetries = 0
+                    _subscriptionFailure.value = null
+                    _subscribed.value = true
+                    events.record(LinkEvent(LinkEventKind.SUBSCRIBE), clock.nowMillis())
                     stopAnnouncing()
                     _bond.value = PeerBond.BONDED
                     _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
                 }
 
                 // Expected before the bond: the OS refuses the encrypted CCCD.
-                // The rider pairs on the primary, and the bond broadcast below
-                // repeats the subscription — that repetition is what lets
-                // `hello` leave at all (ADR-006 step 4). A stack that reports
-                // both facts at once is retried here instead of waiting a round.
+                // The rider pairs on the primary and the bond broadcast repeats
+                // the subscription. A stack that reports both facts at once is
+                // retried here instead of waiting a round.
                 BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> {
                     val bond = bondOf(connection.device)
                     _bond.value = bond
                     applyBond(bond)
                 }
 
-                else -> markLost(LinkLossReason.CONNECTION_FAILED)
+                // A refusal is a fact, not a lost link: the model turns it into
+                // «связь есть, но данные не идут» with this code (INV-5).
+                else -> {
+                    // The code is set before the flag: the graph reads both in
+                    // that order, and a flag emitted first would lose the reason.
+                    _subscriptionFailure.value = status
+                    _subscribed.value = false
+                    events.record(
+                        LinkEvent(LinkEventKind.SUBSCRIBE, ok = false, code = status),
+                        clock.nowMillis(),
+                    )
+                }
             }
         }
 
@@ -379,9 +473,49 @@ class BleCompanionTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
-            if (characteristic.uuid != LinkUuids.FRAME) return
-            writeCompletion?.complete(status)
-            writeCompletion = null
+            when (characteristic.uuid) {
+                LinkUuids.FRAME -> {
+                    writeCompletion?.complete(status)
+                    writeCompletion = null
+                }
+
+                LinkUuids.ANNOUNCE -> {
+                    events.record(
+                        LinkEvent(
+                            LinkEventKind.ANNOUNCE_WRITE,
+                            ok = status == GATT_SUCCESS,
+                            code = status,
+                        ),
+                        clock.nowMillis(),
+                    )
+                    opWriteCompletion?.complete(status)
+                    opWriteCompletion = null
+                }
+
+                else -> Unit
+            }
+        }
+
+        /**
+         * The answer to the `IDENTITY` read.
+         *
+         * The three-argument overload is the one every API level reaches: on 33+
+         * the four-argument one delegates to it, and `characteristic.value`
+         * carries the bytes either way.
+         */
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(
+            connection: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (characteristic.uuid != LinkUuids.IDENTITY) return
+            events.record(
+                LinkEvent(LinkEventKind.IDENTITY_READ, ok = status == GATT_SUCCESS, code = status),
+                clock.nowMillis(),
+            )
+            readCompletion?.complete(status to characteristic.value)
+            readCompletion = null
         }
 
         @Suppress("DEPRECATION")
@@ -411,11 +545,12 @@ class BleCompanionTransport(
             val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
             when (state) {
                 BluetoothDevice.BOND_BONDED -> {
+                    events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
                     _bond.value = PeerBond.BONDED
                     stopAnnouncing()
                     // The subscription the OS refused before the bond is written
-                    // again here, and only then can `hello` follow: this is the
-                    // event that proves the pair is ready (ADR-006 step 4).
+                    // again here, and the identity exchange is driven by the
+                    // model from the same event (ADR-006 step 4).
                     applyBond(PeerBond.BONDED)
                 }
 
@@ -447,18 +582,17 @@ class BleCompanionTransport(
     }
 
     /**
-     * `announce` while the bond is missing: `[len:u8][name:UTF-8 ≤ 20]`, at most
-     * one write per second, nothing but the name (ADR-006, R41).
+     * `announce` while the bond is missing: one write per second, name and
+     * `deviceId`, nothing else (ADR-006, R41).
      *
-     * The loop stops on the bond, on `Live` and on disconnect, and the name is
-     * never used for identity.
+     * The loop stops on the bond, on `Live` and on disconnect.
      */
     private fun startAnnouncing() {
         val characteristic = announceCharacteristic ?: return
         if (announceJob?.isActive == true) return
         announceJob = scope.launch {
             while (isActive) {
-                writeAnnounce(characteristic)
+                writeAnnounceName(characteristic)
                 delay(LinkUuids.ANNOUNCE_MIN_INTERVAL_MILLIS)
             }
         }
@@ -469,55 +603,41 @@ class BleCompanionTransport(
         announceJob = null
     }
 
+    /** The pre-bond write: no response expected, only the facts of this phone. */
     @Suppress("DEPRECATION")
-    private fun writeAnnounce(characteristic: BluetoothGattCharacteristic) {
+    private fun writeAnnounceName(characteristic: BluetoothGattCharacteristic) {
         val connection = gatt ?: return
-        val payload = announcePayload()
-        characteristic.value = payload
+        characteristic.value = announcePayload()
         characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         runCatching { connection.writeCharacteristic(characteristic) }
     }
 
-    /** The announced name: this phone's model, cut to 20 UTF-8 bytes. */
-    private fun announcePayload(): ByteArray {
-        val model = runCatching { Build.MODEL }.getOrNull().orEmpty()
-        val bytes = fitAnnounceName(model).toByteArray(Charsets.UTF_8)
-        return ByteArray(bytes.size + 1).also { out ->
-            out[0] = bytes.size.toByte()
-            bytes.copyInto(out, destinationOffset = 1)
-        }
-    }
-
     /**
-     * Cut [name] so that its UTF-8 encoding fits
-     * [LinkUuids.ANNOUNCE_NAME_MAX_BYTES]: whole characters only, never half of
-     * a code point. A blank model falls back to a fixed short name.
+     * What this phone announces: its name, its `deviceId` and its schema major
+     * (ADR-006). The name is display material; identity is the `deviceId`.
      */
-    private fun fitAnnounceName(name: String): String {
-        val limit = LinkUuids.ANNOUNCE_NAME_MAX_BYTES
-        val fitted = StringBuilder()
-        for (character in name) {
-            val candidate = fitted.toString() + character
-            if (candidate.toByteArray(Charsets.UTF_8).size > limit) break
-            fitted.append(character)
-        }
-        return fitted.toString().ifBlank { ANNOUNCE_FALLBACK_NAME }
+    private fun announcePayload(): ByteArray {
+        val model = runCatching { Build.MODEL }.getOrNull().orEmpty().ifBlank { ANNOUNCE_FALLBACK_NAME }
+        return AnnouncePayload.encode(
+            name = model,
+            deviceId = localDeviceId,
+            schemaMajor = IDENTITY_SCHEMA_MAJOR,
+        )
     }
 
     /**
      * The bond is ready: write the frame `CCCD` — now, or after discovery when the
      * descriptor is not known yet (ADR-006 step 4).
      *
-     * The subscription is what turns the link [LinkState.Live], and `hello` only
-     * leaves from there. A bond that arrives before service discovery is not a
-     * dead end: `onServicesDiscovered` runs the same decision again, and the OS
-     * bond outlives that moment.
+     * The subscription is what turns the link [LinkState.Live]. A bond that
+     * arrives before service discovery is not a dead end: `onServicesDiscovered`
+     * runs the same decision again, and the OS bond outlives that moment.
      */
     private fun applyBond(bond: PeerBond) {
         val decision = bondSubscription(
             bond = bond,
             servicesReady = frameCharacteristic != null && configurationDescriptor != null,
-            alreadySubscribed = subscribed,
+            alreadySubscribed = _subscribed.value,
         )
         when (decision) {
             BondSubscription.None -> Unit
@@ -532,8 +652,8 @@ class BleCompanionTransport(
      *
      * `writeDescriptor` returns `false` when another GATT operation is still in
      * flight — on a real phone that is the moment right after the bond, and a
-     * refusal treated as done leaves the link `Connecting` until the six-second
-     * deadline. One short retry is enough for that race and cannot become a loop.
+     * refusal treated as done leaves no subscription at all. One short retry is
+     * enough for that race and cannot become a loop.
      */
     private fun writeSubscription() {
         val connection = gatt ?: return
@@ -549,8 +669,106 @@ class BleCompanionTransport(
         subscribeRetries++
         scope.launch {
             delay(SUBSCRIBE_RETRY_MILLIS)
-            if (gatt != null && !subscribed) writeSubscription()
+            if (gatt != null && !_subscribed.value) writeSubscription()
         }
+    }
+
+    /**
+     * One operation at a time: a GATT client may have only one outstanding request.
+     *
+     * The exchange may start before service discovery finishes — the peer is
+     * reported on connection and discovery runs right after — so the loop waits
+     * for the two characteristics inside the operation's own window instead of
+     * failing the first write on a race that resolves in a few hundred ms.
+     */
+    private suspend fun identityLoop() {
+        for (step in identityRequests) {
+            if (!awaitServices()) {
+                identityResultChannel.trySend(
+                    when (step) {
+                        IdentityStep.WriteAnnounce ->
+                            IdentityOpResult.AnnounceWritten(BluetoothGatt.GATT_FAILURE)
+
+                        IdentityStep.ReadIdentity ->
+                            IdentityOpResult.IdentityRead(BluetoothGatt.GATT_FAILURE, null)
+                    },
+                )
+                continue
+            }
+            when (step) {
+                IdentityStep.WriteAnnounce -> {
+                    identityResultChannel.trySend(IdentityOpResult.AnnounceWritten(writeAnnounceAwait()))
+                }
+
+                IdentityStep.ReadIdentity -> {
+                    val (status, value) = readIdentityAwait()
+                    identityResultChannel.trySend(IdentityOpResult.IdentityRead(status, value))
+                }
+            }
+        }
+    }
+
+    /** Wait for the identity surface, bounded well inside one operation window. */
+    private suspend fun awaitServices(): Boolean {
+        repeat(SERVICES_WAIT_STEPS) {
+            if (announceCharacteristic != null && identityCharacteristic != null) return true
+            delay(SERVICES_WAIT_MILLIS)
+        }
+        return announceCharacteristic != null && identityCharacteristic != null
+    }
+
+    /**
+     * Write our `deviceId` with a response, inside the transport's own window.
+     *
+     * The model owns the retry and the state; this window only guarantees the
+     * loop cannot hang on a stack that never calls back. Two windows of the same
+     * length is deliberate: whichever gives up first, the model sees a failure
+     * and retries, so the pair of them cannot double-count a retry.
+     */
+    private suspend fun writeAnnounceAwait(): Int {
+        val characteristic = announceCharacteristic ?: return BluetoothGatt.GATT_FAILURE
+        return withTimeoutOrNull(OP_TIMEOUT_MILLIS) {
+            val completion = CompletableDeferred<Int>()
+            opWriteCompletion = completion
+            writeLock.withLock {
+                val connection = gatt
+                if (connection == null) {
+                    completion.complete(BluetoothGatt.GATT_FAILURE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    characteristic.value = announcePayload()
+                    characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    if (!connection.writeCharacteristic(characteristic)) {
+                        completion.complete(BluetoothGatt.GATT_FAILURE)
+                    }
+                }
+            }
+            completion.await()
+        } ?: BluetoothGatt.GATT_FAILURE
+    }
+
+    /**
+     * Read the primary's `IDENTITY` inside the same window.
+     *
+     * `false` from `readCharacteristic` is a refusal of the call itself (another
+     * operation in flight, link gone), which the model treats like any other
+     * failure: one retry, then «Не отвечает».
+     */
+    private suspend fun readIdentityAwait(): Pair<Int, ByteArray?> {
+        val characteristic = identityCharacteristic ?: return BluetoothGatt.GATT_FAILURE to null
+        return withTimeoutOrNull(OP_TIMEOUT_MILLIS) {
+            val completion = CompletableDeferred<Pair<Int, ByteArray?>>()
+            readCompletion = completion
+            writeLock.withLock {
+                val connection = gatt
+                if (connection == null) {
+                    completion.complete(BluetoothGatt.GATT_FAILURE to null)
+                } else if (!connection.readCharacteristic(characteristic)) {
+                    completion.complete(BluetoothGatt.GATT_FAILURE to null)
+                }
+            }
+            completion.await()
+        } ?: (BluetoothGatt.GATT_FAILURE to null)
     }
 
     private fun acceptFrameBytes(bytes: ByteArray) {
@@ -567,7 +785,7 @@ class BleCompanionTransport(
             for (fragment in fragments) {
                 val status = writeOne(FrameCodec.encode(fragment))
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    markLost(LinkLossReason.LINK_ERROR)
+                    markLost(LinkLossReason.LINK_ERROR, status)
                     return
                 }
             }
@@ -608,13 +826,15 @@ class BleCompanionTransport(
         else -> PeerBond.NONE
     }
 
-    private fun markLost(reason: LinkLossReason) {
+    private fun markLost(reason: LinkLossReason, status: Int) {
         if (_state.value is LinkState.Closed) return
+        events.record(LinkEvent(LinkEventKind.DISCONNECTED, code = status), clock.nowMillis())
         stopAnnouncing()
         // The announced name lives for one connection: after the bond the name
         // and the address come from the record, and a stale name would lie.
         announceCharacteristic = null
-        subscribed = false
+        identityCharacteristic = null
+        _subscribed.value = false
         subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
@@ -623,9 +843,13 @@ class BleCompanionTransport(
         gatt = null
         unregisterBondReceiver()
         incomingChannel.close()
+        identityResultChannel.close()
+        identityRequests.close()
         outgoing.close()
         writerJob?.cancel()
         writerJob = null
+        identityJob?.cancel()
+        identityJob = null
     }
 
     private companion object {
@@ -633,7 +857,15 @@ class BleCompanionTransport(
         const val ATT_PAYLOAD_BYTES: Int = 20
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
+        const val IDENTITY_QUEUE_CAPACITY: Int = 8
         const val WRITE_TIMEOUT_MILLIS: Long = 2_000L
+
+        /** The transport's own window for one identity operation: five seconds. */
+        const val OP_TIMEOUT_MILLIS: Long = 5_000L
+
+        /** How long the identity surface may take to appear: 40 × 50 ms = 2 s. */
+        const val SERVICES_WAIT_STEPS: Int = 40
+        const val SERVICES_WAIT_MILLIS: Long = 50L
 
         /** One short retry of a refused `CCCD` write; enough for the post-bond race. */
         const val SUBSCRIBE_RETRY_MILLIS: Long = 250L
@@ -642,4 +874,17 @@ class BleCompanionTransport(
         /** Name used when the model is unreadable; fits the 20-byte cap. */
         const val ANNOUNCE_FALLBACK_NAME: String = "companion"
     }
+}
+
+/** The answer of one identity operation, as the model reads it. */
+sealed interface IdentityOpResult {
+
+    /** The `ANNOUNCE` write finished with this GATT [status]. */
+    data class AnnounceWritten(val status: Int) : IdentityOpResult
+
+    /** The `IDENTITY` read finished with this GATT [status] and [value]. */
+    data class IdentityRead(val status: Int, val value: ByteArray?) : IdentityOpResult
+
+    /** This primary has no identity characteristic: an older, incompatible build. */
+    data object Unsupported : IdentityOpResult
 }

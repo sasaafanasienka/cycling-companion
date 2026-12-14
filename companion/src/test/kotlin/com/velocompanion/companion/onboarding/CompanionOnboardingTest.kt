@@ -5,6 +5,7 @@ import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.pairing.CompanionPairingState
+import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingLimits
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BleAccess
@@ -285,10 +286,10 @@ class CompanionOnboardingTest {
 
     @Test
     fun `a bonded phone is checking identity`() {
-        val state = ready(state = CompanionPairingState.Bonded(PEER))
+        val state = ready(state = CompanionPairingState.CheckingIdentity(PEER))
 
         assertEquals(CompanionStep.ConfirmOnPrimary, state.current)
-        assertEquals(CompanionNotice.Bonded(PEER), state.notice)
+        assertEquals(CompanionNotice.CheckingIdentity(PEER), state.notice)
     }
 
     @Test
@@ -335,15 +336,15 @@ class CompanionOnboardingTest {
     // --- the progress of the handshake (R43, INV-5) -----------------------
 
     @Test
-    fun `a running handshake shows a spinner and the growing seconds`() {
+    fun `a running identity check shows a spinner and the growing seconds`() {
         val state = ready(
-            state = CompanionPairingState.Bonded(PEER),
-            handshakeSeconds = 3L,
+            state = CompanionPairingState.CheckingIdentity(PEER),
+            identitySeconds = 3L,
         )
 
-        assertTrue(state.handshakeInProgress)
-        assertEquals(3L, state.handshakeSeconds)
-        assertEquals(CompanionNotice.Bonded(PEER, 3L), state.notice)
+        assertTrue(state.identityInProgress)
+        assertEquals(3L, state.identitySeconds)
+        assertEquals(CompanionNotice.CheckingIdentity(PEER, 3L), state.notice)
     }
 
     @Test
@@ -351,51 +352,91 @@ class CompanionOnboardingTest {
         // A stale number must not leave a spinning wheel under «Не отвечает».
         val state = ready(
             state = CompanionPairingState.NoResponse(PEER),
-            handshakeSeconds = 6L,
+            identitySeconds = 6L,
         )
 
-        assertFalse(state.handshakeInProgress)
-        assertNull(state.handshakeSeconds)
+        assertFalse(state.identityInProgress)
+        assertNull(state.identitySeconds)
         assertEquals(CompanionNotice.NoResponse(PEER), state.notice)
     }
 
     @Test
-    fun `the diagnostics row names the handshake facts`() {
-        val handshake = DiagnosticHandshake(
-            helloCount = 2,
-            acknowledged = false,
+    fun `the diagnostics row names the identity facts`() {
+        val identity = DiagnosticIdentity(
+            announceWrites = 2,
+            identityReads = 1,
+            verdict = IdentityVerdict.PeerMismatch,
             bonded = true,
-            subscribed = true,
+            subscribed = false,
         )
         val state = ready(
-            state = CompanionPairingState.Bonded(PEER),
-            handshakeSeconds = 1L,
-            handshake = handshake,
+            state = CompanionPairingState.CheckingIdentity(PEER),
+            identitySeconds = 1L,
+            identity = identity,
         )
 
-        assertEquals(handshake, state.diagnostics.handshake)
+        assertEquals(identity, state.diagnostics.identity)
         assertEquals(
-            "hello отправлен 2 раза · ack нет · bond: есть · подписка на кадры: есть",
-            handshakeDiagnosticsText(state.diagnostics.handshake),
+            "чужой телефон · объявлений 2 · чтений 1 · bond: есть · подписка на кадры: нет",
+            identityDiagnosticsText(state.diagnostics.identity),
         )
     }
 
     @Test
-    fun `the handshake line counts one and zero and five in russian`() {
+    fun `the identity line names every verdict without a code on the screen`() {
         assertEquals(
-            "hello отправлен 0 раз · ack нет · bond: нет · подписка на кадры: нет",
-            handshakeDiagnosticsText(DiagnosticHandshake()),
+            "нет ответа · объявлений 0 · чтений 0 · bond: нет · подписка на кадры: нет",
+            identityDiagnosticsText(DiagnosticIdentity()),
         )
         assertEquals(
-            "hello отправлен 1 раз · ack получен · bond: есть · подписка на кадры: нет",
-            handshakeDiagnosticsText(
-                DiagnosticHandshake(helloCount = 1, acknowledged = true, bonded = true),
+            "сошлась · объявлений 1 · чтений 1 · bond: есть · подписка на кадры: есть",
+            identityDiagnosticsText(
+                DiagnosticIdentity(
+                    announceWrites = 1,
+                    identityReads = 1,
+                    verdict = IdentityVerdict.Ok,
+                    bonded = true,
+                    subscribed = true,
+                ),
             ),
         )
         assertEquals(
-            "hello отправлен 5 раз · ack нет · bond: есть · подписка на кадры: нет",
-            handshakeDiagnosticsText(DiagnosticHandshake(helloCount = 5, bonded = true)),
+            "версии несовместимы · объявлений 1 · чтений 0 · bond: есть · подписка на кадры: нет",
+            identityDiagnosticsText(
+                DiagnosticIdentity(
+                    announceWrites = 1,
+                    verdict = IdentityVerdict.VersionMismatch,
+                    bonded = true,
+                ),
+            ),
         )
+    }
+
+    @Test
+    fun `the journal lines reach the diagnostics block`() {
+        val state = ready(
+            state = CompanionPairingState.Connected(PEER),
+            events = listOf("0 мс  bond", "800 мс  identity ok"),
+        )
+
+        assertEquals(listOf("0 мс  bond", "800 мс  identity ok"), state.diagnostics.events)
+    }
+
+    @Test
+    fun `the data state has its own sentence and its own action`() {
+        val state = ready(state = CompanionPairingState.LinkUpNoData(PEER, code = 133))
+
+        assertEquals(CompanionStep.Connected, state.current)
+        assertEquals(CompanionNotice.LinkUpNoData(PEER, 133), state.notice)
+        assertFalse(state.identityInProgress)
+        assertEquals(
+            listOf(
+                OnboardingButton(CompanionAction.Resubscribe),
+                OnboardingButton(CompanionAction.ForgetPair),
+            ),
+            state.buttons,
+        )
+        assertFalse(state.steps.all { it.status == StepStatus.Done }, "«данные не идут» — не готово")
     }
 
     // --- Refusals: identity and versions (INV-20, ADR-005) ----------------
@@ -500,8 +541,9 @@ class CompanionOnboardingTest {
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
         capabilities: PlatformCapabilities = capabilities(),
-        handshakeSeconds: Long? = null,
-        handshake: DiagnosticHandshake = DiagnosticHandshake(),
+        identitySeconds: Long? = null,
+        identity: DiagnosticIdentity = DiagnosticIdentity(),
+        events: List<String> = emptyList(),
     ): CompanionOnboardingState.Ready = assertIs(
         companionOnboarding(
             input(
@@ -516,8 +558,9 @@ class CompanionOnboardingTest {
                 linkStage = linkStage,
                 recordedAddress = recordedAddress,
                 limits = limits,
-                handshakeSeconds = handshakeSeconds,
-                handshake = handshake,
+                identitySeconds = identitySeconds,
+                identity = identity,
+                events = events,
             ),
         ),
     )
@@ -534,8 +577,9 @@ class CompanionOnboardingTest {
         linkStage: LinkState = LinkState.Idle,
         recordedAddress: String? = null,
         limits: PairingLimits = PairingLimits(),
-        handshakeSeconds: Long? = null,
-        handshake: DiagnosticHandshake = DiagnosticHandshake(),
+        identitySeconds: Long? = null,
+        identity: DiagnosticIdentity = DiagnosticIdentity(),
+        events: List<String> = emptyList(),
     ) = CompanionOnboardingInput(
         capabilities = capabilities,
         missingPermissions = missing,
@@ -548,8 +592,9 @@ class CompanionOnboardingTest {
         linkStage = linkStage,
         recordedAddress = recordedAddress,
         limits = limits,
-        handshakeSeconds = handshakeSeconds,
-        handshake = handshake,
+        identitySeconds = identitySeconds,
+        identity = identity,
+        events = events,
     )
 
     private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =

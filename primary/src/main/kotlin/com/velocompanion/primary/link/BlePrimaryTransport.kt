@@ -26,7 +26,13 @@ import com.velocompanion.primary.ble.LinkLossReason
 import com.velocompanion.primary.ble.LinkState
 import com.velocompanion.primary.ble.TransportError
 import com.velocompanion.primary.ble.TransportResult
+import com.velocompanion.primary.pairing.AnnouncePayload
+import com.velocompanion.primary.pairing.IDENTITY_SCHEMA_MAJOR
+import com.velocompanion.primary.pairing.IdentityPayload
+import com.velocompanion.primary.pairing.IdentityStatus
+import com.velocompanion.primary.pairing.IdentityValue
 import com.velocompanion.primary.pairing.PairingPeer
+import com.velocompanion.primary.pairing.PeerAnnouncement
 import com.velocompanion.primary.pairing.PeerBond
 import com.velocompanion.primary.platform.BleAccess
 import com.velocompanion.primary.platform.MonotonicClock
@@ -39,7 +45,6 @@ import com.velocompanion.protocol.DecodeResult
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
 import com.velocompanion.protocol.ReassemblyResult
-import com.velocompanion.protocol.Utf8
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,7 +64,7 @@ import kotlinx.coroutines.sync.withLock
  * `FrameTransport` on top of the GATT server of `primary` (INV-1, INV-12, AD-6).
  *
  * The seam (s03) is unchanged from the outside: the same `state`/`incoming`/
- * `send`/`close`, and inside a server, advertising and three characteristics.
+ * `send`/`close`, and inside a server, advertising and four characteristics.
  * Frames travel only over the frame characteristic, declared with
  * `PERMISSION_READ_ENCRYPTED_MITM` and `PERMISSION_WRITE_ENCRYPTED_MITM`: before
  * encryption the OS refuses access and the app cannot work around it (INV-12).
@@ -72,6 +77,12 @@ import kotlinx.coroutines.sync.withLock
  * phones, and only after `BOND_BONDED` does the subscription succeed and
  * [state] become [LinkState.Live].
  *
+ * Identity is served, not pushed: the peer **writes** its `deviceId` into
+ * `ANNOUNCE`, [identityAuthority] turns that into a verdict, and the verdict is
+ * stored as the value of `IDENTITY` for the peer to **read**. A read has a
+ * callback and a status; a notification that is never delivered says nothing at
+ * all, which is exactly the 0.3.4 failure (ADR-006).
+ *
  * MTU is not negotiated here: `attPayload` stays 20 bytes, so bulk frames are
  * fragmented by `:protocol` (ADR-004).
  */
@@ -81,6 +92,10 @@ class BlePrimaryTransport(
     private val capabilities: PlatformCapabilities,
     private val permissions: PermissionGateway,
     private val clock: MonotonicClock,
+    /** This phone's `deviceId`, served as the first half of `IDENTITY` (ADR-006). */
+    private val localDeviceId: ByteArray,
+    /** The link journal: every fact of this connection, for the screen (INV-5). */
+    private val events: LinkEventLog = LinkEventLog(),
 ) : FrameTransport {
 
     private val appContext: Context = context.applicationContext
@@ -109,18 +124,38 @@ class BlePrimaryTransport(
     /** Bond state of the connected peer, as the OS broadcasts it. */
     val bond: StateFlow<PeerBond> = _bond.asStateFlow()
 
+    private val _subscribed = MutableStateFlow(false)
+
+    /** `true` while the peer's frame `CCCD` is in place: frames can travel. */
+    val subscribed: StateFlow<Boolean> = _subscribed.asStateFlow()
+
+    private val _subscriptionFailure = MutableStateFlow<Int?>(null)
+
+    /** Last GATT status of a refused peer subscription, or `null` while none. */
+    val subscriptionFailure: StateFlow<Int?> = _subscriptionFailure.asStateFlow()
+
     private val outgoing = Channel<Frame>(capacity = OUTGOING_CAPACITY)
     private val notifyLock = Mutex()
 
     private var server: BluetoothGattServer? = null
     private var advertiser: BluetoothLeAdvertiser? = null
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
+    private var identityCharacteristic: BluetoothGattCharacteristic? = null
     private var central: BluetoothDevice? = null
     private var announcedName: String = ""
     private var lastAnnounceAtMillis: Long = 0L
     private var messageId: Int = 0
     private var writerJob: Job? = null
     private var receiverRegistered: Boolean = false
+
+    /**
+     * Turns a written `ANNOUNCE` into the answer of `IDENTITY`.
+     *
+     * Installed by the graph and called **synchronously** from the GATT callback:
+     * a read that follows the write must already see the verdict, and a coroutine
+     * hop would leave the first read with a stale `PENDING`.
+     */
+    var identityAuthority: IdentityAuthority? = null
 
     private val _startFailure = MutableStateFlow<LinkStartResult.Refused?>(null)
 
@@ -155,6 +190,12 @@ class BlePrimaryTransport(
                 BluetoothDevice.BOND_BONDING -> PeerBond.BONDING
                 else -> PeerBond.NONE
             }
+            if (state == BluetoothDevice.BOND_BONDED) {
+                events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
+            }
+            // The bond re-evaluates the announcement that may have arrived before
+            // it: a name-only pre-bond write becomes a real verdict here.
+            serveIdentity(identityAuthority?.onBond(_bond.value == PeerBond.BONDED, clock.nowMillis()))
         }
     }
 
@@ -237,6 +278,8 @@ class BlePrimaryTransport(
         announcedName = ""
         _peer.value = null
         _bond.value = PeerBond.NONE
+        _subscribed.value = false
+        _subscriptionFailure.value = null
         unregisterBondReceiver()
         writerJob?.cancel()
         writerJob = null
@@ -295,18 +338,50 @@ class BlePrimaryTransport(
             BluetoothGattCharacteristic.PERMISSION_READ,
         )
         discovery.value = LinkUuids.DISCOVERY_VALUE.toByteArray(Charsets.UTF_8)
-        // The pre-bond name: write-without-response, name only.
+        // What the peer says about itself: written unencrypted so it also works
+        // before the bond, with the name as display material and the `deviceId`
+        // as the identity fact (ADR-006).
         val announce = BluetoothGattCharacteristic(
             LinkUuids.ANNOUNCE,
-            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PROPERTY_WRITE or
+                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
             BluetoothGattCharacteristic.PERMISSION_WRITE,
+        )
+        // The answer: read-only and encrypted, because identity only exists after
+        // the bond (INV-12). Its value is updated by every announce and bond.
+        val identity = BluetoothGattCharacteristic(
+            LinkUuids.IDENTITY,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED_MITM,
+        )
+        identity.value = IdentityPayload.encode(
+            deviceId = localDeviceId,
+            status = IdentityStatus.PENDING,
+            schemaMajor = IDENTITY_SCHEMA_MAJOR,
         )
         service.addCharacteristic(frames)
         service.addCharacteristic(discovery)
         service.addCharacteristic(announce)
+        service.addCharacteristic(identity)
         frameCharacteristic = frames
+        identityCharacteristic = identity
         return service
     }
+
+    /** Store the answer the peer will read; the value is the whole protocol here. */
+    @Suppress("DEPRECATION")
+    private fun serveIdentity(value: IdentityValue?) {
+        if (value == null) return
+        _identity = IdentityPayload.encode(value.deviceId, value.status, value.schemaMajor)
+        identityCharacteristic?.value = _identity
+    }
+
+    /** The bytes served from `IDENTITY` right now. */
+    private var _identity: ByteArray = IdentityPayload.encode(
+        deviceId = localDeviceId,
+        status = IdentityStatus.PENDING,
+        schemaMajor = IDENTITY_SCHEMA_MAJOR,
+    )
 
     private fun advertiseSettings(): AdvertiseSettings = AdvertiseSettings.Builder()
         .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
@@ -331,7 +406,7 @@ class BlePrimaryTransport(
             // сливались в одно «не удалось». Значение уходит на экран и в
             // диагностику, а не в logcat (R41, R42, INV-5).
             _startFailure.value = LinkStartResult.Refused(advertiseFailure(errorCode), errorCode)
-            markLost(LinkLossReason.CONNECTION_FAILED)
+            markLost(LinkLossReason.CONNECTION_FAILED, errorCode)
         }
     }
 
@@ -348,9 +423,20 @@ class BlePrimaryTransport(
                         server?.cancelConnection(device)
                         return
                     }
+                    events.record(LinkEvent(LinkEventKind.GATT_CONNECTED), clock.nowMillis())
                     central = device
                     announcedName = ""
+                    lastAnnounceAtMillis = 0L
                     _bond.value = bondOf(device)
+                    _subscribed.value = false
+                    _subscriptionFailure.value = null
+                    serveIdentity(
+                        IdentityValue(
+                            deviceId = localDeviceId.copyOf(),
+                            status = IdentityStatus.PENDING,
+                            schemaMajor = IDENTITY_SCHEMA_MAJOR,
+                        ),
+                    )
                     _peer.value = PairingPeer(address = device.address, name = device.name.orEmpty())
                     if (_state.value !is LinkState.Live) _state.value = LinkState.Connecting
                 }
@@ -363,6 +449,7 @@ class BlePrimaryTransport(
                             } else {
                                 LinkLossReason.LINK_ERROR
                             },
+                            status,
                         )
                     }
                 }
@@ -375,17 +462,19 @@ class BlePrimaryTransport(
             offset: Int,
             characteristic: BluetoothGattCharacteristic,
         ) {
-            // Only the public version string is readable; the frame
-            // characteristic is write/notify and announce is write-only.
-            val value = if (characteristic.uuid == LinkUuids.DISCOVERY) {
-                LinkUuids.DISCOVERY_VALUE.toByteArray(Charsets.UTF_8)
-            } else {
-                ByteArray(0)
+            // The public version string and the identity answer are readable; the
+            // frame characteristic is write/notify and announce is write-only.
+            val readable = characteristic.uuid == LinkUuids.DISCOVERY ||
+                characteristic.uuid == LinkUuids.IDENTITY
+            val value = when (characteristic.uuid) {
+                LinkUuids.DISCOVERY -> LinkUuids.DISCOVERY_VALUE.toByteArray(Charsets.UTF_8)
+                LinkUuids.IDENTITY -> _identity
+                else -> ByteArray(0)
             }
-            val status = if (characteristic.uuid == LinkUuids.DISCOVERY) {
-                BluetoothGatt.GATT_SUCCESS
-            } else {
-                BluetoothGatt.GATT_FAILURE
+            val status = if (readable) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+            if (characteristic.uuid == LinkUuids.IDENTITY && readable) {
+                events.record(LinkEvent(LinkEventKind.IDENTITY_READ), clock.nowMillis())
+                identityAuthority?.onServed()
             }
             server?.sendResponse(device, requestId, status, offset, value)
         }
@@ -427,11 +516,25 @@ class BlePrimaryTransport(
                 // Only a write that ENABLES notifications is a subscription: a
                 // descriptor write that disables them must not make the link live,
                 // or `hello` would leave for a peer that cannot receive it.
-                if (enablesNotifications(value)) {
+                val enables = enablesNotifications(value)
+                _subscribed.value = enables
+                _subscriptionFailure.value = if (enables) null else BluetoothGatt.GATT_FAILURE
+                events.record(
+                    LinkEvent(LinkEventKind.SUBSCRIBE, ok = enables),
+                    clock.nowMillis(),
+                )
+                if (enables) {
                     // A subscription means the link is already encrypted (the CCCD
                     // permissions are the same ENCRYPTED_MITM), so the link is live.
                     _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
                 }
+            } else if (descriptor.uuid == LinkUuids.CLIENT_CONFIGURATION) {
+                _subscribed.value = false
+                _subscriptionFailure.value = BluetoothGatt.GATT_FAILURE
+                events.record(
+                    LinkEvent(LinkEventKind.SUBSCRIBE, ok = false, code = BluetoothGatt.GATT_FAILURE),
+                    clock.nowMillis(),
+                )
             }
             if (responseNeeded) {
                 server?.sendResponse(device, requestId, status, offset, null)
@@ -449,24 +552,51 @@ class BlePrimaryTransport(
         value.isNotEmpty() && value.any { byte -> byte.toInt() != 0 }
 
     /**
-     * `announce`: `[len:u8][name:UTF-8 ≤ 20]`, at most one accepted write per
-     * second. The name is display material only; identity never uses it.
+     * `announce`: `[len:u8][name][deviceId:8][schemaMajor:u8]` (ADR-006).
+     *
+     * The name is display material; the `deviceId` is the identity the verdict is
+     * computed from, and the verdict is served from `IDENTITY` right after this
+     * write returns — a read that follows it must not see a stale answer.
+     *
+     * The one-write-per-second rule stays for a peer that is **not** bonded: it
+     * exists to stop a name spam before the pair. A bonded peer writes its
+     * identity once, and refusing that write because a name write happened a
+     * moment earlier would be exactly the kind of self-inflicted stall this
+     * hotfix removes.
      */
     private fun acceptAnnounce(device: BluetoothDevice, value: ByteArray): Int {
         if (device.address != central?.address) return BluetoothGatt.GATT_FAILURE
-        if (value.isEmpty()) return BluetoothGatt.GATT_FAILURE
+        val bonded = device.bondState == BluetoothDevice.BOND_BONDED
         val now = clock.nowMillis()
-        if (lastAnnounceAtMillis != 0L && now - lastAnnounceAtMillis < LinkUuids.ANNOUNCE_MIN_INTERVAL_MILLIS) {
+        if (!bonded && lastAnnounceAtMillis != 0L &&
+            now - lastAnnounceAtMillis < LinkUuids.ANNOUNCE_MIN_INTERVAL_MILLIS
+        ) {
+            events.record(
+                LinkEvent(LinkEventKind.ANNOUNCE_WRITE, ok = false, code = BluetoothGatt.GATT_FAILURE),
+                now,
+            )
             return BluetoothGatt.GATT_FAILURE
         }
-        val declared = value[0].toInt() and 0xFF
-        if (declared <= 0 || declared > LinkUuids.ANNOUNCE_NAME_MAX_BYTES) return BluetoothGatt.GATT_FAILURE
-        if (value.size < declared + 1) return BluetoothGatt.GATT_FAILURE
-        val name = Utf8.decodeStrict(value.copyOfRange(1, declared + 1)) ?: return BluetoothGatt.GATT_FAILURE
-        if (name.isBlank()) return BluetoothGatt.GATT_FAILURE
+        val announcement = AnnouncePayload.decode(value)
+        if (announcement == null) {
+            // A build that announces only a name cannot be the pair: answer with
+            // version-mismatch instead of guessing who it is (ADR-005).
+            events.record(LinkEvent(LinkEventKind.ANNOUNCE_WRITE, code = BluetoothGatt.GATT_FAILURE), now)
+            serveIdentity(
+                IdentityValue(
+                    deviceId = localDeviceId.copyOf(),
+                    status = IdentityStatus.VERSION_MISMATCH,
+                    schemaMajor = IDENTITY_SCHEMA_MAJOR,
+                ),
+            )
+            return BluetoothGatt.GATT_SUCCESS
+        }
         lastAnnounceAtMillis = now
-        announcedName = name
-        _peer.value = PairingPeer(address = device.address, name = name)
+        announcedName = announcement.name
+        _peer.value = PairingPeer(address = device.address, name = announcement.name)
+        events.record(LinkEvent(LinkEventKind.ANNOUNCE_WRITE), now)
+        val authority = identityAuthority ?: return BluetoothGatt.GATT_SUCCESS
+        serveIdentity(authority.onAnnounce(announcement, device.address, bonded, now))
         return BluetoothGatt.GATT_SUCCESS
     }
 
@@ -503,7 +633,7 @@ class BlePrimaryTransport(
                 }
             }
             if (!accepted) {
-                markLost(LinkLossReason.LINK_ERROR)
+                markLost(LinkLossReason.LINK_ERROR, BluetoothGatt.GATT_FAILURE)
                 return
             }
         }
@@ -528,11 +658,14 @@ class BlePrimaryTransport(
         return gattServer.notifyCharacteristicChanged(device, characteristic, false)
     }
 
-    private fun markLost(reason: LinkLossReason) {
+    private fun markLost(reason: LinkLossReason, status: Int) {
         if (_state.value is LinkState.Closed) return
+        events.record(LinkEvent(LinkEventKind.DISCONNECTED, code = status), clock.nowMillis())
         central = null
         announcedName = ""
         _peer.value = null
+        _subscribed.value = false
+        _subscriptionFailure.value = null
         _state.value = LinkState.Lost(reason)
         // Seam contract: `incoming` completes on Lost, so the transport is not
         // reused; the graph opens a fresh one and advertises again.
@@ -548,4 +681,28 @@ class BlePrimaryTransport(
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
     }
+}
+
+/**
+ * What `primary` does with the peer's identity facts.
+ *
+ * Installed by the graph so the GATT layer stays free of the record: one call in,
+ * one [IdentityValue] out, synchronously, because the read that follows the write
+ * must see the answer.
+ */
+interface IdentityAuthority {
+
+    /** The peer wrote its `deviceId`: compute and return the answer to serve. */
+    fun onAnnounce(
+        announcement: PeerAnnouncement,
+        address: String,
+        bonded: Boolean,
+        nowMillis: Long,
+    ): IdentityValue
+
+    /** The OS bond changed: re-evaluate the last announcement. */
+    fun onBond(bonded: Boolean, nowMillis: Long): IdentityValue
+
+    /** The peer read the answer: the diagnostics row counts the reads. */
+    fun onServed()
 }

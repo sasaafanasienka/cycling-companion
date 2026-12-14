@@ -1,5 +1,8 @@
 package com.velocompanion.primary.pairing
 
+import com.velocompanion.primary.link.LinkEvent
+import com.velocompanion.primary.link.LinkEventKind
+import com.velocompanion.primary.link.LinkEventLog
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.PermissionState
 import com.velocompanion.protocol.Frame
@@ -21,12 +24,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * Pairing machine of `primary` (AD-6, R37..R52, INV-20).
  *
  * One deterministic class with no Android and no clock: time comes in as an
- * argument, so the search window and the advertising interval are testable on
- * the JVM without `sleep` and without two phones. Everything it does outwards is
+ * argument, so the search window and the identity window are testable on the JVM
+ * without `sleep` and without two phones. Everything it does outwards is
  * returning frames to send and moving [state]; GATT, the bond and preferences
  * arrive as interfaces ([PairingRecordStore]) or as calls from the link layer.
  *
- * The order is the one ADR-006 fixed — **GATT first, bond second**:
+ * The order is the one ADR-006 fixed — **GATT first, bond second**, and identity
+ * **over reads and writes, never over a notification**:
  *
  * 1. `primary` advertises; the `companion` connects over GATT unencrypted.
  * 2. [onPeerConnected] puts the found phone on the screen with its name and
@@ -34,16 +38,15 @@ import kotlinx.coroutines.flow.asStateFlow
  *    (R42) — [onBondRequested] is that tap.
  * 3. The system passkey dialog appears on both phones; `companion` shows the
  *    waiting state (R43).
- * 4. After `BOND_BONDED` the companion subscribes and sends `hello`; the OS
- *    refuses `CCCD` and frame writes before that, which is expected. Both
- *    `BOND_BONDED` ([onBondReady]) and `Live` ([onLinkLive]) start the
- *    handshake, because GATT is up before the bond: whichever fact arrives last
- *    must be able to produce the one `hello` of the attempt.
- * 5. [onFrame] checks identity: the BLE address from the link and
- *    `hello.deviceId` against the record. A mismatch sends
- *    `ack(5 peer-identity-mismatch)` and never creates or overwrites the record.
- * 6. Only after `ack(ok)` do data frames pass [allowsOutbound] — the data gate of
- *    ADR-006, moved here from the removed `pair_proof` check.
+ * 4. After `BOND_BONDED` the peer **writes** its `deviceId` into `ANNOUNCE`.
+ *    [onPeerAnnounce] checks it against the record, creates the record when there
+ *    is none, and the value it returns is what the peer **reads** back from
+ *    `IDENTITY` — a read has a callback and a status, a notification does not.
+ * 5. [onFrame] still answers a valid `hello` with an `ack` that reflects the
+ *    verdict, but the verdict itself came from the write, not from the frame.
+ * 6. Only after `status 0` do data frames pass [allowsOutbound] — the data gate
+ *    of ADR-006. The frame subscription is a separate fact: a peer that never
+ *    subscribes is [PairingState.LinkUpNoData], not a failed identity check.
  *
  * The class is deliberately not thread-safe: on the device one link thread owns
  * it, and the tests need reproducibility rather than a mutex.
@@ -55,6 +58,8 @@ class PairingCoordinator(
     private val seq: SeqCounter = SeqCounter(),
     /** The protocol's `hello` limiter: state lives with the app, not the module (ADR-005). */
     private val hellos: HelloRateLimiter = HelloRateLimiter(),
+    /** The link journal the screen lists and copies (INV-5). */
+    private val events: LinkEventLog = LinkEventLog(),
 ) {
 
     init {
@@ -66,7 +71,7 @@ class PairingCoordinator(
     private val _state = MutableStateFlow<PairingState>(PairingState.Idle)
     private val _degradation = MutableStateFlow<PairingDegradation?>(null)
 
-    /** What the rider sees: waiting, found, bonding, connected or refused. */
+    /** What the rider sees: waiting, found, bonding, checking, connected or refused. */
     val state: StateFlow<PairingState> = _state.asStateFlow()
 
     /** Why pairing is impossible right now (INV-5); `null` when nothing blocks it. */
@@ -77,24 +82,43 @@ class PairingCoordinator(
     private var identityConfirmed: Boolean = false
     private var advertisingStartedAtMillis: Long? = null
 
-    /** `true` while the peer's `CCCD` subscription is in place: frames can travel. */
+    /** `true` while the peer's frame subscription is in place: frames can travel. */
     private var linkLive: Boolean = false
+
+    /** `true` once the peer's `CCCD` write was accepted. */
+    private var subscribed: Boolean = false
+
+    /** Last GATT status of a refused frame subscription, or `null` while none. */
+    private var subscriptionFailure: Int? = null
+
+    /** The last announcement of the connected peer, or `null` before the first write. */
+    private var lastAnnouncement: PeerAnnouncement? = null
+
+    /** The identity answer served from `IDENTITY`: `status` is the verdict. */
+    private var identityStatus: Int = IdentityStatus.PENDING
+
+    /** When the identity window opened: the bond, or the connect when already bonded. */
+    private var identityStartedAtMillis: Long? = null
+
+    /** When the verdict became `Ok`: the subscription window counts from here. */
+    private var identityCompletedAtMillis: Long? = null
+
+    /** The peer's retries already ran out: no third window on this link. */
+    private var identityExpired: Boolean = false
+
+    /** `true` once this side's session `hello` went out for this link. */
+    private var helloSentForLink: Boolean = false
 
     /** How many `hello` this app has actually put on a link, for the diagnostics row. */
     var helloSendCount: Int = 0
         private set
 
-    /** When our `hello` went out on the live link, in monotonic milliseconds. */
-    private var helloSentAtMillis: Long? = null
+    /** How many times the peer read our `IDENTITY`, for the diagnostics row. */
+    var identityReads: Int = 0
+        private set
 
-    /** When this handshake began: the deadline counts from here, never from the repeat. */
-    private var handshakeStartedAtMillis: Long? = null
-
-    /** The one repeat of `hello` already went out: no third try (INV-5). */
-    private var helloRepeated: Boolean = false
-
-    /** The peer's `hello` is still expected; `false` once it arrived or the deadline passed. */
-    private var awaitingHello: Boolean = false
+    /** `true` once the peer has announced itself at least once. */
+    val announced: Boolean get() = lastAnnouncement != null
 
     /** The connected peer, or `null` when there is no link. */
     val connectedPeer: PairingPeer? get() = peer
@@ -102,24 +126,38 @@ class PairingCoordinator(
     /** `true` only after the identity check passed; it is what opens the stream. */
     val isIdentityConfirmed: Boolean get() = identityConfirmed
 
-    /**
-     * `true` while the peer's frame subscription is in place. The diagnostics row
-     * reads it as «подписка на кадры»: before the bond the OS refuses that
-     * `CCCD` write, so a missing subscription is exactly what a stuck handshake
-     * looks like from this side.
-     */
+    /** `true` while the peer's frame subscription is in place. */
     val isLinkLive: Boolean get() = linkLive
 
+    /** `true` once the peer's `CCCD` write was accepted. */
+    val isSubscribed: Boolean get() = subscribed
+
+    /** The verdict this side serves, for the diagnostics row. */
+    val verdict: IdentityVerdict
+        get() = when (identityStatus) {
+            IdentityStatus.OK -> IdentityVerdict.Ok
+            IdentityStatus.PEER_IDENTITY_MISMATCH -> IdentityVerdict.PeerMismatch
+            IdentityStatus.VERSION_MISMATCH -> IdentityVerdict.VersionMismatch
+            else -> IdentityVerdict.Pending
+        }
+
+    /** The journal of the link: the last eight facts, for the screen and the copy button. */
+    fun events(): List<String> = events.lines().map { it.display() }
+
+    /** The same journal as one text, ready for the clipboard. */
+    fun eventsText(): String = events.text()
+
     /**
-     * Seconds since this handshake attempt began, or `null` when none is running.
+     * Seconds since the identity window opened, or `null` when none is running.
      *
      * The screen draws its spinner and its «Проверяем связь… N с» line from this
      * value, so a wait that is really happening is visible and an error state has
      * no progress at all.
      */
-    fun handshakeSeconds(nowMillis: Long): Long? {
-        if (!awaitingHello || identityConfirmed) return null
-        val startedAt = handshakeStartedAtMillis ?: return null
+    fun identitySeconds(nowMillis: Long): Long? {
+        if (identityConfirmed) return null
+        if (_state.value !is PairingState.CheckingIdentity) return null
+        val startedAt = identityStartedAtMillis ?: return null
         return (nowMillis - startedAt).coerceAtLeast(0L) / 1_000L
     }
 
@@ -205,29 +243,22 @@ class PairingCoordinator(
      * The address is the only fact the OS gives us. A record with another
      * address is a mismatch before any bond: this is another phone, and the
      * record stays untouched. With no record the rider still has to tap Pair.
-     *
-     * A new peer is a new attempt: every wait of the previous link is dropped.
-     * The one exception is a `Live` that arrived before this call — the two link
-     * facts are collected independently, so the handshake starts here instead of
-     * being lost.
      */
     fun onPeerConnected(peer: PairingPeer, bonded: Boolean, nowMillis: Long): List<Frame> {
         this.peer = peer
         peerBonded = bonded
-        identityConfirmed = false
-        helloSentAtMillis = null
-        handshakeStartedAtMillis = null
-        helloRepeated = false
-        awaitingHello = false
+        resetIdentity()
         val record = store.load()
-        _state.value = when {
-            record != null && !record.matchesAddress(peer.address) -> PairingState.IdentityMismatch(peer)
-            bonded -> PairingState.Bonded(peer)
-            else -> PairingState.Found(peer)
+        if (record != null && !record.matchesAddress(peer.address)) {
+            _state.value = PairingState.IdentityMismatch(peer)
+            return emptyList()
         }
-        if (linkLive && bonded && _state.value is PairingState.Bonded) {
-            return startHandshake(nowMillis)
+        if (bonded) {
+            _state.value = PairingState.CheckingIdentity(peer)
+            armIdentity(nowMillis)
+            return helloIfDue(nowMillis)
         }
+        _state.value = PairingState.Found(peer)
         return emptyList()
     }
 
@@ -248,14 +279,127 @@ class PairingCoordinator(
         if (!current.address.equals(peerAddress, ignoreCase = true)) return
         peerBonded = bond == PeerBond.BONDED
         _state.value = when (bond) {
-            PeerBond.BONDED -> PairingState.Bonded(current)
+            PeerBond.BONDED -> if (identityConfirmed) _state.value else PairingState.CheckingIdentity(current)
             PeerBond.BONDING -> PairingState.Bonding(current)
             PeerBond.NONE ->
-                if (_state.value is PairingState.Bonding || _state.value is PairingState.Bonded) {
+                if (_state.value is PairingState.Bonding || _state.value is PairingState.CheckingIdentity) {
                     PairingState.BondFailed(current)
                 } else {
                     PairingState.Found(current)
                 }
+        }
+    }
+
+    /**
+     * The OS reports `BOND_BONDED` for the connected phone (ADR-006 step 4).
+     *
+     * On this side the peer's subscription belongs to the peer, so a bond does not
+     * make the link live by itself — but it opens the identity window and, when an
+     * announcement already arrived before the bond, re-checks it with the bond in
+     * place. The returned value is the new answer of `IDENTITY`.
+     */
+    @Synchronized
+    fun onPeerBond(bonded: Boolean, nowMillis: Long): IdentityValue {
+        peerBonded = bonded
+        val current = peer
+        if (current == null) return identityValue()
+        if (!bonded) return identityValue()
+        if (_state.value !is PairingState.IdentityMismatch) {
+            if (!identityConfirmed) _state.value = PairingState.CheckingIdentity(current)
+            armIdentity(nowMillis)
+        }
+        return evaluate(current.address, nowMillis)
+    }
+
+    /**
+     * The peer wrote its `deviceId` into `ANNOUNCE` (ADR-006 step 4).
+     *
+     * This is the identity check itself: the `deviceId` and the address from the
+     * link against the record, a new record when there is none and the bond is in
+     * place, and the answer stored as the value of `IDENTITY`. The returned
+     * [IdentityValue] is exactly what the next read of that characteristic serves.
+     */
+    @Synchronized
+    fun onPeerAnnounce(announcement: PeerAnnouncement, address: String, nowMillis: Long): IdentityValue {
+        val current = peer ?: PairingPeer(address = address)
+        if (!current.address.equals(address, ignoreCase = true)) return identityValue()
+        lastAnnouncement = announcement
+        if (peer == null) peer = current
+        return evaluate(address, nowMillis)
+    }
+
+    /** The answer `primary` serves from `IDENTITY` right now. */
+    @Synchronized
+    fun identityValue(): IdentityValue = IdentityValue(
+        deviceId = localDeviceId.copyOf(),
+        status = identityStatus,
+        schemaMajor = IDENTITY_SCHEMA_MAJOR,
+    )
+
+    /** One read of `IDENTITY` was served; the diagnostics row counts them. */
+    @Synchronized
+    fun onIdentityServed() {
+        identityReads++
+    }
+
+    /**
+     * The peer's frame subscription changed (ADR-006).
+     *
+     * Identity does not depend on it: a subscription that never comes up after a
+     * confirmed identity is [PairingState.LinkUpNoData], never a failed check.
+     */
+    @Synchronized
+    fun onSubscriptionChanged(subscribed: Boolean, code: Int?) {
+        this.subscribed = subscribed
+        this.subscriptionFailure = code
+        linkLive = subscribed
+        val current = peer ?: return
+        if (!identityConfirmed) return
+        if (subscribed) {
+            if (_state.value is PairingState.LinkUpNoData) _state.value = PairingState.Connected(current)
+            return
+        }
+        if (code != null) _state.value = PairingState.LinkUpNoData(current, code)
+    }
+
+    /** The rider tapped «Повторить» in a diagnosis: a fresh identity window (R50). */
+    @Synchronized
+    fun restartIdentity(nowMillis: Long) {
+        val current = peer ?: return
+        if (identityConfirmed) return
+        if (_state.value is PairingState.IdentityMismatch) return
+        identityExpired = false
+        // A fresh window: the old one may already have run out, and a retry that
+        // kept the old start would report «Не отвечает» on the next tick.
+        identityStartedAtMillis = nowMillis
+        _state.value = PairingState.CheckingIdentity(current)
+    }
+
+    /**
+     * The identity clock (R43). The graph calls it while a link exists.
+     *
+     * The window covers the peer's write and its retry: one op window per allowed
+     * retry, then [PairingState.NoResponse]. Once identity is confirmed, the same
+     * window decides whether the missing subscription becomes
+     * [PairingState.LinkUpNoData] — the link is fine and only the frames are not.
+     */
+    @Synchronized
+    fun onTick(nowMillis: Long) {
+        val current = peer ?: return
+        val startedAt = identityStartedAtMillis
+        if (startedAt != null && !identityConfirmed && !identityExpired) {
+            val window = limits.identityOpTimeoutMillis * (limits.identityOpRetries + 1)
+            if (nowMillis - startedAt >= window) {
+                identityExpired = true
+                _state.value = PairingState.NoResponse(current)
+                return
+            }
+        }
+        val confirmedAt = identityCompletedAtMillis
+        if (identityConfirmed && !subscribed && confirmedAt != null &&
+            nowMillis - confirmedAt >= limits.identityOpTimeoutMillis
+        ) {
+            _state.value = PairingState.LinkUpNoData(current, subscriptionFailure)
         }
     }
 
@@ -273,132 +417,22 @@ class PairingCoordinator(
     )
 
     /**
-     * The link is live and encrypted: the peer subscribed to the frame
-     * characteristic, so `primary` introduces itself first (R43).
+     * The peer subscribed to the frame characteristic: the link is encrypted.
      *
-     * A `hello` of the current attempt that is already on the wire is not
-     * repeated: `Live` and `BOND_BONDED` arrive in either order, and both
-     * triggers must leave exactly one `hello` per attempt.
+     * It is deliberately not a trigger of anything identity-related — identity was
+     * decided by the write — and the session `hello` leaves here only after the
+     * check passed, so it can never be a gate.
      */
     fun onLinkLive(nowMillis: Long): List<Frame> {
         linkLive = true
-        if (peer == null) return emptyList()
-        if (identityConfirmed || helloSentAtMillis != null) return emptyList()
-        return startHandshake(nowMillis)
-    }
-
-    /**
-     * The OS reports `BOND_BONDED` for the connected phone (ADR-006 step 4).
-     *
-     * On this side the subscription belongs to the peer, so a bond does not make
-     * the link live by itself — but it does start the attempt: the deadline runs
-     * from here, so a peer that bonds and never subscribes ends in
-     * [PairingState.NoResponse] instead of a screen that waits forever. As soon
-     * as the peer's `CCCD` write arrives, `Live` sends the `hello`.
-     *
-     * An attempt that is already in flight is not restarted: the OS re-reports
-     * the bond state, and a second `hello` would break the protocol's
-     * one-per-five-seconds promise for nothing.
-     */
-    fun onBondReady(nowMillis: Long): List<Frame> {
-        val current = peer ?: return emptyList()
-        peerBonded = true
-        if (_state.value is PairingState.IdentityMismatch) return emptyList()
-        if (identityConfirmed) return emptyList()
-        if (!awaitingHello) {
-            handshakeStartedAtMillis = nowMillis
-            helloSentAtMillis = null
-            helloRepeated = false
-            awaitingHello = true
-        }
-        if (_state.value is PairingState.Found) _state.value = PairingState.Bonded(current)
-        if (!linkLive || helloSentAtMillis != null) return emptyList()
-        return startHandshake(nowMillis)
-    }
-
-    /**
-     * The rider tapped «Повторить» on a live link: one more `hello` and a fresh
-     * deadline (R50).
-     *
-     * A diagnosis that lives in the handshake — an unanswered `hello`, a peer
-     * that stopped answering — is not cured by waiting, and dropping the link
-     * from this side would leave the bars with nothing to reconnect to (story 5).
-     * One fresh `hello` is enough: the peer answers in kind when it is alive.
-     */
-    fun restartHandshake(nowMillis: Long): List<Frame> {
-        val current = peer ?: return emptyList()
-        if (identityConfirmed) return emptyList()
-        if (_state.value is PairingState.IdentityMismatch) return emptyList()
-        awaitingHello = false
-        _state.value = PairingState.Bonded(current)
-        return startHandshake(nowMillis)
-    }
-
-    /**
-     * The handshake clock (R43). The graph calls it while a link is live.
-     *
-     * Before [PairingLimits.handshakeRepeatMillis] nothing happens; then our
-     * `hello` is repeated once, and only if the protocol's hello limiter allows
-     * it (ADR-005: at most one `hello` per peer per five seconds). At
-     * [PairingLimits.handshakeTimeoutMillis] a still-silent peer becomes
-     * [PairingState.NoResponse], so the screen offers an action instead of
-     * "checking your phone…" forever.
-     *
-     * The deadline counts from the start of the attempt, which is the actual send
-     * when the link is live and the bond when it is not: a peer that bonds and
-     * never subscribes has to end in that explicit state too.
-     */
-    fun onTick(nowMillis: Long): List<Frame> {
-        if (!awaitingHello) return emptyList()
-        val startedAt = handshakeStartedAtMillis ?: return emptyList()
-        if (nowMillis - startedAt >= limits.handshakeTimeoutMillis) {
-            awaitingHello = false
-            val current = peer
-            if (current != null && !identityConfirmed) {
-                _state.value = PairingState.NoResponse(current)
-            }
-            return emptyList()
-        }
-        // Armed at the bond, but nothing has been sent yet: there is no link to
-        // repeat on, and the deadline above is the only clock that runs.
-        val sentAt = helloSentAtMillis ?: return emptyList()
-        if (!helloRepeated && nowMillis - sentAt >= limits.handshakeRepeatMillis) {
-            helloRepeated = true
-            if (!hellos.allow(nowMillis)) return emptyList()
-            helloSentAtMillis = nowMillis
-            helloSendCount++
-            return listOf(helloFrame())
-        }
-        return emptyList()
-    }
-
-    /**
-     * Fresh `hello` and a fresh deadline: the one place where a `hello` leaves,
-     * so the count in the diagnostics row is the number of frames really sent.
-     */
-    private fun startHandshake(nowMillis: Long): List<Frame> {
-        helloSentAtMillis = nowMillis
-        handshakeStartedAtMillis = nowMillis
-        helloRepeated = false
-        awaitingHello = true
-        helloSendCount++
-        // The first hello of a link is always sent: a reconnect may follow a
-        // drop inside five seconds, and a gate that stays shut is worse than the
-        // limiter. The limiter then decides whether the repeat is allowed.
-        hellos.allow(nowMillis)
-        return listOf(helloFrame())
+        return helloIfDue(nowMillis)
     }
 
     /** The link dropped: the gate closes and nothing is initiated by us (AD-10). */
     fun onPeerDisconnected(nowMillis: Long) {
         peer = null
         peerBonded = false
-        identityConfirmed = false
-        linkLive = false
-        helloSentAtMillis = null
-        handshakeStartedAtMillis = null
-        helloRepeated = false
-        awaitingHello = false
+        resetIdentity()
         if (_state.value != PairingState.Idle) {
             _state.value = PairingState.Searching(nowMillis)
         }
@@ -408,9 +442,12 @@ class PairingCoordinator(
      * A frame from the peer. Returns the answers to send; anything unrecognised
      * yields an empty list, because unknown frames are dropped before business
      * logic (ADR-005).
+     *
+     * `hello` is answered with an `ack` that reflects the identity verdict; it
+     * neither opens nor closes the link.
      */
     fun onFrame(frame: Frame, nowMillis: Long): List<Frame> = when (val payload = frame.payload) {
-        is HelloPayload -> onPeerHello(frame, payload, nowMillis)
+        is HelloPayload -> onPeerHello(frame, payload)
         else -> emptyList()
     }
 
@@ -434,60 +471,134 @@ class PairingCoordinator(
      * puts the screen back at the «Подключиться» step. Nothing is sent and
      * nothing restarts by itself — the next attempt begins only when the rider
      * taps Connect. The graph closes the link on this call, so a late `Live` or a
-     * late bond broadcast cannot resurrect the handshake either.
+     * late bond broadcast cannot resurrect the attempt either.
      */
+    @Synchronized
     fun forgetPair() {
         store.clear()
         peer = null
         peerBonded = false
-        identityConfirmed = false
-        linkLive = false
-        helloSentAtMillis = null
-        handshakeStartedAtMillis = null
-        helloRepeated = false
-        awaitingHello = false
+        resetIdentity()
         _state.value = PairingState.Idle
     }
 
-    private fun onPeerHello(frame: Frame, payload: HelloPayload, nowMillis: Long): List<Frame> {
-        if (payload.role != Role.COMPANION) return emptyList()
-        val current = peer ?: return emptyList()
-        // The schema range decides before identity does: a build that cannot be
-        // understood must not become a pair (ADR-005).
-        if (!speaksOurSchema(payload)) {
-            awaitingHello = false
-            _state.value = PairingState.VersionMismatch(current)
-            return listOf(ack(frame, AckStatus.VERSION_MISMATCH))
+    /**
+     * Compute the answer for [address] from the last announcement and the record.
+     *
+     * A record is created only here and only from a bonded peer: the same rule the
+     * hello-based check had, moved to the fact that actually arrives (ADR-006).
+     */
+    private fun evaluate(address: String, nowMillis: Long): IdentityValue {
+        val current = peer
+        val announcement = lastAnnouncement
+        if (current == null || announcement == null) {
+            return identityValue()
         }
-        awaitingHello = false
         val record = store.load()
-        val addressMatches = record == null || record.matchesAddress(current.address)
-        val deviceIdMatches = record == null || record.matchesCompanionDeviceId(payload.deviceId)
-        if (record != null && (!addressMatches || !deviceIdMatches)) {
-            // Another phone: ack(5), no record written, gate stays closed.
-            identityConfirmed = false
-            _state.value = PairingState.IdentityMismatch(current)
-            return listOf(ack(frame, AckStatus.PEER_IDENTITY_MISMATCH))
-        }
-        if (record == null) {
-            // The record is created from the current bonded peer, after the rider
-            // confirmed the bond in the system dialog (ADR-006).
-            if (!peerBonded) return emptyList()
+        val status = statusForAnnouncement(
+            announcement = announcement,
+            record = record,
+            address = address,
+            bonded = peerBonded,
+        )
+        if (status == IdentityStatus.OK && record == null && peerBonded) {
             store.save(
                 PairingRecord(
                     deviceIdPrimary = localDeviceId.copyOf(),
-                    deviceIdCompanion = payload.deviceId.copyOf(),
-                    peerAddress = current.address,
+                    deviceIdCompanion = announcement.deviceId.copyOf(),
+                    peerAddress = address,
                     pairedAtMillis = nowMillis,
                 ),
             )
         }
-        identityConfirmed = true
-        _state.value = PairingState.Connected(current)
+        identityStatus = status
+        when (status) {
+            IdentityStatus.OK -> {
+                identityConfirmed = true
+                identityCompletedAtMillis = nowMillis
+                identityStartedAtMillis = null
+                identityExpired = false
+                events.record(LinkEvent(LinkEventKind.IDENTITY, ok = true), nowMillis)
+                _state.value = PairingState.Connected(current)
+            }
+
+            IdentityStatus.PEER_IDENTITY_MISMATCH -> {
+                identityConfirmed = false
+                identityCompletedAtMillis = null
+                events.record(
+                    LinkEvent(LinkEventKind.IDENTITY, ok = false, code = status),
+                    nowMillis,
+                )
+                _state.value = PairingState.IdentityMismatch(current)
+            }
+
+            IdentityStatus.VERSION_MISMATCH -> {
+                identityConfirmed = false
+                identityCompletedAtMillis = null
+                events.record(
+                    LinkEvent(LinkEventKind.IDENTITY, ok = false, code = status),
+                    nowMillis,
+                )
+                _state.value = PairingState.VersionMismatch(current)
+            }
+
+            // PENDING: no bond yet, or no announcement. The window keeps running.
+            else -> Unit
+        }
+        return identityValue()
+    }
+
+    private fun armIdentity(nowMillis: Long) {
+        if (identityStartedAtMillis == null) identityStartedAtMillis = nowMillis
+    }
+
+    private fun resetIdentity() {
+        identityConfirmed = false
+        linkLive = false
+        subscribed = false
+        subscriptionFailure = null
+        lastAnnouncement = null
+        identityStatus = IdentityStatus.PENDING
+        identityStartedAtMillis = null
+        identityCompletedAtMillis = null
+        identityExpired = false
+        helloSentForLink = false
+        identityReads = 0
+    }
+
+    /** The session `hello`: one per link, sent only after the identity is confirmed. */
+    private fun helloIfDue(nowMillis: Long): List<Frame> {
+        if (!identityConfirmed || !linkLive || helloSentForLink) return emptyList()
+        if (!hellos.allow(nowMillis)) return emptyList()
+        helloSentForLink = true
+        helloSendCount++
+        return listOf(helloFrame())
+    }
+
+    private fun onPeerHello(frame: Frame, payload: HelloPayload): List<Frame> {
+        if (payload.role != Role.COMPANION) return emptyList()
+        if (peer == null) return emptyList()
+        // The schema range decides before identity does: a build that cannot be
+        // understood must not become a pair (ADR-005).
+        if (!speaksOurSchema(payload)) {
+            if (!identityConfirmed) {
+                identityStatus = IdentityStatus.VERSION_MISMATCH
+                peer?.let { _state.value = PairingState.VersionMismatch(it) }
+            }
+            return listOf(ack(frame, AckStatus.VERSION_MISMATCH))
+        }
         // A `hello` is answered every time it is valid, including a repeat after
-        // the peer's own «Повторить» on an already open link: silence here is
-        // exactly the six-second dead end the rider reported (R43).
-        return listOf(ack(frame, AckStatus.OK))
+        // the peer's «Повторить» on an already open link: silence here would look
+        // like a dead peer even though the write path works (R43).
+        return listOf(ack(frame, ackStatus()))
+    }
+
+    /** The `ack` status that matches the verdict this side serves. */
+    private fun ackStatus(): Int = when (identityStatus) {
+        IdentityStatus.OK -> AckStatus.OK
+        IdentityStatus.PEER_IDENTITY_MISMATCH -> AckStatus.PEER_IDENTITY_MISMATCH
+        IdentityStatus.VERSION_MISMATCH -> AckStatus.VERSION_MISMATCH
+        else -> AckStatus.NOT_READY
     }
 
     /** Is the companion's `hello` range inside schema major 2 (ADR-005)? */
@@ -521,7 +632,7 @@ class PairingCoordinator(
  * The list is the one ADR-006 gives: `telemetry`, `position`, `notification`,
  * `icon`, `media_metadata`. The icon is gated because it is part of a
  * notification: it reveals which app spoke and what is happening on the phone.
- * Everything else is control and must pass, or the handshake could not complete.
+ * Everything else is control and must pass, or the gate could never be opened.
  */
 private fun FrameType.carriesData(): Boolean = when (this) {
     FrameType.TELEMETRY,

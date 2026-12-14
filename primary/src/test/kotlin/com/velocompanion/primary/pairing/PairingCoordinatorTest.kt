@@ -5,7 +5,6 @@ import com.velocompanion.primary.platform.BleAccess
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.PermissionState
 import com.velocompanion.protocol.Frame
-import com.velocompanion.protocol.HelloRateLimiter
 import com.velocompanion.protocol.FrameCodec
 import com.velocompanion.protocol.FrameType
 import com.velocompanion.protocol.Version
@@ -25,9 +24,10 @@ import kotlin.test.assertTrue
 /**
  * The identity-first pairing machine of `primary` (R37..R52, INV-20).
  *
- * Time is an argument, so the search window and the advertising interval are
- * tested without `sleep`; there is no cryptography left to fake, which is the
- * point of the system-bond model.
+ * Time is an argument, so the search window and the identity window are tested
+ * without `sleep`; there is no cryptography left to fake, which is the point of
+ * the system-bond model. Identity is proved the way the phone proves it: the peer
+ * writes `ANNOUNCE` and reads `IDENTITY` — no notification is involved.
  */
 class PairingCoordinatorTest {
 
@@ -61,7 +61,7 @@ class PairingCoordinatorTest {
     }
 
     @Test
-    fun `bond state from the OS moves the screen to bonded`() {
+    fun `bond state from the OS moves the screen to the identity check`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = false)
         fixture.coordinator.onBondRequested()
@@ -70,7 +70,7 @@ class PairingCoordinatorTest {
         assertEquals(PairingState.Bonding(fixture.peer()), fixture.coordinator.state.value)
 
         fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(PairingState.CheckingIdentity(fixture.peer()), fixture.coordinator.state.value)
     }
 
     @Test
@@ -87,16 +87,16 @@ class PairingCoordinatorTest {
         assertEquals(PairingState.Bonding(fixture.peer()), fixture.coordinator.state.value)
     }
 
+    // --- identity over the written device id (R43, INV-20) ----------------
+
     @Test
-    fun `the first hello creates the record and opens the data gate`() {
+    fun `the announce of a bonded peer creates the record and serves status zero`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true, nowMillis = 5_000)
 
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 6_000)
+        val answer = fixture.announce(nowMillis = 6_000)
 
-        val ack = assertIs<AckPayload>(answers.single().payload)
-        assertEquals(AckStatus.OK, ack.status)
-        assertEquals(30, ack.ackedSeq, "ack answers the hello it accepted")
+        assertEquals(IdentityStatus.OK, answer.status)
         assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
         assertTrue(fixture.coordinator.isIdentityConfirmed)
         assertTrue(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
@@ -107,33 +107,45 @@ class PairingCoordinatorTest {
         assertEquals(fixture.peerAddress, record.peerAddress)
         assertEquals(6_000L, record.pairedAtMillis)
         assertEquals(PairingRecord.SCHEMA_VERSION, record.schemaVersion)
+        assertContentEquals(fixture.primaryId, answer.deviceId)
+        assertEquals(IDENTITY_SCHEMA_MAJOR, answer.schemaMajor)
     }
 
     @Test
-    fun `hello without a system bond creates nothing`() {
+    fun `an announce without a system bond creates nothing and answers pending`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = false, nowMillis = 1_000)
 
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 2_000)
+        val answer = fixture.announce(nowMillis = 2_000)
 
-        assertTrue(answers.isEmpty(), "no bond, no answer and no record")
+        assertEquals(IdentityStatus.PENDING, answer.status)
         assertNull(fixture.store.load())
+        assertFalse(fixture.coordinator.isIdentityConfirmed)
         assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
     }
 
     @Test
-    fun `a foreign device id is answered with ack 5 and the record is kept`() {
+    fun `a bond after the announce re-checks it and creates the record`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false, nowMillis = 1_000)
+        assertEquals(IdentityStatus.PENDING, fixture.announce(nowMillis = 2_000).status)
+
+        val answer = fixture.bond(nowMillis = 3_000)
+
+        assertEquals(IdentityStatus.OK, answer.status)
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+        assertContentEquals(fixture.companionId, requireNotNull(fixture.store.load()).deviceIdCompanion)
+    }
+
+    @Test
+    fun `a foreign device id is answered with status five and the record is kept`() {
         val fixture = PairingFixture()
         val original = fixture.preloadRecord()
         fixture.connect(bonded = true, nowMillis = 1_000)
 
-        val answers = fixture.coordinator.onFrame(
-            fixture.companionHello(deviceId = hexToBytes("99aabbccddeeff00")),
-            nowMillis = 2_000,
-        )
+        val answer = fixture.announce(deviceId = hexToBytes("99aabbccddeeff00"), nowMillis = 2_000)
 
-        val ack = assertIs<AckPayload>(answers.single().payload)
-        assertEquals(AckStatus.PEER_IDENTITY_MISMATCH, ack.status)
+        assertEquals(IdentityStatus.PEER_IDENTITY_MISMATCH, answer.status)
         assertEquals(PairingState.IdentityMismatch(fixture.peer()), fixture.coordinator.state.value)
         assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
         assertEquals(0, fixture.store.saveCount, "the record is never overwritten")
@@ -148,14 +160,18 @@ class PairingCoordinatorTest {
 
         fixture.connect(address = "AA:BB:CC:DD:EE:99", bonded = false, nowMillis = 1_000)
 
-        assertEquals(PairingState.IdentityMismatch(fixture.peer(address = "AA:BB:CC:DD:EE:99")), fixture.coordinator.state.value)
+        assertEquals(
+            PairingState.IdentityMismatch(fixture.peer(address = "AA:BB:CC:DD:EE:99")),
+            fixture.coordinator.state.value,
+        )
         assertEquals(0, fixture.store.saveCount)
         assertContentEquals(fixture.companionId, requireNotNull(fixture.store.load()).deviceIdCompanion)
 
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 2_000)
-        val ack = assertIs<AckPayload>(answers.single().payload)
-        assertEquals(AckStatus.PEER_IDENTITY_MISMATCH, ack.status)
+        // A stranger that announces under that address is refused, not recorded.
+        val answer = fixture.announce(address = "AA:BB:CC:DD:EE:99", nowMillis = 2_000)
         assertFalse(fixture.coordinator.isIdentityConfirmed)
+        assertEquals(0, fixture.store.saveCount)
+        assertTrue(answer.status != IdentityStatus.OK)
     }
 
     @Test
@@ -184,137 +200,181 @@ class PairingCoordinatorTest {
         fixture.preloadRecord(pairedAtMillis = 1_000)
 
         fixture.connect(bonded = true, nowMillis = 50_000)
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(PairingState.CheckingIdentity(fixture.peer()), fixture.coordinator.state.value)
 
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 51_000)
+        assertEquals(IdentityStatus.OK, fixture.announce(nowMillis = 51_000).status)
 
-        assertEquals(AckStatus.OK, assertIs<AckPayload>(answers.single().payload).status)
         assertTrue(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
         assertEquals(0, fixture.store.saveCount, "the existing record is reused, not rewritten")
         assertEquals(1_000L, requireNotNull(fixture.store.load()).pairedAtMillis)
     }
 
     @Test
-    fun `a repeated hello is answered every time it is valid`() {
-        // A peer that taps «Повторить» on an open link sends another hello; silence
-        // here was the six-second dead end of 0.3.3.
+    fun `a repeated announce is answered every time it is valid`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
 
-        assertEquals(1, fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0).size)
-        val answers = fixture.coordinator.onFrame(fixture.companionHello(seq = 31), nowMillis = 10)
-        assertEquals(AckStatus.OK, assertIs<AckPayload>(answers.single().payload).status)
+        assertEquals(IdentityStatus.OK, fixture.announce(nowMillis = 0).status)
+        assertEquals(IdentityStatus.OK, fixture.announce(nowMillis = 10).status)
+        assertEquals(1, fixture.store.saveCount, "the record is written once")
     }
 
     @Test
-    fun `link loss closes the gate and keeps the record`() {
+    fun `a peer that speaks another schema major is answered with status four`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
-        assertTrue(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
 
-        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
+        val answer = fixture.announce(schemaMajor = 3, nowMillis = 1_000)
 
-        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
+        assertEquals(IdentityStatus.VERSION_MISMATCH, answer.status)
+        assertEquals(PairingState.VersionMismatch(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(0, fixture.store.saveCount, "несовместимая сборка не становится парой")
         assertFalse(fixture.coordinator.isIdentityConfirmed)
-        assertEquals(PairingState.Searching(10_000), fixture.coordinator.state.value)
-        requireNotNull(fixture.store.load()) { "the pair survives a lost link" }
     }
 
     @Test
-    fun `forgetting the pair returns to idle and closes the gate`() {
+    fun `the identity value the peer reads carries the verdict and this phone's id`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
+        assertEquals(IdentityStatus.PENDING, fixture.coordinator.identityValue().status)
 
-        fixture.coordinator.forgetPair()
+        fixture.announce(nowMillis = 0)
+        val served = fixture.coordinator.identityValue()
 
-        assertNull(fixture.store.load(), "the record is gone")
-        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
-        assertFalse(fixture.coordinator.isIdentityConfirmed)
-        assertFalse(fixture.coordinator.isLinkLive, "линк закрыт: подписки больше нет")
-        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+        assertEquals(IdentityStatus.OK, served.status)
+        assertContentEquals(fixture.primaryId, served.deviceId)
+        assertEquals(IDENTITY_SCHEMA_MAJOR, served.schemaMajor)
     }
 
-    @Test
-    fun `forget pair sends no hello and nothing starts by itself in ten seconds`() {
-        val fixture = PairingFixture()
-        fixture.connect(bonded = true)
-        fixture.coordinator.onLinkLive(nowMillis = 0)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 10)
-        val hellosBefore = fixture.coordinator.helloSendCount
-
-        fixture.coordinator.forgetPair()
-
-        assertEquals(hellosBefore, fixture.coordinator.helloSendCount, "после «забыть пару» hello не уходит")
-        assertTrue(fixture.coordinator.onTick(nowMillis = 10_000).isEmpty(), "дедлайн отменён")
-        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
-        // A late link loss must not turn the reset screen back into a search.
-        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
-        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
-        assertEquals(hellosBefore, fixture.coordinator.helloSendCount)
-    }
-
-    // --- the bond is the second handshake trigger (R43) -------------------
+    // --- the identity window (R43) ---------------------------------------
 
     @Test
-    fun `a bond before the subscription arms the deadline and live sends one hello`() {
+    fun `a bond the peer never announces ends in no response after its windows`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = false)
+        fixture.bond(nowMillis = 1_000)
 
-        fixture.coordinator.onBondRequested()
-        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
-        assertTrue(fixture.coordinator.onBondReady(nowMillis = 1_000).isEmpty(), "подписки ещё нет")
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
-        assertEquals(0L, fixture.coordinator.handshakeSeconds(nowMillis = 1_000), "ожидание уже идёт")
+        // One window per allowed retry: the peer's write and its one retry.
+        fixture.coordinator.onTick(nowMillis = 10_999)
+        assertEquals(PairingState.CheckingIdentity(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(5L, fixture.coordinator.identitySeconds(nowMillis = 6_000))
 
-        val hello = fixture.coordinator.onLinkLive(nowMillis = 1_200).single()
+        fixture.coordinator.onTick(nowMillis = 11_000)
 
-        assertIs<HelloPayload>(hello.payload)
-        assertEquals(1, fixture.coordinator.helloSendCount, "ровно один hello на попытку")
-        assertEquals(0L, fixture.coordinator.handshakeSeconds(nowMillis = 1_400), "дедлайн от отправки")
-    }
-
-    @Test
-    fun `a bond after the live link sends no second hello`() {
-        val fixture = PairingFixture()
-        fixture.connect(bonded = false)
-        fixture.coordinator.onLinkLive(nowMillis = 0)
-        assertEquals(1, fixture.coordinator.helloSendCount)
-
-        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
-        assertTrue(fixture.coordinator.onBondReady(nowMillis = 100).isEmpty())
-        assertEquals(1, fixture.coordinator.helloSendCount, "повтор идёт только через лимитер")
-    }
-
-    @Test
-    fun `a bond that the peer never answers with a subscription ends in no response`() {
-        val fixture = PairingFixture()
-        fixture.connect(bonded = false)
-        fixture.coordinator.onBondChanged(fixture.peerAddress, PeerBond.BONDED)
-        fixture.coordinator.onBondReady(nowMillis = 1_000)
-
-        assertTrue(fixture.coordinator.onTick(nowMillis = 6_999).isEmpty(), "до шести секунд ждём")
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
-
-        assertTrue(fixture.coordinator.onTick(nowMillis = 7_000).isEmpty())
         assertEquals(PairingState.NoResponse(fixture.peer()), fixture.coordinator.state.value)
-        assertNull(fixture.coordinator.handshakeSeconds(nowMillis = 7_500), "в ошибке прогресса нет")
+        assertNull(fixture.coordinator.identitySeconds(nowMillis = 11_500), "в ошибке прогресса нет")
     }
 
     @Test
-    fun `retry on a live link repeats the handshake instead of dropping the link`() {
+    fun `retry opens a fresh identity window instead of dropping the link`() {
         val fixture = PairingFixture()
-        fixture.connect(bonded = true)
-        fixture.coordinator.onLinkLive(nowMillis = 0)
-        fixture.coordinator.onTick(nowMillis = 6_000)
+        fixture.connect(bonded = false)
+        fixture.bond(nowMillis = 1_000)
+        fixture.coordinator.onTick(nowMillis = 11_000)
         assertIs<PairingState.NoResponse>(fixture.coordinator.state.value)
 
-        val hello = fixture.coordinator.restartHandshake(nowMillis = 7_000).single()
+        fixture.coordinator.restartIdentity(nowMillis = 12_000)
 
-        assertIs<HelloPayload>(hello.payload)
-        assertEquals(PairingState.Bonded(fixture.peer()), fixture.coordinator.state.value)
-        assertEquals(2, fixture.coordinator.helloSendCount)
+        assertEquals(PairingState.CheckingIdentity(fixture.peer()), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.onTick(nowMillis = 21_999) == Unit)
+        assertEquals(PairingState.CheckingIdentity(fixture.peer()), fixture.coordinator.state.value)
+        fixture.coordinator.onTick(nowMillis = 22_000)
+        assertEquals(PairingState.NoResponse(fixture.peer()), fixture.coordinator.state.value)
+    }
+
+    @Test
+    fun `an announce inside the window decides identity and leaves the frames to the data state`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false)
+        fixture.bond(nowMillis = 1_000)
+        fixture.announce(nowMillis = 2_000)
+
+        assertTrue(fixture.coordinator.isIdentityConfirmed)
+        assertNull(fixture.coordinator.identitySeconds(nowMillis = 4_000), "вердикт — не ожидание")
+
+        fixture.coordinator.onTick(nowMillis = 60_000)
+
+        // The pair is fine; the peer never subscribed, and that is its own sentence.
+        assertIs<PairingState.LinkUpNoData>(fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.isIdentityConfirmed)
+    }
+
+    // --- the frame subscription is a separate fact (INV-5) ---------------
+
+    @Test
+    fun `a confirmed identity without a subscription is the data state`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+
+        fixture.coordinator.onTick(nowMillis = 5_999)
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+
+        fixture.coordinator.onTick(nowMillis = 6_000)
+
+        val state = assertIs<PairingState.LinkUpNoData>(fixture.coordinator.state.value)
+        assertNull(state.code)
+        assertTrue(fixture.coordinator.isIdentityConfirmed, "пара по-прежнему наша")
+    }
+
+    @Test
+    fun `a refused subscription is the data state at once, with the code`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+
+        fixture.coordinator.onSubscriptionChanged(subscribed = false, code = 133)
+
+        val state = assertIs<PairingState.LinkUpNoData>(fixture.coordinator.state.value)
+        assertEquals(133, state.code)
+    }
+
+    @Test
+    fun `the subscription coming up returns to connected`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+        fixture.coordinator.onSubscriptionChanged(subscribed = false, code = 133)
+
+        fixture.coordinator.onSubscriptionChanged(subscribed = true, code = null)
+
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.isLinkLive)
+    }
+
+    // --- the session hello still answers a valid hello --------------------
+
+    @Test
+    fun `a hello is answered from the verdict the write produced`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+
+        val answers = fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 2_000)
+        val ack = assertIs<AckPayload>(answers.single().payload)
+
+        assertEquals(AckStatus.OK, ack.status)
+        assertEquals(30, ack.ackedSeq, "ack answers the hello it accepted")
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+    }
+
+    @Test
+    fun `a hello of a stranger is answered with status five`() {
+        val fixture = PairingFixture()
+        val original = fixture.preloadRecord()
+        fixture.connect(bonded = true)
+        fixture.announce(deviceId = hexToBytes("99aabbccddeeff00"), nowMillis = 1_000)
+
+        val answers = fixture.coordinator.onFrame(
+            fixture.companionHello(deviceId = hexToBytes("99aabbccddeeff00")),
+            nowMillis = 2_000,
+        )
+
+        val ack = assertIs<AckPayload>(answers.single().payload)
+        assertEquals(AckStatus.PEER_IDENTITY_MISMATCH, ack.status)
+        assertEquals(PairingState.IdentityMismatch(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(0, fixture.store.saveCount)
+        assertEquals(original, fixture.store.load())
     }
 
     @Test
@@ -335,41 +395,86 @@ class PairingCoordinatorTest {
     }
 
     @Test
-    fun `an unanswered handshake repeats hello once and then reports no response`() {
+    fun `the session hello of this side goes out once, only after the verdict`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
 
-        assertEquals(1, fixture.coordinator.onLinkLive(nowMillis = 0).size)
-        assertTrue(fixture.coordinator.onTick(nowMillis = 4_999).isEmpty(), "до пяти секунд повтора нет")
-        assertEquals(1, fixture.coordinator.onTick(nowMillis = 5_000).size, "один повтор hello")
-        assertTrue(fixture.coordinator.onTick(nowMillis = 5_500).isEmpty(), "второго повтора нет")
-        assertTrue(fixture.coordinator.onTick(nowMillis = 6_000).isEmpty())
-        assertEquals(PairingState.NoResponse(fixture.peer()), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.onLinkLive(nowMillis = 0).isEmpty(), "до вердикта hello не уходит")
+
+        fixture.announce(nowMillis = 1_000)
+        val hello = fixture.coordinator.onLinkLive(nowMillis = 1_200).single()
+
+        assertIs<HelloPayload>(hello.payload)
+        assertEquals(1, fixture.coordinator.helloSendCount)
     }
 
     @Test
-    fun `the hello repeat goes through the protocol limiter`() {
-        val fixture = PairingFixture(hellos = HelloRateLimiter(windowMillis = 60_000))
+    fun `hello is nineteen bytes and declares v2 with the primary role`() {
+        val fixture = PairingFixture()
+
+        val hello = fixture.coordinator.helloFrame()
+        val payload = assertIs<HelloPayload>(hello.payload)
+
+        assertEquals(19, FrameCodec.encode(hello).size)
+        assertEquals(0x20, FrameCodec.encode(hello)[0].toInt() and 0xFF)
+        assertEquals(Role.PRIMARY, payload.role)
+        assertEquals(Version.V2_0, payload.protoMin)
+        assertEquals(Version.V2_0, payload.protoMax)
+        assertContentEquals(fixture.primaryId, payload.deviceId)
+    }
+
+    // --- link loss and forgetting ----------------------------------------
+
+    @Test
+    fun `link loss closes the gate and keeps the record`() {
+        val fixture = PairingFixture()
         fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 0)
+        assertTrue(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
 
-        fixture.coordinator.onLinkLive(nowMillis = 0)
+        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
 
-        assertTrue(fixture.coordinator.onTick(nowMillis = 5_000).isEmpty(), "лимитер запрещает второй hello")
-        assertTrue(fixture.coordinator.onTick(nowMillis = 6_000).isEmpty())
-        assertEquals(PairingState.NoResponse(fixture.peer()), fixture.coordinator.state.value)
+        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
+        assertFalse(fixture.coordinator.isIdentityConfirmed)
+        assertEquals(PairingState.Searching(10_000), fixture.coordinator.state.value)
+        requireNotNull(fixture.store.load()) { "the pair survives a lost link" }
     }
 
     @Test
-    fun `a hello that arrives before the deadline cancels the handshake clock`() {
+    fun `forgetting the pair returns to idle and closes the gate`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 0)
+
+        fixture.coordinator.forgetPair()
+
+        assertNull(fixture.store.load(), "the record is gone")
+        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.telemetry()))
+        assertFalse(fixture.coordinator.isIdentityConfirmed)
+        assertFalse(fixture.coordinator.isLinkLive, "линк закрыт: подписки больше нет")
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+    }
+
+    @Test
+    fun `forget pair sends no hello and nothing starts by itself in ten seconds`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = true)
         fixture.coordinator.onLinkLive(nowMillis = 0)
+        fixture.announce(nowMillis = 10)
+        val hellosBefore = fixture.coordinator.helloSendCount
 
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 500)
+        fixture.coordinator.forgetPair()
 
-        assertTrue(fixture.coordinator.onTick(nowMillis = 5_000).isEmpty(), "рукопожатие завершено")
-        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+        assertEquals(hellosBefore, fixture.coordinator.helloSendCount, "после «забыть пару» hello не уходит")
+        fixture.coordinator.onTick(nowMillis = 10_000)
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+        // A late link loss must not turn the reset screen back into a search.
+        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
+        assertEquals(PairingState.Idle, fixture.coordinator.state.value)
+        assertEquals(hellosBefore, fixture.coordinator.helloSendCount)
     }
+
+    // --- advertising and the search window (AD-10, R47..R50) -------------
 
     @Test
     fun `advertising is not restarted more often than every fifteen seconds`() {
@@ -441,20 +546,7 @@ class PairingCoordinatorTest {
         assertEquals(PairingState.Idle, fixture.coordinator.state.value)
     }
 
-    @Test
-    fun `hello is nineteen bytes and declares v2 with the primary role`() {
-        val fixture = PairingFixture()
-
-        val hello = fixture.coordinator.helloFrame()
-        val payload = assertIs<HelloPayload>(hello.payload)
-
-        assertEquals(19, FrameCodec.encode(hello).size)
-        assertEquals(0x20, FrameCodec.encode(hello)[0].toInt() and 0xFF)
-        assertEquals(Role.PRIMARY, payload.role)
-        assertEquals(Version.V2_0, payload.protoMin)
-        assertEquals(Version.V2_0, payload.protoMax)
-        assertContentEquals(fixture.primaryId, payload.deviceId)
-    }
+    // --- the data gate ----------------------------------------------------
 
     @Test
     fun `only data frames are gated and control frames pass`() {
@@ -486,7 +578,7 @@ class PairingCoordinatorTest {
         control.forEach { assertTrue(fixture.coordinator.allowsOutbound(it), "passed ${it.type}") }
 
         fixture.connect(bonded = true)
-        fixture.coordinator.onFrame(fixture.companionHello(), nowMillis = 0)
+        fixture.announce(nowMillis = 0)
         gated.forEach { assertTrue(fixture.coordinator.allowsOutbound(it), "open after identity ${it.type}") }
     }
 

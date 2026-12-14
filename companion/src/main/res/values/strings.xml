@@ -31,8 +31,10 @@
     <string name="notice_checking_connection">Сопряжено. Проверяем связь…</string>
     <string name="notice_checking_connection_seconds">Сопряжено. Проверяем связь… %1$d с</string>
     <string name="notice_bond_missing">Система потеряла спаривание с %1$s. Сопрягите телефоны заново на основном телефоне.</string>
-    <string name="notice_no_response">Не отвечает: %1$s не ответил на рукопожатие. Связь есть, проверка не прошла — нажмите «Повторить» или «Забыть пару».</string>
+    <string name="notice_no_response">Не отвечает: %1$s не ответил на проверку. Связь есть, ответа нет — нажмите «Повторить» или «Забыть пару».</string>
     <string name="notice_connected">Подключено: %1$s</string>
+    <string name="notice_link_up_no_data">Связь есть, но данные не идут: %1$s не принял подписку на кадры. Нажмите «Повторить подписку».</string>
+    <string name="notice_link_up_no_data_code">Связь есть, но данные не идут: %1$s отказал в подписке на кадры (код %2$d). Нажмите «Повторить подписку».</string>
     <string name="notice_foreign_peer">Это другой телефон, а не ваша пара (%1$s). Данные поездки ему не пойдут.</string>
     <string name="notice_version_mismatch">Версии приложений несовместимы. Обновите приложение на обоих телефонах.</string>
     <string name="peer_unnamed">основной телефон</string>
@@ -43,7 +45,10 @@
     <string name="action_open_bluetooth_settings">Открыть настройки Bluetooth</string>
     <string name="action_connect">Подключиться</string>
     <string name="action_retry">Повторить</string>
+    <string name="action_resubscribe">Повторить подписку</string>
     <string name="action_forget_pair">Забыть пару</string>
+    <string name="action_copy_log">Скопировать журнал</string>
+    <string name="action_log_copied">Журнал скопирован</string>
 
     <!-- Диагностика: свёрнутая строка фактов, без logcat и без диалогов (INV-5). -->
     <string name="diagnostics_toggle">Диагностика</string>
@@ -51,7 +56,8 @@
     <string name="diag_bluetooth">Bluetooth</string>
     <string name="diag_permissions">Разрешения</string>
     <string name="diag_search">Поиск</string>
-    <string name="diag_handshake">Рукопожатие</string>
+    <string name="diag_identity">Identity</string>
+    <string name="diag_events">Журнал событий</string>
     <string name="diag_address">Адрес пары</string>
     <string name="diag_error">Код последней ошибки</string>
     <string name="diag_bluetooth_on">включён</string>

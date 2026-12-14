@@ -1,18 +1,18 @@
 package com.velocompanion.companion.pairing
 
+import com.velocompanion.companion.link.LinkEventLog
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.HelloRateLimiter
 import com.velocompanion.protocol.Version
-import com.velocompanion.protocol.payload.AckPayload
-import com.velocompanion.protocol.payload.AckStatus
 import com.velocompanion.protocol.payload.HelloPayload
 import com.velocompanion.protocol.payload.Role
 
 /**
  * Fakes of the bond-only pairing flow for the JVM tests: the record store in
- * memory and a "primary" that builds the two frames the client ever answers to.
+ * memory and a "primary" that answers the identity exchange the way the real
+ * server does.
  *
- * None of them touches Android: the search window, the identity check and the
+ * None of them touches Android: the search window, the identity verdict and the
  * data gate are verified without an emulator (ADR-014). There is no PIN, no key
  * and no proof here, because there is none in the model.
  */
@@ -62,8 +62,8 @@ internal class FakePairingRecordStore : PairingRecordStore {
 }
 
 /**
- * The primary phone as the client sees it: a peer on the link and the two frames
- * that matter — `hello` with an identity and an `ack` for a given `seq`.
+ * The primary phone as the client sees it: a peer on the link, the `IDENTITY`
+ * value it serves and the `hello` frame it may still send for schema negotiation.
  */
 internal class FakePrimarySide(
     val primaryId: ByteArray = hexToBytes("0102030405060708"),
@@ -74,6 +74,13 @@ internal class FakePrimarySide(
 
     fun peer(address: String = this.address, name: String = this.name): PairingPeer =
         PairingPeer(address = address, name = name)
+
+    /** The bytes `primary` serves from `IDENTITY`. */
+    fun identity(
+        status: Int = IdentityStatus.OK,
+        deviceId: ByteArray = primaryId,
+        schemaMajor: Int = IDENTITY_SCHEMA_MAJOR,
+    ): ByteArray = IdentityPayload.encode(deviceId = deviceId, status = status, schemaMajor = schemaMajor)
 
     fun hello(
         deviceId: ByteArray = primaryId,
@@ -92,19 +99,15 @@ internal class FakePrimarySide(
             appVersion = 1,
         ),
     )
-
-    fun ack(ackedSeq: Int, status: Int, seq: Int = 42): Frame = Frame(
-        seq = seq,
-        payload = AckPayload(ackedSeq = ackedSeq, status = status),
-    )
 }
 
-/** One side of the link under test: the client, the store and the fake primary. */
+/** One side of the link under test: the client, the store, the journal and the fake primary. */
 internal class PairingClientFixture(
     val store: FakePairingRecordStore = FakePairingRecordStore(),
     val primary: FakePrimarySide = FakePrimarySide(),
     limits: PairingLimits = PairingLimits(),
     hellos: HelloRateLimiter = HelloRateLimiter(),
+    val events: LinkEventLog = LinkEventLog(),
 ) {
 
     val client = PairingClient(
@@ -112,6 +115,7 @@ internal class PairingClientFixture(
         store = store,
         limits = limits,
         hellos = hellos,
+        events = events,
     )
 
     /** The rider tapped Connect. */
@@ -120,7 +124,7 @@ internal class PairingClientFixture(
         return this
     }
 
-    /** The GATT link to the primary is up; [bonded] mirrors the OS bond state. */
+    /** The GATT link to the primary is up, bonded or not; chainable. */
     fun found(
         address: String = primary.address,
         bonded: Boolean = false,
@@ -130,16 +134,29 @@ internal class PairingClientFixture(
         return this
     }
 
-    /** The subscription went through: the `hello` this side sends. */
-    fun live(nowMillis: Long = 0L): Frame = client.onLinkLive(nowMillis).single()
+    /** The subscription went through: the session `hello`, if identity is already confirmed. */
+    fun live(nowMillis: Long = 0L): List<Frame> = client.onLinkLive(nowMillis)
 
-    /** Search, find and open the link in the order the graph does it. */
-    fun bondAndConnect(address: String = primary.address): PairingClientFixture {
-        searching()
-        found(address = address, bonded = true)
-        val hello = live()
-        client.onFrame(primary.hello(), nowMillis = 10L)
-        client.onFrame(primary.ack(hello.seq, AckStatus.OK), nowMillis = 20L)
+    /**
+     * Answer the identity operation the model is waiting for, as the transport
+     * would: the announce write succeeded, then the read returned [identity].
+     */
+    fun answerIdentity(
+        identity: ByteArray = primary.identity(),
+        nowMillis: Long = 10L,
+    ): List<IdentityStep> {
+        client.onAnnounceWritten(GATT_SUCCESS, nowMillis)
+        return client.onIdentityRead(identity, GATT_SUCCESS, nowMillis)
+    }
+
+    /** A bond that already exists at start, walked through to `Connected`. */
+    fun bondAndConnect(
+        address: String = primary.address,
+        nowMillis: Long = 0L,
+    ): PairingClientFixture {
+        searching(nowMillis)
+        found(address = address, bonded = true, nowMillis = nowMillis)
+        answerIdentity(nowMillis = nowMillis + 10)
         return this
     }
 
