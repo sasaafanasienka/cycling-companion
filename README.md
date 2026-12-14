@@ -1,34 +1,67 @@
-# Cycling Companion
+# Velocompanion
 
-A companion app for cyclists.
+Два Android-приложения, которые превращают старый телефон на руле в велокомпьютер и выносной экран для основного телефона в кармане. Связь между ними — только Bluetooth Low Energy.
 
-> Scaffolded repository with BMAD Method 7.2.1 installed and configured — planning starts here.
+| Приложение | Пакет | Роль | Android |
+|---|---|---|---|
+| **primary** | `com.velocompanion.primary` | в кармане: GPS, уведомления, медиасессии, BLE-сервер | 10+ |
+| **companion** | `com.velocompanion.companion` | на руле: крупная скорость, сцена, карта, пульт | 8+ |
 
-## Getting started
+## Установка через Obtainium
 
-1. Open this folder in your coding agent (skills are picked up from `.agents/skills`).
-2. Ask the BMad Agent to run `bmad-project-context` to set up this repo's `AGENTS.md`.
-3. Then plan the product: `bmad-brainstorming` → `bmad-agent-analyst` / `bmad-agent-pm` → `bmad-agent-architect` → build.
+1. Установите [Obtainium](https://github.com/ImranR98/Obtainium).
+2. **Add App** → вставьте URL репозитория:
 
-## BMAD Method
+   ```
+   https://github.com/sasaafanasienka/cycling-companion
+   ```
 
-Installed with:
+3. Obtainium предложит APK из последнего релиза. В релизе их два, поэтому добавьте приложение **дважды** и задайте фильтр по имени файла:
+   - для руля — фильтр `companion`
+   - для основного телефона — фильтр `primary`
+
+   Поле называется **APK filter** (регулярное выражение) в настройках приложения после добавления.
+4. Включите «проверять обновления» — новые релизы будут приходить сюда же.
+
+Сборки подписаны debug-ключом: это отладочные версии, не для магазина. Ручная установка — по прямой ссылке на релиз: [Releases](https://github.com/sasaafanasienka/cycling-companion/releases).
+
+## Установка через adb
 
 ```bash
-npx bmad-method install -m method -t universal -y
+adb install -r velocompanion-companion-<версия>-debug.apk   # руль
+adb install -r velocompanion-primary-<версия>-debug.apk     # основной
 ```
 
-Setup is already done: `_bmad/config.toml` holds `core.project_name = "cycling-companion"`,
-planning output goes to `_bmad-output/`, and the repo is configured as a `monorepo`.
+Если установщик отказывает, ставьте через `adb install` — он называет настоящую причину.
 
-Skills live in `.agents/skills`, exact versions are pinned in `skills-lock.json`.
+## Сопряжение
 
-Update later with:
+1. Основной телефон: «Подключиться» → выдать разрешения → включить Bluetooth.
+2. Руль: «Подключиться».
+3. На основном появится найденное устройство → «Сопрячь» → подтвердить системный код на обоих телефонах.
+
+Своего PIN у приложения нет: церемония — системный bond Android. После сопряжения приложения узнают друг друга по адресу и `deviceId`.
+
+## Сборка
+
+Нужен JDK 17 (Gradle скачает его сам через foojay) и Android SDK с платформой 36.
 
 ```bash
-npx bmad-method update
+./gradlew.bat assembleDebug     # или ./gradlew assembleDebug
+./gradlew.bat test
+./gradlew.bat lint
 ```
 
-## License
+Три модуля: `:primary`, `:companion`, `:protocol` (общий контракт кадров, без Android и I/O). Версии зависимостей — только в `gradle/libs.versions.toml`.
 
-TBD
+## Состояние
+
+Работает: сопряжение по системному bond, онбординг разрешений, экран поездки на демо-данных, тема и токены.
+
+В работе: автоподключение после перезапуска, телеметрия с основного телефона, карта, зона уведомлений, медиапульт.
+
+Планирование и решения — в `_bmad-output/`: PRD, архитектурный хребет, ADR и тикеты.
+
+## Лицензия
+
+TBD.
