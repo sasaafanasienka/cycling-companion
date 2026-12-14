@@ -71,20 +71,26 @@ try {
     Copy-Item 'primary/build/outputs/apk/debug/primary-debug.apk' $primaryOut -Force
 
     $branch = "release/$Version"
-    git checkout -q -b $branch
+    git checkout -q -b $branch 2>&1 | Out-Null
     git add -A
-    git -c user.name="lead" -c user.email="lead@local" commit -q -m "release: $Version"
-    git push -u origin $branch | Out-Null
+    git -c user.name="lead" -c user.email="lead@local" commit -q -m "release: $Version" 2>&1 | Out-Null
+    # git writes progress to stderr; with ErrorActionPreference=Stop that aborts the script
+    # even when the push succeeded, so native results are read explicitly.
+    git push -u origin $branch 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "git push failed for $branch" }
 
     $body = if ($Notes.Trim().Length -gt 0) { $Notes } else { "Version $Version." }
-    $prUrl = gh pr create --base main --head $branch --title "release: $Version" --body $body
-    $prNumber = ($prUrl -replace '.*/', '')
-    gh pr merge $prNumber --merge | Out-Null
+    $prUrl = (gh pr create --base main --head $branch --title "release: $Version" --body $body 2>&1 | Select-Object -Last 1)
+    if ($prUrl -notmatch '/pull/(\d+)') { throw "gh pr create failed: $prUrl" }
+    $prNumber = $Matches[1]
+    gh pr merge $prNumber --merge 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "gh pr merge failed for PR $prNumber" }
     Write-Host "PR $prNumber merged into main." -ForegroundColor Green
 
-    git checkout -q main
-    git pull -q origin main
-    gh release create "v$Version" $companionOut $primaryOut --target main --title "Velocompanion $Version" --notes $body
+    git checkout -q main 2>&1 | Out-Null
+    git pull -q origin main 2>&1 | Out-Null
+    gh release create "v$Version" $companionOut $primaryOut --target main --title "Velocompanion $Version" --notes $body 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "gh release create failed for v$Version" }
     Remove-Item $companionOut, $primaryOut -ErrorAction SilentlyContinue
 
     Write-Host "Done: v$Version published. Obtainium will see the update." -ForegroundColor Green
