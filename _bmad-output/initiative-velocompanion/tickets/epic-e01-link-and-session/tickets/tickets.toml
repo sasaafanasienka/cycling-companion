@@ -1,6 +1,21 @@
-# Stories of E01 — Link and session, in build order (ids 1..9, order = dependency chain).
+# Stories of E01 — Link and session, in build order (ids 1..9 plus the pairing bug 11).
 # One kind of table only: [[entry]]. Status never lives here: it goes to the ticket's plan.
 # Covers are explicit: every E01-REQ-* id is listed, never a range or a block.
+
+# Bug 11 sits first: the 0.3.8 stand cannot pass any flow until the pair comes up again.
+[[entry]]
+id = 11
+type = "bug"
+title = "System pairing stalls: no answer to the identity check"
+description = "On 0.3.8 the two phones complete the Android system bond, but the identity check never finishes and the pair record is never written; both screens end in the NoResponse message with Retry and Forget pair. A person runs the two-phone stand for the fresh-bond and existing-bond cases."
+verify = "On the two-phone stand, a fresh system bond and a pre-existing bond both reach the connected state, and the JVM suite proves the regression without the fix."
+covers = []
+invariants = ["INV-5", "INV-12", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s04-system-pairing.md", "_bmad-output/initiative-velocompanion/plan-hotfix-0-3-5-gatt-identity.md"]
+after = []
+hitl = true
+risk = "high"
+refine = true
 
 [[entry]]
 id = 1
@@ -151,3 +166,4 @@ after = [7, 8]
 hitl = true
 risk = "medium"
 refine = true
+
