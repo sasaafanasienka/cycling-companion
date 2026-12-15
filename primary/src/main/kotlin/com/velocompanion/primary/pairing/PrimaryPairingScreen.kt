@@ -327,10 +327,21 @@ sealed interface ConnectStep {
 /** API floor of `primary` (E01-REQ-07, INV-11). */
 const val PRIMARY_MIN_API: Int = 29
 
-/** Runtime permissions of step 1: advertise, connect and notifications. */
+/**
+ * Runtime permissions of step 1: advertise, connect, notifications and location.
+ *
+ * Location is asked here because the ride stream on `primary` uses
+ * `LocationManager` and the location foreground-service type (E01-REQ-63..69,
+ * 82). Denial does not block pairing or the ride screen: the stream degrades to
+ * speed 0 and frozen distance with an explicit no-fix state (INV-5).
+ */
 fun primaryRequiredPermissions(capabilities: PlatformCapabilities): List<String> =
     RuntimePermissions.forBle(setOf(BleAccess.ADVERTISE, BleAccess.CONNECT), capabilities) +
-        RuntimePermissions.forNotifications(capabilities)
+        RuntimePermissions.forNotifications(capabilities) +
+        listOf(
+            RuntimePermissions.ACCESS_FINE_LOCATION,
+            RuntimePermissions.ACCESS_COARSE_LOCATION,
+        )
 
 /** Builds the screen state from values; the single source of truth. */
 fun pairingScreen(input: PairingScreenInput): PairingScreenState {
@@ -392,7 +403,9 @@ fun diagnosticPermission(name: String): DiagnosticPermission = when (name) {
     RuntimePermissions.BLUETOOTH_CONNECT,
     -> DiagnosticPermission.BLUETOOTH
 
-    RuntimePermissions.ACCESS_FINE_LOCATION -> DiagnosticPermission.LOCATION
+    RuntimePermissions.ACCESS_FINE_LOCATION,
+    RuntimePermissions.ACCESS_COARSE_LOCATION,
+    -> DiagnosticPermission.LOCATION
     RuntimePermissions.POST_NOTIFICATIONS -> DiagnosticPermission.NOTIFICATIONS
     else -> DiagnosticPermission.OTHER
 }

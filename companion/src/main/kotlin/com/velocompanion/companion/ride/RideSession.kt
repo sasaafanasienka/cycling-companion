@@ -148,12 +148,12 @@ class RideSession(
         )
 
         _state.value = RideUiState(
-            speed = frame?.let { SpeedValue.Digits(it.speedKmh) } ?: SpeedValue.Digits(0),
+            speed = frame?.let { SpeedValue.Digits(it.speedKmh) } ?: SpeedValue.NoData,
             stage = SpeedStageRule.stage(visible),
             rail = rail,
             metrics = frame?.let {
                 RideMetrics(elapsedMillis = it.elapsedMillis, distanceMeters = it.distanceMeters)
-            } ?: RideMetrics.ZERO,
+            } ?: RideMetrics(),
             resident = visible,
             phase = snapshot.phase,
             // До E03 рендерера нет: полоса показывает явную заглушку, а не карту.
@@ -186,14 +186,14 @@ class RideSession(
     }
 
     private fun initialState(): RideUiState = RideUiState(
-        speed = SpeedValue.Digits(0),
+        speed = SpeedValue.NoData,
         stage = SpeedStage.A,
         rail = StatusRailState(
             link = LinkIndicator.NoLink,
             frameAgeSeconds = null,
             clock = wallClock(),
         ),
-        metrics = RideMetrics.ZERO,
+        metrics = RideMetrics(),
         resident = Resident.Metrics,
         phase = StagePhase.Steady(Resident.Metrics),
         map = MapBandRule.stateFor(),

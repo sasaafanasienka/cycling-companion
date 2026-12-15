@@ -27,6 +27,7 @@ import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.pairing.PeerBond
 import com.velocompanion.companion.pairing.RetryAction
 import com.velocompanion.companion.pairing.retryAction
+import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPairingRecordStore
 import com.velocompanion.companion.platform.AndroidPermissionGateway
@@ -371,6 +372,7 @@ class CompanionPairingGraph(context: Context) {
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
         started = false
+        CompanionRideRuntime.feed.onLinkDown()
         autoJob?.cancel()
         autoJob = null
         unregisterBluetoothReceiver()
@@ -553,6 +555,7 @@ class CompanionPairingGraph(context: Context) {
                     when (state) {
                         is LinkState.Live -> {
                             sawLive = true
+                            CompanionRideRuntime.feed.onLinkUp()
                             _bond.value = PeerBond.BONDED
                             val now = clock.nowMillis()
                             enqueue(client.onLinkLive(now))
@@ -567,6 +570,7 @@ class CompanionPairingGraph(context: Context) {
                         is LinkState.Lost -> {
                             val wasLive = sawLive
                             sawLive = false
+                            CompanionRideRuntime.feed.onLinkDown()
                             subscriptionRetry.onLinkLost()
                             client.onLinkLost()
                             _peer.value = null
@@ -584,13 +588,17 @@ class CompanionPairingGraph(context: Context) {
                             }
                         }
 
-                        is LinkState.Closed -> releaseLink(link)
+                        is LinkState.Closed -> {
+                            CompanionRideRuntime.feed.onLinkDown()
+                            releaseLink(link)
+                        }
                         else -> Unit
                     }
                 }
             }
             launch {
                 link.incoming.collect { frame ->
+                    CompanionRideRuntime.feed.onFrame(frame)
                     enqueue(client.onFrame(frame, clock.nowMillis()))
                     val payload = frame.payload
                     if (payload is RideControlPayload) {

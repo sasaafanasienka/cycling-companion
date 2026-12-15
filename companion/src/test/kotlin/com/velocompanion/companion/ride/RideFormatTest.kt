@@ -104,12 +104,13 @@ class RideFormatTest {
     }
 
     @Test
-    fun `before the first frame the metrics are zeros, not dashes`() {
-        val zero = RideMetrics.ZERO
+    fun `before the first frame the metrics are absent, not zeroes`() {
+        val absent = RideMetrics()
 
-        assertEquals("0:00", RideFormat.elapsed(zero.elapsedMillis ?: 0))
-        assertEquals("0,0 км", RideFormat.distance(zero.distanceMeters ?: 0.0))
-        assertEquals(0.0, zero.averageKmh ?: -1.0, 0.0)
+        assertEquals(null, absent.elapsedMillis)
+        assertEquals(null, absent.distanceMeters)
+        assertEquals(null, absent.averageKmh)
+        assertEquals("—", RideCopy.NO_DATA)
     }
 
     @Test

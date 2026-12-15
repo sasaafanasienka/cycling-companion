@@ -112,6 +112,9 @@ object RuntimePermissions {
     /** API 26–30: без локации скан не отдаёт результатов. */
     val ACCESS_FINE_LOCATION: String = "android.permission.ACCESS_FINE_LOCATION"
 
+    /** С API 31 точную локацию просят вместе с приблизительной (CoarseFineLocation). */
+    val ACCESS_COARSE_LOCATION: String = "android.permission.ACCESS_COARSE_LOCATION"
+
     /** API 33+: показ уведомлений. */
     val POST_NOTIFICATIONS: String = "android.permission.POST_NOTIFICATIONS"
 

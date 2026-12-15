@@ -144,10 +144,4 @@ data class RideMetrics(
         } else {
             RideFormat.averageFrom(distanceMeters, elapsedMillis)
         }
-
-    companion object {
-
-        /** Значения до первого кадра: `0`, `0:00`, `0,0 км` (E02-REQ-135). */
-        val ZERO = RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0)
-    }
 }

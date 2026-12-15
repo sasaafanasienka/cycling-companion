@@ -1,0 +1,139 @@
+package com.velocompanion.companion.ride
+
+import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.PositionPayload
+import com.velocompanion.protocol.payload.RideAction
+import com.velocompanion.protocol.payload.RideControlPayload
+import com.velocompanion.protocol.payload.TelemetryPayload
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Состояние сессии на руле: ещё не начиналась, жива или закрыта концом поездки. */
+enum class CompanionSessionState {
+    None,
+    Live,
+    Ended,
+}
+
+/**
+ * Живой источник кадров экрана поездки из линка (E01-REQ-63..69, REQ-107).
+ *
+ * За швом [RideFrameSource] стоит именно он: `CompanionPairingGraph` передаёт
+ * сюда каждый принятый кадр. Здесь нет ни одного вычисления скорости,
+ * дистанции или времени — только перевод полей `telemetry` в экранные единицы
+ * (см/с → км/ч) и хранение последнего состояния (INV-13, E01-REQ-68).
+ *
+ * `ride_control(end)` закрывает сессию: состояние становится [Ended], а
+ * поздние `telemetry` игнорируются, пока не придёт `ride_control(start)`.
+ * Журнал сессии — история s09; этот класс — её минимальный предшественник,
+ * который уже не даёт рулю показывать кадры после конца поездки.
+ */
+class CompanionRideFeed : RideFrameSource {
+
+    private val _link = MutableStateFlow(LinkSnapshot())
+    override val link: StateFlow<LinkSnapshot> = _link.asStateFlow()
+
+    private val _telemetry = MutableSharedFlow<TelemetryFrame>(extraBufferCapacity = 16)
+    override val telemetry: Flow<TelemetryFrame> = _telemetry
+
+    private val _sessionState = MutableStateFlow(CompanionSessionState.None)
+
+    /** Наблюдаемое состояние сессии: `Ended` выставляется по `ride_control(end)`. */
+    val sessionState: StateFlow<CompanionSessionState> = _sessionState.asStateFlow()
+
+    private var ended: Boolean = false
+
+    /** Линк жив: подключено — точка в строке статуса зелёная. */
+    fun onLinkUp() {
+        _link.value = _link.value.copy(hasLink = true)
+    }
+
+    /** Линк пропал: строка статуса разворачивается, значения остаются до кадра. */
+    fun onLinkDown() {
+        _link.value = _link.value.copy(hasLink = false)
+    }
+
+    /** Версии несовместимы: руль показывает слово вместо кластера зарядов. */
+    fun onVersionIncompatible(incompatible: Boolean) {
+        _link.value = _link.value.copy(versionIncompatible = incompatible)
+    }
+
+    /**
+     * Принять кадр линка. `telemetry` — единственный источник скорости,
+     * дистанции и времени (E01-REQ-68); `position` в экранные значения не
+     * попадает — его владелец E03.
+     */
+    fun onFrame(frame: Frame) {
+        when (val payload = frame.payload) {
+            is TelemetryPayload -> onTelemetry(payload)
+            is PositionPayload -> onPosition()
+            is RideControlPayload -> onRideControl(payload)
+            else -> Unit
+        }
+    }
+
+    private fun onTelemetry(payload: TelemetryPayload) {
+        if (ended) return
+        _sessionState.value = CompanionSessionState.Live
+        _link.value = _link.value.copy(
+            hasLink = true,
+            primaryBattery = payload.batteryPercent.takeUnless { it == UNKNOWN_BATTERY },
+            gps = when {
+                payload.gpsStale -> GpsState.NoFix
+                payload.gpsFix == TelemetryPayload.GPS_FIX_3D -> GpsState.ThreeD
+                payload.gpsFix == TelemetryPayload.GPS_FIX_2D -> GpsState.TwoD
+                else -> GpsState.NoFix
+            },
+        )
+        _telemetry.tryEmit(
+            TelemetryFrame(
+                // 1 см/с = 0,036 км/ч; округление до целого — только отображение.
+                speedKmh = ((payload.speedCentimetersPerSecond * 36L + 500L) / 1_000L).toInt(),
+                distanceMeters = payload.distanceMeters.toDouble(),
+                elapsedMillis = payload.elapsedSeconds * 1_000L,
+                sampledAtMillis = payload.sampledAtMillis,
+            ),
+        )
+    }
+
+    private fun onPosition() {
+        // Позиция принадлежит карте E03; экранные значения и состояние связи
+        // меняются только по `telemetry` и состоянию линка.
+    }
+
+    private fun onRideControl(payload: RideControlPayload) {
+        when (payload.action) {
+            RideAction.END -> closeSession()
+            RideAction.START -> openSession()
+            else -> Unit
+        }
+    }
+
+    private fun closeSession() {
+        ended = true
+        _sessionState.value = CompanionSessionState.Ended
+    }
+
+    private fun openSession() {
+        ended = false
+        _sessionState.value = CompanionSessionState.Live
+    }
+
+    private companion object {
+        const val UNKNOWN_BATTERY: Int = 255
+    }
+}
+
+/**
+ * Процессный держатель живого фида руля.
+ *
+ * `CompanionPairingGraph` пишет сюда кадры и состояние линка, а экран поездки
+ * читает тот же экземпляр через [RideSourceProvider]. Один экземпляр на
+ * процесс — иначе экран и линк говорили бы с разными фидами.
+ */
+object CompanionRideRuntime {
+    val feed: CompanionRideFeed = CompanionRideFeed()
+}
