@@ -1,8 +1,23 @@
-# Stories of E01 — Link and session, in build order (ids 1..9 plus the pairing bug 11).
+# Stories of E01 — Link and session, in build order (ids 1..9 plus the pairing bugs 11 and 12).
 # One kind of table only: [[entry]]. Status never lives here: it goes to the ticket's plan.
 # Covers are explicit: every E01-REQ-* id is listed, never a range or a block.
 
-# Bug 11 sits first: the 0.3.8 stand cannot pass any flow until the pair comes up again.
+# Bug 12 sits first: the 0.3.9 stand still stalls before the identity exchange.
+[[entry]]
+id = 12
+type = "bug"
+title = "Pairing still stalls: no announcement reaches the primary"
+description = "On 0.3.9 the GATT setup and the frame subscription now succeed, but the companion's announcement never reaches the primary, so the identity exchange never starts and both screens end in NoResponse. A person runs the two-phone stand with the existing Android bond, without deleting it."
+verify = "On the two-phone stand with the existing bond, the primary receives the announcement, the companion reads the identity and both screens show the connected state; the JVM suite fails on the 0.3.9 operation collision."
+covers = []
+invariants = ["INV-5", "INV-12", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s04-system-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/bug-system-pairing-stalls-no-answer-to-the-identity-check.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/bug-system-pairing-stalls-no-answer-to-the-identity-check-plan.md", "_bmad-output/initiative-velocompanion/plan-hotfix-0-3-5-gatt-identity.md"]
+after = [11]
+hitl = true
+risk = "high"
+refine = true
+
+# Bug 11 fixed the GATT setup; it stays in review until the 0.3.9 stand path completes.
 [[entry]]
 id = 11
 type = "bug"
