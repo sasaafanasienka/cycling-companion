@@ -112,6 +112,49 @@ class PairingCoordinatorTest {
     }
 
     @Test
+    fun `an announced name update of the same peer keeps the confirmed identity`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true, nowMillis = 5_000)
+        fixture.announce(nowMillis = 6_000)
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+
+        // The transport republishes the peer when the announced name changes.
+        val renamed = fixture.peer(name = "Redmi Note 11")
+        val hello = fixture.coordinator.onPeerConnected(renamed, bonded = true, nowMillis = 7_000)
+
+        assertTrue(hello.isEmpty(), "a name update is not a new connection")
+        assertEquals(PairingState.Connected(renamed), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.isIdentityConfirmed)
+        assertEquals(IdentityStatus.OK, fixture.coordinator.identityValue().status)
+        assertEquals(1, fixture.store.saveCount, "the record is not rewritten")
+
+        fixture.coordinator.onTick(nowMillis = 20_000)
+        assertEquals(PairingState.LinkUpNoData(renamed, null), fixture.coordinator.state.value)
+        fixture.coordinator.onSubscriptionChanged(subscribed = true, code = null)
+        assertEquals(PairingState.Connected(renamed), fixture.coordinator.state.value)
+    }
+
+    @Test
+    fun `an announce carrying the bond fact is answered without waiting for the broadcast`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = false, nowMillis = 1_000)
+
+        // The GATT write sees device.bondState BONDED a moment before the
+        // coordinator's bond broadcast is collected.
+        val answer = fixture.coordinator.onPeerAnnounce(
+            announcement = fixture.announcement(),
+            address = fixture.peerAddress,
+            nowMillis = 2_000,
+            bonded = true,
+        )
+
+        assertEquals(IdentityStatus.OK, answer.status)
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.isIdentityConfirmed)
+        assertEquals(1, fixture.store.saveCount)
+    }
+
+    @Test
     fun `an announce without a system bond creates nothing and answers pending`() {
         val fixture = PairingFixture()
         fixture.connect(bonded = false, nowMillis = 1_000)

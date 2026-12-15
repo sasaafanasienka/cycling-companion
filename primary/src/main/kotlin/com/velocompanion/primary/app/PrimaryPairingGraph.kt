@@ -593,7 +593,7 @@ class PrimaryPairingGraph(context: Context) {
                 address: String,
                 bonded: Boolean,
                 nowMillis: Long,
-            ): IdentityValue = coordinator.onPeerAnnounce(announcement, address, nowMillis)
+            ): IdentityValue = coordinator.onPeerAnnounce(announcement, address, nowMillis, bonded)
 
             override fun onBond(bonded: Boolean, nowMillis: Long): IdentityValue =
                 coordinator.onPeerBond(bonded, nowMillis)
@@ -686,6 +686,9 @@ class PrimaryPairingGraph(context: Context) {
             while (isActive) {
                 delay(IDENTITY_TICK_MILLIS)
                 val now = clock.nowMillis()
+                // The bond broadcast can be missed: read the connected peer's
+                // own bond state as the fallback before the identity clock runs.
+                linkSlot.link?.refreshBond()
                 coordinator.onTick(now)
                 // Identity may be confirmed a moment after the link becomes
                 // live; this is where the stream learns about it.

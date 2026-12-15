@@ -180,6 +180,12 @@ class BleCompanionTransport(
     private var gatt: BluetoothGatt? = null
     private var attPayloadBytes: Int = ATT_PAYLOAD_BYTES
     private var mtuRequested: Boolean = false
+
+    /** The serialized connection setup; one GATT request at a time (bug 1.11). */
+    private var setup = GattSetup()
+    private var mtuTimeoutJob: Job? = null
+    private var discoveryTimeoutJob: Job? = null
+    private var discoveryRetryJob: Job? = null
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
     private var announceCharacteristic: BluetoothGattCharacteristic? = null
     private var identityCharacteristic: BluetoothGattCharacteristic? = null
@@ -344,6 +350,7 @@ class BleCompanionTransport(
         scanner = null
         gatt?.close()
         gatt = null
+        cancelGattSetup()
         unregisterBondReceiver()
         stopAnnouncing()
         writerJob?.cancel()
@@ -415,6 +422,96 @@ class BleCompanionTransport(
         registerBondReceiver()
     }
 
+    /** Start the serialized connection setup of this GATT connection. */
+    private fun startGattSetup(connection: BluetoothGatt) {
+        runSetupActions(connection, setup.onConnected())
+    }
+
+    /** Run the pure setup's next requests in order. */
+    private fun runSetupActions(connection: BluetoothGatt, actions: List<GattSetupAction>) {
+        actions.forEach { action ->
+            when (action) {
+                GattSetupAction.RequestMtu -> requestMtuOnce(connection)
+                GattSetupAction.DiscoverServices -> requestServicesDiscovery(connection)
+                GattSetupAction.RequestBalancedPriority ->
+                    // E01-REQ-62: the link stays balanced, not high priority. No
+                    // callback exists for this request; the stack refuses it with
+                    // `false` while another request is in flight, and the setup
+                    // has already finished its own operations by now.
+                    connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+            }
+        }
+    }
+
+    /**
+     * E01-REQ-61: request MTU 247 once per connection.
+     *
+     * The exchange is the first GATT request of the connection. A refusal or a
+     * missing callback must not hold discovery hostage: after a bounded wait the
+     * setup proceeds without the larger MTU, and `attPayload` stays 20.
+     */
+    private fun requestMtuOnce(connection: BluetoothGatt) {
+        if (mtuRequested) return
+        mtuRequested = true
+        if (!connection.requestMtu(MTU_REQUEST_BYTES)) {
+            runSetupActions(connection, setup.onMtuUnavailable())
+            return
+        }
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = scope.launch {
+            delay(MTU_SETUP_TIMEOUT_MILLIS)
+            if (setup.phase == GattSetup.Phase.AwaitingMtu) {
+                runSetupActions(connection, setup.onMtuUnavailable())
+            }
+        }
+    }
+
+    /**
+     * Ask for service discovery. The call itself can be refused while another
+     * GATT request is still in flight, and a callback can be lost: both are
+     * retried a bounded number of times instead of silently ending the pair.
+     */
+    private fun requestServicesDiscovery(connection: BluetoothGatt) {
+        discoveryTimeoutJob?.cancel()
+        discoveryTimeoutJob = null
+        if (setup.phase != GattSetup.Phase.Discovering) return
+        if (!connection.discoverServices()) {
+            onDiscoveryAttemptFailed(connection)
+            return
+        }
+        discoveryTimeoutJob = scope.launch {
+            delay(DISCOVERY_SETUP_TIMEOUT_MILLIS)
+            if (setup.phase == GattSetup.Phase.Discovering) {
+                onDiscoveryAttemptFailed(connection)
+            }
+        }
+    }
+
+    private fun onDiscoveryAttemptFailed(connection: BluetoothGatt) {
+        discoveryTimeoutJob?.cancel()
+        discoveryTimeoutJob = null
+        val retry = setup.onDiscoveryAttemptFailed()
+        if (retry.isEmpty()) return
+        discoveryRetryJob?.cancel()
+        discoveryRetryJob = scope.launch {
+            delay(DISCOVERY_RETRY_MILLIS)
+            if (_state.value is LinkState.Lost || _state.value is LinkState.Closed) return@launch
+            if (setup.phase != GattSetup.Phase.Discovering) return@launch
+            runSetupActions(connection, retry)
+        }
+    }
+
+    /** The connection is over: no setup timer may outlive it. */
+    private fun cancelGattSetup() {
+        mtuTimeoutJob?.cancel()
+        mtuTimeoutJob = null
+        discoveryTimeoutJob?.cancel()
+        discoveryTimeoutJob = null
+        discoveryRetryJob?.cancel()
+        discoveryRetryJob = null
+        setup.onDisconnected()
+    }
+
     private val gattCallback = object : BluetoothGattCallback() {
 
         override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
@@ -430,15 +527,11 @@ class BleCompanionTransport(
                         address = connection.device.address,
                         name = runCatching { connection.device.name }.getOrNull().orEmpty(),
                     )
-                    if (!mtuRequested) {
-                        mtuRequested = true
-                        // E01-REQ-61: once per connection, before the first bulk
-                        // frame; `attPayload = mtu - 3` arrives in onMtuChanged.
-                        connection.requestMtu(MTU_REQUEST_BYTES)
-                    }
-                    // E01-REQ-62: the link stays balanced, not high priority.
-                    connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
-                    connection.discoverServices()
+                    // One GATT operation at a time: the MTU exchange first, then
+                    // service discovery, then the connection priority. Issuing
+                    // discovery beside an outstanding MTU request left the phones
+                    // without services at all (bug 1.11, E01-REQ-61/62).
+                    startGattSetup(connection)
                 }
 
                 BluetoothProfile.STATE_DISCONNECTED -> markLost(
@@ -453,7 +546,16 @@ class BleCompanionTransport(
         }
 
         override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
+            // A watchdog retry can produce a second callback for the same
+            // connection; once services are known, a late duplicate must neither
+            // re-apply them nor turn a late failure into a lost link.
+            if (setup.phase == GattSetup.Phase.ServicesReady) return
+            discoveryTimeoutJob?.cancel()
+            discoveryTimeoutJob = null
+            discoveryRetryJob?.cancel()
+            discoveryRetryJob = null
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                setup.onServicesDiscovered(false)
                 events.record(
                     LinkEvent(LinkEventKind.SERVICES_DISCOVERED, ok = false, code = status),
                     clock.nowMillis(),
@@ -465,6 +567,7 @@ class BleCompanionTransport(
             val characteristic = service?.getCharacteristic(LinkUuids.FRAME)
             val descriptor = characteristic?.getDescriptor(LinkUuids.CLIENT_CONFIGURATION)
             if (characteristic == null || descriptor == null) {
+                setup.onServicesDiscovered(false)
                 events.record(
                     LinkEvent(LinkEventKind.SERVICES_DISCOVERED, ok = false, code = status),
                     clock.nowMillis(),
@@ -477,6 +580,9 @@ class BleCompanionTransport(
             configurationDescriptor = descriptor
             announceCharacteristic = service.getCharacteristic(LinkUuids.ANNOUNCE)
             identityCharacteristic = service.getCharacteristic(LinkUuids.IDENTITY)
+            // The services are usable now: the setup asks for the balanced
+            // priority and the identity surface may be driven from here on.
+            runSetupActions(connection, setup.onServicesDiscovered(true))
             if (announceCharacteristic == null || identityCharacteristic == null) {
                 // An older build has no identity surface: an explicit state, not
                 // a timeout that would look like a silent peer (ADR-005).
@@ -500,9 +606,15 @@ class BleCompanionTransport(
          * callback the transport stays at the MTU 23 default of 20 bytes.
          */
         override fun onMtuChanged(connection: BluetoothGatt, mtu: Int, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS || mtu <= ATT_MTU_OVERHEAD) return
-            attPayloadBytes = (mtu - ATT_MTU_OVERHEAD).coerceAtLeast(ATT_PAYLOAD_BYTES)
-            if (_state.value is LinkState.Live) _state.value = LinkState.Live(attPayloadBytes)
+            mtuTimeoutJob?.cancel()
+            mtuTimeoutJob = null
+            val ok = status == BluetoothGatt.GATT_SUCCESS && mtu > ATT_MTU_OVERHEAD
+            if (ok) {
+                attPayloadBytes = (mtu - ATT_MTU_OVERHEAD).coerceAtLeast(ATT_PAYLOAD_BYTES)
+                if (_state.value is LinkState.Live) _state.value = LinkState.Live(attPayloadBytes)
+            }
+            val actions = if (ok) setup.onMtuAnswered() else setup.onMtuUnavailable()
+            runSetupActions(connection, actions)
         }
 
         override fun onDescriptorWrite(
@@ -624,20 +736,40 @@ class BleCompanionTransport(
             val current = gatt?.device ?: return
             if (device.address != current.address) return
             val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-            when (state) {
-                BluetoothDevice.BOND_BONDED -> {
-                    events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
-                    _bond.value = PeerBond.BONDED
-                    stopAnnouncing()
-                    // The subscription the OS refused before the bond is written
-                    // again here, and the identity exchange is driven by the
-                    // model from the same event (ADR-006 step 4).
-                    applyBond(PeerBond.BONDED)
-                }
-
-                BluetoothDevice.BOND_BONDING -> _bond.value = PeerBond.BONDING
-                else -> _bond.value = PeerBond.NONE
+            val bond = when (state) {
+                BluetoothDevice.BOND_BONDED -> PeerBond.BONDED
+                BluetoothDevice.BOND_BONDING -> PeerBond.BONDING
+                else -> PeerBond.NONE
             }
+            updateBondState(bond)
+        }
+    }
+
+    /**
+     * Re-read the bond from the connected device itself (R43, bug 1.11).
+     *
+     * The broadcast is the normal source, but it can be missed or carry a
+     * different address form on some stacks. Calling this from the identity
+     * ticker makes the connection's own bond state the fallback that lets both
+     * screens leave the confirmation state after the passkey.
+     */
+    fun refreshBond() {
+        val connection = gatt ?: return
+        if (_state.value is LinkState.Lost || _state.value is LinkState.Closed) return
+        updateBondState(bondOf(connection.device))
+    }
+
+    @Synchronized
+    private fun updateBondState(bond: PeerBond) {
+        if (bond == _bond.value) return
+        _bond.value = bond
+        if (bond == PeerBond.BONDED) {
+            events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
+            stopAnnouncing()
+            // The subscription the OS refused before the bond is written again
+            // here, and the identity exchange is driven by the model from the
+            // same event (ADR-006 step 4).
+            applyBond(bond)
         }
     }
 
@@ -915,6 +1047,7 @@ class BleCompanionTransport(
     private fun markLost(reason: LinkLossReason, status: Int) {
         if (_state.value is LinkState.Closed) return
         events.record(LinkEvent(LinkEventKind.DISCONNECTED, code = status), clock.nowMillis())
+        cancelGattSetup()
         stopAnnouncing()
         // The announced name lives for one connection: after the bond the name
         // and the address come from the record, and a stale name would lie.
@@ -947,6 +1080,15 @@ class BleCompanionTransport(
         /** E01-REQ-61: MTU 247 requested once, `attPayload = mtu - 3`. */
         const val MTU_REQUEST_BYTES: Int = 247
         const val ATT_MTU_OVERHEAD: Int = 3
+
+        /** The setup waits this long for the MTU answer before discovery anyway. */
+        const val MTU_SETUP_TIMEOUT_MILLIS: Long = 1_000L
+
+        /** One discovery attempt that gets no callback is retried after this. */
+        const val DISCOVERY_SETUP_TIMEOUT_MILLIS: Long = 1_000L
+
+        /** Delay between a refused/unanswered discovery and its retry. */
+        const val DISCOVERY_RETRY_MILLIS: Long = 250L
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
         const val IDENTITY_QUEUE_CAPACITY: Int = 8

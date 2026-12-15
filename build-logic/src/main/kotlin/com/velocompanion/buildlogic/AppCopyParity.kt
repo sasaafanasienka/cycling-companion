@@ -116,6 +116,9 @@ internal object AppCopyParity {
         // Автоповтор подписки после подтверждённой identity: расписание с
         // бэкоффом — значение, которое JVM-тесты проверяют без радио.
         only("companion", "link/SubscriptionRetry.kt"),
+        // GATT connection setup: one request at a time, MTU then discovery
+        // (bug 1.11). The server has no such sequence.
+        only("companion", "link/GattSetup.kt"),
         // Автоподключение: расписание 1/2/4/8/15 с, джиттер, скан-резерв и
         // жизненный цикл — политика, которую проверяет JVM, без радио.
         only("companion", "link/AutoConnectSupervisor.kt"),
