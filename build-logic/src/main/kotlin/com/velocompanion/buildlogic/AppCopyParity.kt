@@ -119,6 +119,9 @@ internal object AppCopyParity {
         // GATT connection setup: one request at a time, MTU then discovery
         // (bug 1.11). The server has no such sequence.
         only("companion", "link/GattSetup.kt"),
+        // One outstanding GATT request at a time across CCCD, announce, read and
+        // frame writes, held until its callback (bug 1.12). Client-only.
+        only("companion", "link/GattOperationGate.kt"),
         // Автоподключение: расписание 1/2/4/8/15 с, джиттер, скан-резерв и
         // жизненный цикл — политика, которую проверяет JVM, без радио.
         only("companion", "link/AutoConnectSupervisor.kt"),

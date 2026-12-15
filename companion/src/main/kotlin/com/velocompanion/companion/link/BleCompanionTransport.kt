@@ -59,9 +59,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * `FrameTransport` on top of the GATT client of `companion` (INV-1, INV-12, AD-6).
@@ -150,7 +147,17 @@ class BleCompanionTransport(
     val peer: StateFlow<PairingPeer?> = _peer.asStateFlow()
 
     private val outgoing = Channel<Frame>(capacity = OUTGOING_CAPACITY)
-    private val writeLock = Mutex()
+
+    /**
+     * One GATT request at a time, held from the call until its callback or
+     * timeout (bug 1.12). The `CCCD` descriptor write, the identity operations
+     * and the frame writes all share it, so the announce cannot collide with a
+     * descriptor write that is still outstanding.
+     */
+    private val gattOperations = GattOperationGate()
+    private val subscriptionLock = Any()
+    private var subscriptionWriteInFlight: Boolean = false
+    private var subscriptionJob: Job? = null
 
     /** Identity operations requested by the model, performed one at a time. */
     private val identityRequests = Channel<IdentityStep>(capacity = IDENTITY_QUEUE_CAPACITY)
@@ -194,9 +201,11 @@ class BleCompanionTransport(
     private var writerJob: Job? = null
     private var identityJob: Job? = null
     private var announceJob: Job? = null
-    private var writeCompletion: CompletableDeferred<Int>? = null
-    private var opWriteCompletion: CompletableDeferred<Int>? = null
-    private var readCompletion: CompletableDeferred<Pair<Int, ByteArray?>>? = null
+    @Volatile private var announcingEnabled: Boolean = false
+    @Volatile private var writeCompletion: CompletableDeferred<Int>? = null
+    @Volatile private var opWriteCompletion: CompletableDeferred<Int>? = null
+    @Volatile private var readCompletion: CompletableDeferred<Pair<Int, ByteArray?>>? = null
+    @Volatile private var descriptorCompletion: CompletableDeferred<Int>? = null
     private var receiverRegistered: Boolean = false
 
     /** Refused `writeDescriptor` calls of this link, so a stuck stack cannot spin. */
@@ -352,7 +361,11 @@ class BleCompanionTransport(
         gatt = null
         cancelGattSetup()
         unregisterBondReceiver()
-        stopAnnouncing()
+        cancelAnnouncing()
+        subscriptionJob?.cancel()
+        subscriptionJob = null
+        synchronized(subscriptionLock) { subscriptionWriteInFlight = false }
+        descriptorCompletion = null
         writerJob?.cancel()
         writerJob = null
         identityJob?.cancel()
@@ -623,41 +636,16 @@ class BleCompanionTransport(
             status: Int,
         ) {
             if (descriptor.uuid != LinkUuids.CLIENT_CONFIGURATION) return
-            when (status) {
-                GATT_SUCCESS -> {
-                    // A subscription means the link is already encrypted, so the
-                    // bond exists: nothing is announced any more.
-                    subscribeRetries = 0
-                    _subscriptionFailure.value = null
-                    _subscribed.value = true
-                    events.record(LinkEvent(LinkEventKind.SUBSCRIBE), clock.nowMillis())
-                    stopAnnouncing()
-                    _bond.value = PeerBond.BONDED
-                    _state.value = LinkState.Live(attPayloadBytes)
-                }
-
-                // Expected before the bond: the OS refuses the encrypted CCCD.
-                // The rider pairs on the primary and the bond broadcast repeats
-                // the subscription. A stack that reports both facts at once is
-                // retried here instead of waiting a round.
-                BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> {
-                    val bond = bondOf(connection.device)
-                    _bond.value = bond
-                    applyBond(bond)
-                }
-
-                // A refusal is a fact, not a lost link: the model turns it into
-                // «связь есть, но данные не идут» with this code (INV-5).
-                else -> {
-                    // The code is set before the flag: the graph reads both in
-                    // that order, and a flag emitted first would lose the reason.
-                    _subscriptionFailure.value = status
-                    _subscribed.value = false
-                    events.record(
-                        LinkEvent(LinkEventKind.SUBSCRIBE, ok = false, code = status),
-                        clock.nowMillis(),
-                    )
-                }
+            // The coroutine that owns the operation applies the status after
+            // releasing the GATT gate (bug 1.12). If that wait already timed out,
+            // the callback still carries the only answer the stack will give, so
+            // apply it here instead of dropping a subscription that did come up.
+            val completion = descriptorCompletion
+            descriptorCompletion = null
+            if (completion != null) {
+                completion.complete(status)
+            } else {
+                onSubscriptionWritten(connection, status)
             }
         }
 
@@ -803,26 +791,56 @@ class BleCompanionTransport(
     private fun startAnnouncing() {
         val characteristic = announceCharacteristic ?: return
         if (announceJob?.isActive == true) return
+        announcingEnabled = true
         announceJob = scope.launch {
-            while (isActive) {
+            while (isActive && announcingEnabled) {
                 writeAnnounceName(characteristic)
+                if (!announcingEnabled) break
                 delay(LinkUuids.ANNOUNCE_MIN_INTERVAL_MILLIS)
             }
         }
     }
 
+    /**
+     * Stop the pre-bond loop without cancelling a name write that is already in
+     * flight: that write may still hold the GATT gate until its callback, and
+     * cancelling the wait would let the next operation overlap it on the stack.
+     */
     private fun stopAnnouncing() {
+        announcingEnabled = false
+    }
+
+    /** The link is gone: a name write in flight no longer matters, so cancel it. */
+    private fun cancelAnnouncing() {
+        announcingEnabled = false
         announceJob?.cancel()
         announceJob = null
     }
 
-    /** The pre-bond write: no response expected, only the facts of this phone. */
+    /**
+     * The pre-bond write: no response expected, only the facts of this phone.
+     *
+     * It still takes the GATT gate: a name write outstanding at the moment the
+     * bond becomes ready must not collide with the descriptor or identity write
+     * that follows it.
+     */
     @Suppress("DEPRECATION")
-    private fun writeAnnounceName(characteristic: BluetoothGattCharacteristic) {
+    private suspend fun writeAnnounceName(characteristic: BluetoothGattCharacteristic) {
         val connection = gatt ?: return
-        characteristic.value = announcePayload()
-        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        runCatching { connection.writeCharacteristic(characteristic) }
+        gattOperations.run(ANNOUNCE_NAME_TIMEOUT_MILLIS) {
+            val completion = CompletableDeferred<Int>()
+            opWriteCompletion = completion
+            try {
+                characteristic.value = announcePayload()
+                characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                if (!connection.writeCharacteristic(characteristic)) {
+                    completion.complete(BluetoothGatt.GATT_FAILURE)
+                }
+                completion.await()
+            } finally {
+                if (opWriteCompletion === completion) opWriteCompletion = null
+            }
+        }
     }
 
     /**
@@ -863,10 +881,12 @@ class BleCompanionTransport(
     /**
      * Write the `CCCD` once, and retry a call the stack refused.
      *
-     * `writeDescriptor` returns `false` when another GATT operation is still in
-     * flight — on a real phone that is the moment right after the bond, and a
-     * refusal treated as done leaves no subscription at all. One short retry is
-     * enough for that race and cannot become a loop.
+     * The descriptor write is a GATT request like any other: it takes the gate
+     * and keeps it until `onDescriptorWrite` answers. In 0.3.9 the call returned
+     * before its callback and the identity announce issued in the same window,
+     * so the phone refused the announce (bug 1.12). The status is applied after
+     * the gate is released, and any failure releases the gate too, which keeps
+     * identity independent of the subscription.
      *
      * [allowImmediateRetry] is `false` for the automatic post-identity schedule:
      * that schedule owns its attempt count, and a hidden extra call would break
@@ -878,16 +898,107 @@ class BleCompanionTransport(
         val descriptor = configurationDescriptor
         // Discovery is still running: its callback calls back into `applyBond`.
         if (characteristic == null || descriptor == null) return
+        synchronized(subscriptionLock) {
+            if (subscriptionWriteInFlight) return
+            subscriptionWriteInFlight = true
+        }
         @Suppress("DEPRECATION")
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         connection.setCharacteristicNotification(characteristic, true)
-        if (connection.writeDescriptor(descriptor)) return
+        subscriptionJob = scope.launch {
+            var accepted = false
+            val outcome = try {
+                gattOperations.run(OP_TIMEOUT_MILLIS) {
+                    val completion = CompletableDeferred<Int>()
+                    descriptorCompletion = completion
+                    try {
+                        accepted = connection.writeDescriptor(descriptor)
+                        if (accepted) completion.await() else BluetoothGatt.GATT_FAILURE
+                    } finally {
+                        if (descriptorCompletion === completion) descriptorCompletion = null
+                    }
+                }
+            } catch (failure: Throwable) {
+                // Cancellation or a stack exception must not leave the flag set
+                // forever and silently block every later subscription write.
+                synchronized(subscriptionLock) {
+                    subscriptionWriteInFlight = false
+                }
+                throw failure
+            }
+            synchronized(subscriptionLock) {
+                subscriptionWriteInFlight = false
+            }
+            when (outcome) {
+                GattOperationGate.Outcome.TimedOut -> Unit
+                is GattOperationGate.Outcome.Completed -> {
+                    if (accepted) {
+                        onSubscriptionWritten(connection, outcome.value)
+                    } else {
+                        retryRefusedSubscription(connection, allowImmediateRetry)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The `CCCD` write answered with [status]: apply the same facts the old
+     * descriptor callback applied, after the gate has been released.
+     */
+    private fun onSubscriptionWritten(connection: BluetoothGatt, status: Int) {
+        when (status) {
+            GATT_SUCCESS -> {
+                // A subscription means the link is already encrypted, so the
+                // bond exists: nothing is announced any more.
+                subscribeRetries = 0
+                _subscriptionFailure.value = null
+                _subscribed.value = true
+                events.record(LinkEvent(LinkEventKind.SUBSCRIBE), clock.nowMillis())
+                stopAnnouncing()
+                _bond.value = PeerBond.BONDED
+                _state.value = LinkState.Live(attPayloadBytes)
+            }
+
+            // Expected before the bond: the OS refuses the encrypted CCCD.
+            // The rider pairs on the primary and the bond broadcast repeats
+            // the subscription. A stack that reports both facts at once is
+            // retried here instead of waiting a round.
+            BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> {
+                val bond = bondOf(connection.device)
+                _bond.value = bond
+                applyBond(bond)
+            }
+
+            // A refusal is a fact, not a lost link: the model turns it into
+            // «связь есть, но данные не идут» with this code (INV-5).
+            else -> {
+                // The code is set before the flag: the graph reads both in
+                // that order, and a flag emitted first would lose the reason.
+                _subscriptionFailure.value = status
+                _subscribed.value = false
+                events.record(
+                    LinkEvent(LinkEventKind.SUBSCRIBE, ok = false, code = status),
+                    clock.nowMillis(),
+                )
+            }
+        }
+    }
+
+    /** One bounded retry when the stack refuses the descriptor call itself. */
+    private fun retryRefusedSubscription(connection: BluetoothGatt, allowImmediateRetry: Boolean) {
         if (!allowImmediateRetry) return
-        if (subscribeRetries >= SUBSCRIBE_RETRY_LIMIT) return
-        subscribeRetries++
+        synchronized(subscriptionLock) {
+            if (subscribeRetries >= SUBSCRIBE_RETRY_LIMIT) return
+            subscribeRetries++
+        }
         scope.launch {
             delay(SUBSCRIBE_RETRY_MILLIS)
-            if (gatt != null && !_subscribed.value) writeSubscription()
+            if (gatt === connection && !_subscribed.value &&
+                _state.value !is LinkState.Lost && _state.value !is LinkState.Closed
+            ) {
+                writeSubscription()
+            }
         }
     }
 
@@ -945,10 +1056,10 @@ class BleCompanionTransport(
      */
     private suspend fun writeAnnounceAwait(): Int {
         val characteristic = announceCharacteristic ?: return BluetoothGatt.GATT_FAILURE
-        return withTimeoutOrNull(OP_TIMEOUT_MILLIS) {
+        val outcome = gattOperations.run(OP_TIMEOUT_MILLIS) {
             val completion = CompletableDeferred<Int>()
             opWriteCompletion = completion
-            writeLock.withLock {
+            try {
                 val connection = gatt
                 if (connection == null) {
                     completion.complete(BluetoothGatt.GATT_FAILURE)
@@ -960,9 +1071,15 @@ class BleCompanionTransport(
                         completion.complete(BluetoothGatt.GATT_FAILURE)
                     }
                 }
+                completion.await()
+            } finally {
+                if (opWriteCompletion === completion) opWriteCompletion = null
             }
-            completion.await()
-        } ?: BluetoothGatt.GATT_FAILURE
+        }
+        return when (outcome) {
+            is GattOperationGate.Outcome.Completed -> outcome.value
+            GattOperationGate.Outcome.TimedOut -> BluetoothGatt.GATT_FAILURE
+        }
     }
 
     /**
@@ -974,19 +1091,25 @@ class BleCompanionTransport(
      */
     private suspend fun readIdentityAwait(): Pair<Int, ByteArray?> {
         val characteristic = identityCharacteristic ?: return BluetoothGatt.GATT_FAILURE to null
-        return withTimeoutOrNull(OP_TIMEOUT_MILLIS) {
+        val outcome = gattOperations.run(OP_TIMEOUT_MILLIS) {
             val completion = CompletableDeferred<Pair<Int, ByteArray?>>()
             readCompletion = completion
-            writeLock.withLock {
+            try {
                 val connection = gatt
                 if (connection == null) {
                     completion.complete(BluetoothGatt.GATT_FAILURE to null)
                 } else if (!connection.readCharacteristic(characteristic)) {
                     completion.complete(BluetoothGatt.GATT_FAILURE to null)
                 }
+                completion.await()
+            } finally {
+                if (readCompletion === completion) readCompletion = null
             }
-            completion.await()
-        } ?: (BluetoothGatt.GATT_FAILURE to null)
+        }
+        return when (outcome) {
+            is GattOperationGate.Outcome.Completed -> outcome.value
+            GattOperationGate.Outcome.TimedOut -> BluetoothGatt.GATT_FAILURE to null
+        }
     }
 
     private fun acceptFrameBytes(bytes: ByteArray) {
@@ -1010,11 +1133,11 @@ class BleCompanionTransport(
         }
     }
 
-    private suspend fun writeOne(bytes: ByteArray): Int =
-        withTimeoutOrNull(WRITE_TIMEOUT_MILLIS) {
+    private suspend fun writeOne(bytes: ByteArray): Int {
+        val outcome = gattOperations.run(WRITE_TIMEOUT_MILLIS) {
             val completion = CompletableDeferred<Int>()
             writeCompletion = completion
-            writeLock.withLock {
+            try {
                 val connection = gatt
                 val characteristic = frameCharacteristic
                 if (connection == null || characteristic == null) {
@@ -1026,9 +1149,16 @@ class BleCompanionTransport(
                         completion.complete(BluetoothGatt.GATT_FAILURE)
                     }
                 }
+                completion.await()
+            } finally {
+                if (writeCompletion === completion) writeCompletion = null
             }
-            completion.await()
-        } ?: BluetoothGatt.GATT_FAILURE
+        }
+        return when (outcome) {
+            is GattOperationGate.Outcome.Completed -> outcome.value
+            GattOperationGate.Outcome.TimedOut -> BluetoothGatt.GATT_FAILURE
+        }
+    }
 
     private fun fragmentsFor(frame: Frame): List<Frame> {
         val total = FrameCodec.encode(frame).size
@@ -1048,7 +1178,11 @@ class BleCompanionTransport(
         if (_state.value is LinkState.Closed) return
         events.record(LinkEvent(LinkEventKind.DISCONNECTED, code = status), clock.nowMillis())
         cancelGattSetup()
-        stopAnnouncing()
+        cancelAnnouncing()
+        subscriptionJob?.cancel()
+        subscriptionJob = null
+        synchronized(subscriptionLock) { subscriptionWriteInFlight = false }
+        descriptorCompletion = null
         // The announced name lives for one connection: after the bond the name
         // and the address come from the record, and a stale name would lie.
         announceCharacteristic = null
@@ -1104,6 +1238,9 @@ class BleCompanionTransport(
         /** One short retry of a refused `CCCD` write; enough for the post-bond race. */
         const val SUBSCRIBE_RETRY_MILLIS: Long = 250L
         const val SUBSCRIBE_RETRY_LIMIT: Int = 2
+
+        /** A pre-bond name write waits for its callback at most this long. */
+        const val ANNOUNCE_NAME_TIMEOUT_MILLIS: Long = 1_000L
 
         /** Name used when the model is unreadable; fits the 20-byte cap. */
         const val ANNOUNCE_FALLBACK_NAME: String = "companion"
