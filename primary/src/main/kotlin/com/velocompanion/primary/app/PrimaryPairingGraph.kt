@@ -1,6 +1,11 @@
 package com.velocompanion.primary.app
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.velocompanion.primary.ble.LinkState
 import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.IdentityAuthority
@@ -104,9 +109,32 @@ class PrimaryPairingGraph(context: Context) {
     private var senderJob: Job? = null
     private var advertisingJob: Job? = null
     private var identityTickerJob: Job? = null
+    private var backgroundJob: Job? = null
 
-    /** 	rue once the rider tapped Connect: only then does a lost link re-advertise. */
+    /** `true` once the rider tapped Connect: a lost link re-advertises while the search runs. */
     private var searchOpen: Boolean = false
+
+    /**
+     * Auto-advertise after a pair exists (R51, R52, AD-10): while this process
+     * lives and no link is up, the primary keeps the door open. The 15 s restart
+     * interval is owned by [com.velocompanion.primary.pairing.PairingCoordinator].
+     */
+    private var autoAdvertise: Boolean = false
+    private var backgroundStopped: Boolean = false
+    private var foregroundListener: ((Boolean) -> Unit)? = null
+    private var bluetoothReceiverRegistered: Boolean = false
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            refreshPlatformStatus()
+            if (bluetooth.status() != BluetoothStatus.ON) {
+                closeNonLiveLink()
+            } else if (autoAdvertise || searchOpen) {
+                maybeOpenLink()
+            }
+        }
+    }
 
     /** Platform capabilities: API floor and permission requirements (ADR-011). */
     val platformCapabilities: PlatformCapabilities get() = capabilities
@@ -144,11 +172,18 @@ class PrimaryPairingGraph(context: Context) {
     fun start() {
         refreshPlatformStatus()
         startSender()
+        observeForeground()
+        registerBluetoothReceiver()
+        // With a recorded pair there is nothing to wait for: HID-like
+        // auto-connect starts the moment the app process is alive (R51).
+        autoAdvertise = coordinator.pairRecord() != null
+        if (autoAdvertise) maybeOpenLink()
     }
 
     /** Re-read the platform after returning from a settings screen. */
     fun refresh() {
         refreshPlatformStatus()
+        if (autoAdvertise || searchOpen) maybeOpenLink()
     }
 
     /**
@@ -162,6 +197,7 @@ class PrimaryPairingGraph(context: Context) {
         val started = coordinator.startSearch(clock.nowMillis())
         if (started) {
             searchOpen = true
+            autoAdvertise = true
             maybeOpenLink()
         }
         return started
@@ -228,18 +264,12 @@ class PrimaryPairingGraph(context: Context) {
         refreshPlatformStatus()
         coordinator.forgetPair()
         searchOpen = false
+        autoAdvertise = false
         advertisingJob?.cancel()
         advertisingJob = null
-        watchJob?.cancel()
-        watchJob = null
         identityTickerJob?.cancel()
         identityTickerJob = null
-        val link = linkSlot.link
-        if (link != null && linkSlot.release(link)) {
-            // Synchronously: a server left alive would keep advertising and could
-            // deliver a `Live` after the state was reset.
-            link.stop()
-        }
+        closeCurrentLink()
         _linkStage.value = LinkState.Closed
     }
 
@@ -271,19 +301,18 @@ class PrimaryPairingGraph(context: Context) {
     fun stop() {
         advertisingJob?.cancel()
         advertisingJob = null
-        watchJob?.cancel()
-        watchJob = null
+        backgroundJob?.cancel()
+        backgroundJob = null
+        unregisterBluetoothReceiver()
+        foregroundListener?.let { AppForeground.remove(it) }
+        foregroundListener = null
         senderJob?.cancel()
         senderJob = null
         identityTickerJob?.cancel()
         identityTickerJob = null
         searchOpen = false
-        val link = linkSlot.link
-        if (link != null && linkSlot.release(link)) {
-            // Synchronously, before the scope dies: otherwise advertising could
-            // outlive the Activity.
-            link.stop()
-        }
+        autoAdvertise = false
+        closeCurrentLink()
         outbound.close()
         scope.cancel()
     }
@@ -293,6 +322,79 @@ class PrimaryPairingGraph(context: Context) {
             permissions = permissions.bleAccess(setOf(BleAccess.ADVERTISE, BleAccess.CONNECT)),
             bluetooth = bluetooth.status(),
         )
+    }
+
+    private fun observeForeground() {
+        if (foregroundListener != null) return
+        val listener: (Boolean) -> Unit = { foreground ->
+            if (foreground) {
+                backgroundJob?.cancel()
+                backgroundJob = null
+                if (backgroundStopped) {
+                    backgroundStopped = false
+                    autoAdvertise = coordinator.pairRecord() != null
+                    if (autoAdvertise || searchOpen) maybeOpenLink()
+                }
+            } else {
+                backgroundJob?.cancel()
+                backgroundJob = scope.launch {
+                    delay(BACKGROUND_STOP_MILLIS)
+                    backgroundStopped = true
+                    advertisingJob?.cancel()
+                    advertisingJob = null
+                    closeNonLiveLink()
+                }
+            }
+        }
+        foregroundListener = listener
+        AppForeground.observe(appContext, listener)
+    }
+
+    private fun registerBluetoothReceiver() {
+        if (bluetoothReceiverRegistered) return
+        ContextCompat.registerReceiver(
+            appContext,
+            bluetoothReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        bluetoothReceiverRegistered = true
+    }
+
+    private fun unregisterBluetoothReceiver() {
+        if (!bluetoothReceiverRegistered) return
+        try {
+            appContext.unregisterReceiver(bluetoothReceiver)
+        } catch (notRegistered: IllegalArgumentException) {
+            // Already gone: nothing to release.
+        }
+        bluetoothReceiverRegistered = false
+    }
+
+    /** Close the current link and its watcher before a fresh advertising start. */
+    private fun closeCurrentLink() {
+        watchJob?.cancel()
+        watchJob = null
+        val link = linkSlot.link ?: return
+        if (linkSlot.release(link)) {
+            link.stop()
+            scope.launch { link.close() }
+        }
+    }
+
+    /**
+     * After the ten-minute background stop only a live link may stay; an
+     * advertising-only server is closed and its door reopens on foreground.
+     */
+    private fun closeNonLiveLink() {
+        val link = linkSlot.link ?: return
+        if (link.state.value is LinkState.Live) return
+        if (!linkSlot.release(link)) return
+        watchJob?.cancel()
+        watchJob = null
+        coordinator.onPeerDisconnected(clock.nowMillis())
+        link.stop()
+        scope.launch { link.close() }
     }
 
     private fun startSender() {
@@ -312,7 +414,8 @@ class PrimaryPairingGraph(context: Context) {
      * interval has passed (AD-10). Otherwise schedule one for later.
      */
     private fun maybeOpenLink() {
-        if (!searchOpen) return
+        if (!searchOpen && !autoAdvertise) return
+        if (backgroundStopped) return
         if (linkSlot.link != null) return
         if (coordinator.degradation.value != null) return
         val now = clock.nowMillis()
@@ -474,5 +577,8 @@ class PrimaryPairingGraph(context: Context) {
 
         /** Step of the identity clock: a five-second window is checked with 250 ms of slack. */
         const val IDENTITY_TICK_MILLIS: Long = 250L
+
+        /** AD-10: more than ten minutes in the background stops the attempts. */
+        const val BACKGROUND_STOP_MILLIS: Long = 600_000L
     }
 }

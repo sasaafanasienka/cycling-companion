@@ -16,6 +16,7 @@ import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.AckStatus
 import com.velocompanion.protocol.payload.HelloPayload
 import com.velocompanion.protocol.payload.Role
+import com.velocompanion.protocol.payload.TimeSyncPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,6 +110,9 @@ class PairingClient(
     /** `true` once the session `hello` went out for this link: it is not a gate. */
     private var helloSentForLink: Boolean = false
 
+    /** E01-REQ-59/60: 30 s cadence, immediate after reconnect, offset from lowest RTT. */
+    private val timeSync = TimeSyncExchange()
+
     /** The last verdict of the identity exchange, for the diagnostics row. */
     var lastVerdict: IdentityVerdict? = null
         private set
@@ -132,6 +136,15 @@ class PairingClient(
 
     /** `true` once the OS accepted the frame `CCCD`. */
     val isSubscribed: Boolean get() = subscribed
+
+    /** Offset adopted from the lowest-RTT `time_sync` exchange, or `null` before four. */
+    val adoptedOffsetMillis: Long? get() = timeSync.adoptedOffsetMillis
+
+    /** RTT of the last completed `time_sync` exchange, for diagnostics. */
+    val timeSyncLastRttMillis: Long? get() = timeSync.lastRttMillis
+
+    /** How many `time_sync` exchanges completed in this session. */
+    val timeSyncExchanges: Int get() = timeSync.completedExchanges
 
     /** The journal of the link: the last eight facts, for the screen and the copy button. */
     fun events(): List<String> = events.lines().map { it.display() }
@@ -359,8 +372,21 @@ class PairingClient(
      * already checked the schema, and `hello` is not a gate.
      */
     fun onLinkLive(nowMillis: Long): List<Frame> {
+        val firstForThisLink = !linkLive
         linkLive = true
+        if (firstForThisLink) timeSync.onReconnect()
         return helloIfDue(nowMillis)
+    }
+
+    /**
+     * The `time_sync` clock (E01-REQ-59). Called by the graph while a session is
+     * live: asks every 30 s and immediately after each reconnect. The frame is
+     * CONTROL and is not throttled; the graph puts it straight into its sender.
+     */
+    fun timeSyncTick(nowMillis: Long): List<Frame> {
+        if (!identityConfirmed || !linkLive) return emptyList()
+        val payload = timeSync.request(nowMillis) ?: return emptyList()
+        return listOf(Frame(seq = seq.next(), payload = payload))
     }
 
     /**
@@ -427,7 +453,14 @@ class PairingClient(
      */
     fun onFrame(frame: Frame, nowMillis: Long): List<Frame> = when (val payload = frame.payload) {
         is HelloPayload -> onPeerHello(frame, payload)
+        is TimeSyncPayload -> onTimeSync(payload, nowMillis)
         else -> emptyList()
+    }
+
+    /** The primary's answer: compute RTT/offset; a stale `t0` is ignored. */
+    private fun onTimeSync(payload: TimeSyncPayload, nowMillis: Long): List<Frame> {
+        timeSync.onResponse(payload, nowMillis)
+        return emptyList()
     }
 
     /**
@@ -447,6 +480,7 @@ class PairingClient(
      * status; this method only clears the identity state.
      */
     fun onLinkLost() {
+        timeSync.onLinkLost()
         peer = null
         resetIdentity()
         _state.value = when (_state.value) {

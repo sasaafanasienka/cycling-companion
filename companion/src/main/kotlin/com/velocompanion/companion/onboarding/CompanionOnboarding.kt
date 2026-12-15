@@ -1,6 +1,10 @@
 package com.velocompanion.companion.onboarding
 
 import com.velocompanion.companion.ble.LinkState
+import com.velocompanion.companion.link.AutoConnectBlockReason
+import com.velocompanion.companion.link.AutoConnectMode
+import com.velocompanion.companion.link.AutoConnectPhase
+import com.velocompanion.companion.link.AutoConnectSnapshot
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.pairing.CompanionPairingState
@@ -89,9 +93,48 @@ data class PairingDiagnostics(
     val lastErrorCause: LinkStartFailure? = null,
     /** Чем кончился identity-обмен — по одному скриншоту (R43). */
     val identity: DiagnosticIdentity = DiagnosticIdentity(),
+    /** Автоподключение: режим, следующее время повтора и номер попытки. */
+    val autoConnect: AutoConnectDiagnostics = AutoConnectDiagnostics(),
     /** Последние восемь событий линка с монотонными миллисекундами (INV-5). */
     val events: List<String> = emptyList(),
 )
+
+/** Auto-connect facts for the diagnostics row: next retry time and mode. */
+data class AutoConnectDiagnostics(
+    val active: Boolean = false,
+    val phase: AutoConnectPhase = AutoConnectPhase.Inactive,
+    val mode: AutoConnectMode? = null,
+    val retryInSeconds: Long? = null,
+    val attempt: Int = 0,
+    val scanWindowsUsed: Int = 0,
+)
+
+/** One line for «Диагностика»: mode, next retry and attempt, no platform jargon. */
+fun autoConnectDiagnosticsText(diagnostics: AutoConnectDiagnostics): String {
+    if (!diagnostics.active) return "автоподключение не запущено"
+    val phaseText = when (val phase = diagnostics.phase) {
+        is AutoConnectPhase.Connecting -> "подключаемся"
+        is AutoConnectPhase.Waiting -> "ждём повтора"
+        is AutoConnectPhase.Scanning -> "окно скана"
+        is AutoConnectPhase.Connected -> "подключено"
+        is AutoConnectPhase.Blocked -> "заблокировано"
+        is AutoConnectPhase.Stopped -> "остановлено"
+        is AutoConnectPhase.NeedsPairing -> "нужно сопряжение"
+        AutoConnectPhase.Inactive -> "не запущено"
+    }
+    val modeText = when (diagnostics.mode) {
+        AutoConnectMode.AUTO_CONNECT -> "autoConnect"
+        AutoConnectMode.SCAN -> "скан"
+        null -> "нет"
+    }
+    return buildString {
+        append(phaseText)
+        append(" · режим: ").append(modeText)
+        diagnostics.retryInSeconds?.let { append(" · повтор через ").append(it).append(" с") }
+        append(" · попытка ").append(diagnostics.attempt)
+        append(" · окон скана ").append(diagnostics.scanWindowsUsed)
+    }
+}
 
 /**
  * Факты identity-обмена для строки «Identity» (R43, INV-5).
@@ -195,6 +238,9 @@ sealed interface CompanionAction {
     /** One tap that drives permissions, Bluetooth and the search in order (R39). */
     data object Connect : CompanionAction
 
+    /** Immediate autoConnect attempt while the schedule is waiting (R52). */
+    data object ConnectNow : CompanionAction
+
     /** Search again after an empty result (R50), or out of a diagnosis. */
     data object Retry : CompanionAction
 
@@ -272,6 +318,28 @@ sealed interface CompanionNotice {
 
     /** The two apps speak different schema majors (ADR-005). */
     data object VersionMismatch : CompanionNotice
+
+    /** Auto-connect: one attempt is in flight (E01-REQ-52). */
+    data object AutoConnecting : CompanionNotice
+
+    /** Auto-connect: waiting for the next autoConnect/scan retry (E01-REQ-53/54). */
+    data class AutoRetrying(
+        val seconds: Long,
+        val mode: AutoConnectMode,
+        val attempt: Int,
+    ) : CompanionNotice
+
+    /** Auto-connect: the bounded scan fallback is running (E01-REQ-54). */
+    data class AutoScanning(val seconds: Long) : CompanionNotice
+
+    /** Auto-connect: the link is up. */
+    data object AutoConnected : CompanionNotice
+
+    /** A record exists but the OS bond was forgotten; the app never bonds itself (INV-20). */
+    data object AutoNeedsPairing : CompanionNotice
+
+    /** The ride ended: retries stopped until a new ride/foreground. */
+    data object AutoStopped : CompanionNotice
 }
 
 /**
@@ -319,6 +387,11 @@ data class CompanionOnboardingInput(
      * the same branch the device takes at thirty.
      */
     val limits: PairingLimits = PairingLimits(),
+    /**
+     * The auto-connect supervisor snapshot (R51, R52). The default `Inactive`
+     * keeps the onboarding pairing flow exactly as s04/s06 left it.
+     */
+    val autoConnect: AutoConnectSnapshot = AutoConnectSnapshot(),
 )
 
 /** What the screen draws: a floor stop or the working pairing flow. */
@@ -343,6 +416,14 @@ sealed interface CompanionOnboardingState {
         val identityInProgress: Boolean = false,
         /** Seconds of the identity check, or `null` when it is not running. */
         val identitySeconds: Long? = null,
+        /**
+         * The one-line auto-connect state shown after pairing: «Подключаемся…»,
+         * «Связи нет. Повторяем через N с», «Подключено». `null` — the onboarding
+         * pairing steps are what the rider sees.
+         */
+        val autoConnectNotice: CompanionNotice? = null,
+        /** `false` while auto-connect owns the link: the seven onboarding steps are hidden. */
+        val showSteps: Boolean = true,
     ) : CompanionOnboardingState
 }
 
@@ -384,6 +465,25 @@ fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingSta
     val identitySeconds =
         if (input.state is CompanionPairingState.CheckingIdentity) input.identitySeconds else null
 
+    val autoPhase = input.autoConnect.phase
+    val autoActive = autoPhase !is AutoConnectPhase.Inactive
+    // A diagnosis in the identity exchange outranks the schedule: the rider must
+    // see «это другой телефон» / «не отвечает» and the way out, not a countdown.
+    val diagnosis = input.state is CompanionPairingState.IdentityMismatch ||
+        input.state is CompanionPairingState.NoResponse ||
+        input.state is CompanionPairingState.VersionMismatch ||
+        input.state is CompanionPairingState.LinkUpNoData ||
+        input.state is CompanionPairingState.BondMissing
+    val autoNotice = if (autoActive && !diagnosis && permissionsGranted &&
+        input.bluetooth == BluetoothStatus.ON
+    ) {
+        autoNoticeFor(input, autoPhase)
+    } else {
+        null
+    }
+    val baseButtons = buttonsFor(input, current, deniedForGood)
+    val buttons = if (autoNotice != null) autoButtonsFor(autoPhase, baseButtons) else baseButtons
+
     return CompanionOnboardingState.Ready(
         current = current,
         steps = stepViews(
@@ -391,13 +491,65 @@ fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingSta
             connected = input.state is CompanionPairingState.Connected,
             dataMissing = input.state is CompanionPairingState.LinkUpNoData,
         ),
-        notice = noticeFor(input, current, deniedForGood),
-        buttons = buttonsFor(input, current, deniedForGood),
+        notice = autoNotice ?: noticeFor(input, current, deniedForGood),
+        buttons = buttons,
         searchingSeconds = searchingSeconds(input),
         diagnostics = diagnosticsFor(input),
         identityInProgress = identitySeconds != null,
         identitySeconds = identitySeconds,
+        autoConnectNotice = autoNotice,
+        showSteps = !autoActive,
     )
+}
+
+private fun autoNoticeFor(input: CompanionOnboardingInput, phase: AutoConnectPhase): CompanionNotice? =
+    when (phase) {
+        is AutoConnectPhase.Connecting -> CompanionNotice.AutoConnecting
+        is AutoConnectPhase.Waiting -> CompanionNotice.AutoRetrying(
+            seconds = input.autoConnect.retryInSeconds(input.nowMillis) ?: 0L,
+            mode = phase.mode,
+            attempt = input.autoConnect.attempt,
+        )
+        is AutoConnectPhase.Scanning -> CompanionNotice.AutoScanning(
+            seconds = (input.nowMillis - phase.startedAtMillis).coerceAtLeast(0L) / 1_000L,
+        )
+        is AutoConnectPhase.Connected -> when (input.state) {
+            is CompanionPairingState.Idle, is CompanionPairingState.Searching ->
+                CompanionNotice.AutoConnected
+            else -> null
+        }
+        is AutoConnectPhase.NeedsPairing -> CompanionNotice.AutoNeedsPairing
+        is AutoConnectPhase.Stopped -> CompanionNotice.AutoStopped
+        is AutoConnectPhase.Blocked -> when (phase.reason) {
+            AutoConnectBlockReason.BLUETOOTH_OFF -> CompanionNotice.BluetoothOff
+            AutoConnectBlockReason.NO_ADAPTER -> CompanionNotice.NoBluetoothAdapter
+            AutoConnectBlockReason.PERMISSIONS -> CompanionNotice.PermissionMissing
+        }
+        AutoConnectPhase.Inactive -> null
+    }
+
+private fun autoButtonsFor(
+    phase: AutoConnectPhase,
+    base: List<OnboardingButton>,
+): List<OnboardingButton> = when (phase) {
+    is AutoConnectPhase.Waiting,
+    is AutoConnectPhase.Scanning,
+    -> listOf(OnboardingButton(CompanionAction.ConnectNow))
+
+    is AutoConnectPhase.NeedsPairing -> listOf(
+        // The pairing itself stays on the primary (INV-20); the bars phone can
+        // open the system Bluetooth screen or forget a stale record.
+        OnboardingButton(CompanionAction.OpenSystemScreen(SystemScreen.BluetoothSettings)),
+        OnboardingButton(CompanionAction.ForgetPair),
+    )
+
+    is AutoConnectPhase.Connecting,
+    is AutoConnectPhase.Connected,
+    is AutoConnectPhase.Stopped,
+    -> emptyList()
+
+    is AutoConnectPhase.Blocked -> base
+    AutoConnectPhase.Inactive -> base
 }
 
 /**
@@ -424,6 +576,14 @@ fun diagnosticsFor(input: CompanionOnboardingInput): PairingDiagnostics = Pairin
     lastErrorCode = input.scanRefusal?.code,
     lastErrorCause = input.scanRefusal?.cause,
     identity = input.identity,
+    autoConnect = AutoConnectDiagnostics(
+        active = input.autoConnect.phase !is AutoConnectPhase.Inactive,
+        phase = input.autoConnect.phase,
+        mode = input.autoConnect.nextMode,
+        retryInSeconds = input.autoConnect.retryInSeconds(input.nowMillis),
+        attempt = input.autoConnect.attempt,
+        scanWindowsUsed = input.autoConnect.scanWindowsUsed,
+    ),
     events = input.events,
 )
 

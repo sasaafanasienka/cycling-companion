@@ -116,6 +116,11 @@ internal object AppCopyParity {
         // Автоповтор подписки после подтверждённой identity: расписание с
         // бэкоффом — значение, которое JVM-тесты проверяют без радио.
         only("companion", "link/SubscriptionRetry.kt"),
+        // Автоподключение: расписание 1/2/4/8/15 с, джиттер, скан-резерв и
+        // жизненный цикл — политика, которую проверяет JVM, без радио.
+        only("companion", "link/AutoConnectSupervisor.kt"),
+        // Каденция time_sync и выбор смещения по минимальному RTT (E01-REQ-59/60).
+        only("companion", "pairing/TimeSyncExchange.kt"),
         // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
         only("companion", "link/PeerSelector.kt"),
         // Коды `ScanCallback` и бюджет пяти запусков в 30 секунд: словарь
