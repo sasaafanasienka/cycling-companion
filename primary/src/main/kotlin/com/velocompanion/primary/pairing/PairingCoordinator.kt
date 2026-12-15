@@ -404,6 +404,16 @@ class PairingCoordinator(
         }
     }
 
+    /**
+     * Следующий номер кадра для того же счётчика, что у `hello`/`ack`.
+     *
+     * Поток `telemetry`/`position` и `ride_control` идут через тот же
+     * отправитель, поэтому их `seq` обязан идти из одного счётчика стороны
+     * (ADR-004): иначе два потока кадров с одним отправителем давали бы
+     * совпадающие `seq` для разных типов.
+     */
+    fun nextSeq(): Int = seq.next()
+
     /** `hello` of `primary`: role, schema version and `deviceId` (ADR-005). */
     fun helloFrame(): Frame = Frame(
         seq = seq.next(),

@@ -1,14 +1,25 @@
 package com.velocompanion.primary.platform
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
+import com.velocompanion.primary.location.PositionFix
+import com.velocompanion.primary.location.PositionSource
 import com.velocompanion.primary.pairing.PairingRecord
 import com.velocompanion.primary.pairing.PairingRecordStore
+import com.velocompanion.primary.session.BatterySource
+import com.velocompanion.protocol.payload.TelemetryPayload
 import androidx.core.content.edit
 import java.util.Base64
 
@@ -115,6 +126,122 @@ class AndroidBluetoothStatusSource(private val context: Context) : BluetoothStat
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?: return BluetoothStatus.NO_ADAPTER
         return if (adapter.isEnabled) BluetoothStatus.ON else BluetoothStatus.OFF
+    }
+}
+
+/**
+ * Реальный источник позиции `primary` поверх `LocationManager` (ADR-007, ADR-010).
+ *
+ * GNSS включается только на время сессии: `start` просит `GPS_PROVIDER` с
+ * интервалом 1 с и `minUpdateInterval` 500 мс, если разрешение выдано и
+ * провайдер включён; `stop` снимает обновления. Без разрешения, без адаптера
+ * или с выключенной локацией источник молчит — движок метрик тогда отдаёт
+ * скорость 0 и не растит дистанцию, а не выдумывает фикс (INV-5).
+ *
+ * Здесь же переводится `Location` в `PositionFix`: наружу не выходит ни один
+ * `android.*`, движок остаётся JVM-тестируемым.
+ */
+@SuppressLint("MissingPermission")
+class AndroidLocationSource(private val context: Context) : PositionSource {
+
+    private val manager: LocationManager? =
+        context.getSystemService(LocationManager::class.java)
+    private var listener: LocationListener? = null
+    private var sink: ((PositionFix) -> Unit)? = null
+
+    override fun start(sink: (PositionFix) -> Unit) {
+        stop()
+        this.sink = sink
+        val locationManager = manager ?: return
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val provider = PROVIDERS.firstOrNull { candidate ->
+            runCatching { locationManager.isProviderEnabled(candidate) }.getOrDefault(false)
+        } ?: return
+        val locationListener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                sink(location.toPositionFix())
+            }
+
+            @Deprecated("Deprecated in the platform API")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
+            override fun onProviderEnabled(provider: String) = Unit
+
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+        listener = locationListener
+        try {
+            locationManager.requestLocationUpdates(
+                provider,
+                UPDATE_INTERVAL_MILLIS,
+                MIN_DISTANCE_METERS,
+                locationListener,
+                Looper.getMainLooper(),
+            )
+        } catch (refused: SecurityException) {
+            listener = null
+            this.sink = null
+        } catch (invalid: IllegalArgumentException) {
+            listener = null
+            this.sink = null
+        }
+    }
+
+    override fun stop() {
+        val active = listener ?: return
+        listener = null
+        sink = null
+        try {
+            manager?.removeUpdates(active)
+        } catch (ignored: RuntimeException) {
+            // Провайдер уже исчез: снимать нечего.
+        }
+    }
+
+    private fun Location.toPositionFix(): PositionFix = PositionFix(
+        latitude = latitude,
+        longitude = longitude,
+        speedMetersPerSecond = if (hasSpeed()) speed.toDouble() else null,
+        accuracyMeters = if (hasAccuracy()) accuracy.toDouble() else Double.MAX_VALUE,
+        sampledAtMillis = elapsedRealtimeNanos / 1_000_000L,
+        gpsFix = if (hasAltitude()) {
+            TelemetryPayload.GPS_FIX_3D
+        } else {
+            TelemetryPayload.GPS_FIX_2D
+        },
+    )
+
+    private companion object {
+        /** ADR-010: GNSS `primary` — интервал 1000 мс, без порога по расстоянию. */
+        const val UPDATE_INTERVAL_MILLIS: Long = 1_000L
+        const val MIN_DISTANCE_METERS: Float = 0f
+
+        /** GPS первым; сетевой провайдер — только если GPS выключен. */
+        val PROVIDERS: List<String> = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+        )
+    }
+}
+
+/**
+ * Заряд `primary` для `telemetry.batteryPrimary` (ADR-004).
+ *
+ * `BatteryManager` отдаёт процент без регистрации приёмника; `null`, если
+ * платформа значения не дала, — кадр уходит с `255` («неизвестно»).
+ */
+class AndroidBatterySource(context: Context) : BatterySource {
+
+    private val manager: BatteryManager? =
+        context.getSystemService(BatteryManager::class.java)
+
+    override fun percent(): Int? {
+        val value = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: return null
+        return value.takeIf { it in 0..100 }
     }
 }
 

@@ -44,10 +44,10 @@ enum class MapBandContent {
  * вместо своих 180ms и вход теряет свои 120ms (E02-REQ-33, 37).
  */
 data class RideUiState(
-    val speed: SpeedValue = SpeedValue.Digits(0),
+    val speed: SpeedValue = SpeedValue.NoData,
     val stage: SpeedStage = SpeedStage.A,
     val rail: StatusRailState = StatusRailState(),
-    val metrics: RideMetrics = RideMetrics.ZERO,
+    val metrics: RideMetrics = RideMetrics(),
     val resident: Resident = Resident.Metrics,
     val phase: StagePhase = StagePhase.Steady(Resident.Metrics),
     val map: MapBandState = MapBandState(),

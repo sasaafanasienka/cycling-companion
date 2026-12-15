@@ -29,15 +29,15 @@ import kotlin.test.assertTrue
 class RideSessionTest {
 
     @Test
-    fun `before the first frame the screen shows zeros on stage A with the metrics`() = runTest {
+    fun `before the first frame the screen shows dashes on stage A with the metrics`() = runTest {
         val frames = TestFrameSource()
         val session = newSession(frames)
         session.start(backgroundScope)
         runCurrent()
 
         val state = session.state.value
-        assertEquals(SpeedValue.Digits(0), state.speed)
-        assertEquals(RideMetrics.ZERO, state.metrics)
+        assertEquals(SpeedValue.NoData, state.speed)
+        assertEquals(RideMetrics(), state.metrics)
         assertEquals(ResidentKind.Metrics, state.resident.kind)
         assertEquals(SpeedStage.A, state.stage)
         assertEquals(SizeClass.Inline, state.painted.resident.sizeClass, "центр держат метрики")
@@ -76,10 +76,14 @@ class RideSessionTest {
         frames.emit(TelemetryFrame(37, 1_000.0, 60_000, 0))
         runCurrent()
         assertEquals(SpeedValue.Digits(37), session.state.value.speed)
+        val metrics = session.state.value.metrics
+        assertEquals(60_000L, metrics.elapsedMillis)
+        assertEquals(1_000.0, metrics.distanceMeters)
 
         advanceTimeBy(5_000)
         runCurrent()
-        assertEquals(SpeedValue.Digits(37), session.state.value.speed, "без кадра значение не меняется")
+        assertEquals(SpeedValue.Digits(37), session.state.value.speed, "без кадра скорость не меняется")
+        assertEquals(metrics, session.state.value.metrics, "дистанция и время не пересчитываются на руле")
     }
 
     @Test

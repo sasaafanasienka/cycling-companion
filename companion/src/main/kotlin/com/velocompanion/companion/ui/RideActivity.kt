@@ -27,9 +27,9 @@ import com.velocompanion.companion.ui.theme.VelocompanionTheme
  * экран держится `FLAG_KEEP_SCREEN_ON` (AD-10), а не wakelock'ом; яркость окна —
  * настройка s06 и сюда не входит.
  *
- * Источник кадров берётся из [RideSourceProvider]. Если его нет (release до
- * `E01` s08), активность закрывается сразу: выдуманных чисел на приборной
- * панели не бывает (INV-13, E02-INV-3).
+ * Источник кадров берётся из [RideSourceProvider]: живой поток из линка
+ * (`E01` s08). Без данных экран показывает прочерк, а не выдуманные числа
+ * (INV-13, E02-INV-3).
  */
 class RideActivity : ComponentActivity() {
 
@@ -43,12 +43,10 @@ class RideActivity : ComponentActivity() {
             versionIncompatible = intent.getBooleanExtra(EXTRA_VERSION_INCOMPATIBLE, false),
             noLink = intent.getBooleanExtra(EXTRA_NO_LINK, false),
             highContrast = intent.getBooleanExtra(EXTRA_HIGH_CONTRAST, false),
+            demoStream = intent.getBooleanExtra(EXTRA_DEMO_STREAM, false),
+            stationary = intent.getBooleanExtra(EXTRA_STATIONARY, false),
         )
         val frames = RideSourceProvider.create(options)
-        if (frames == null) {
-            finish()
-            return
-        }
 
         // Тема всегда тёмная, поэтому и системные иконки всегда светлые: иначе на
         // светлой системной теме иконки статус-бара исчезают на нашем фоне
@@ -112,6 +110,12 @@ class RideActivity : ComponentActivity() {
 
         /** Высокий контраст: 24dp раствор и 2dp линии полосы карты (E02-REQ-60). */
         const val EXTRA_HIGH_CONTRAST: String = "high_contrast"
+
+        /** Только debug: включить демо-фейк вместо живого потока из линка. */
+        const val EXTRA_DEMO_STREAM: String = "demo_stream"
+
+        /** Только debug вместе с `demo_stream`: стоячие 0 км/ч для скриншота. */
+        const val EXTRA_STATIONARY: String = "stationary"
 
         /**
          * Длинный текст в карточке: проверка предела налезания на эмуляторе
