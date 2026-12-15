@@ -669,6 +669,7 @@ private fun stepTitle(step: CompanionStep): Int = when (step) {
     CompanionStep.Found -> R.string.step_found
     CompanionStep.ConfirmOnPrimary -> R.string.step_confirm
     CompanionStep.Connected -> R.string.step_connected
+    CompanionStep.Data -> R.string.step_data
 }
 
 private fun stepStatusText(status: StepStatus): Int = when (status) {

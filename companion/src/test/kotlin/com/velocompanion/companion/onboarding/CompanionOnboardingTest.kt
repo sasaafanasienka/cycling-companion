@@ -426,7 +426,7 @@ class CompanionOnboardingTest {
     fun `the data state has its own sentence and its own action`() {
         val state = ready(state = CompanionPairingState.LinkUpNoData(PEER, code = 133))
 
-        assertEquals(CompanionStep.Connected, state.current)
+        assertEquals(CompanionStep.Data, state.current)
         assertEquals(CompanionNotice.LinkUpNoData(PEER, 133), state.notice)
         assertFalse(state.identityInProgress)
         assertEquals(
@@ -436,6 +436,8 @@ class CompanionOnboardingTest {
             ),
             state.buttons,
         )
+        assertEquals(StepStatus.Pending, step(state, CompanionStep.Connected).status)
+        assertEquals(StepStatus.Current, step(state, CompanionStep.Data).status)
         assertFalse(state.steps.all { it.status == StepStatus.Done }, "«данные не идут» — не готово")
     }
 
@@ -507,11 +509,11 @@ class CompanionOnboardingTest {
     // --- Shape of the screen ----------------------------------------------
 
     @Test
-    fun `six numbered steps are always on screen`() {
+    fun `seven numbered steps are always on screen`() {
         val state = ready()
 
-        assertEquals(6, state.steps.size)
-        assertEquals(listOf(1, 2, 3, 4, 5, 6), state.steps.map { it.step.number })
+        assertEquals(7, state.steps.size)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), state.steps.map { it.step.number })
         assertEquals(CompanionStep.Connect, state.steps.first { it.status == StepStatus.Current }.step)
         assertEquals(2, state.steps.count { it.status == StepStatus.Done })
     }

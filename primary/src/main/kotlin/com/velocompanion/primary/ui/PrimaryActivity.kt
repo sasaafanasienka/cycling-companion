@@ -621,6 +621,7 @@ private fun stepTitle(step: PairingStep): Int = when (step) {
     PairingStep.FoundDevice -> R.string.step_found
     PairingStep.Bond -> R.string.step_bond
     PairingStep.Connected -> R.string.step_connected
+    PairingStep.Data -> R.string.step_data
 }
 
 private fun stepStatusText(status: PairingStepStatus): Int = when (status) {

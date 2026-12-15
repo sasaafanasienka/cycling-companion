@@ -342,6 +342,36 @@ class PairingCoordinatorTest {
         assertTrue(fixture.coordinator.isLinkLive)
     }
 
+    @Test
+    fun `a descriptor write removing the subscription is the data state at once`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+
+        // The GATT server saw the peer's CCCD write clearing notifications; no
+        // five-second tick is involved.
+        fixture.coordinator.onSubscriptionChanged(subscribed = false, code = 133)
+
+        val state = assertIs<PairingState.LinkUpNoData>(fixture.coordinator.state.value)
+        assertEquals(133, state.code)
+        assertFalse(fixture.coordinator.isLinkLive)
+    }
+
+    @Test
+    fun `a descriptor write enabling the subscription reconnects without a timeout`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+        fixture.coordinator.onTick(nowMillis = 6_000)
+        assertIs<PairingState.LinkUpNoData>(fixture.coordinator.state.value)
+
+        // No onTick after this: the server callback itself is the fact.
+        fixture.coordinator.onSubscriptionChanged(subscribed = true, code = null)
+
+        assertEquals(PairingState.Connected(fixture.peer()), fixture.coordinator.state.value)
+        assertTrue(fixture.coordinator.isLinkLive)
+    }
+
     // --- the session hello still answers a valid hello --------------------
 
     @Test

@@ -255,9 +255,32 @@ class BleCompanionTransport(
 
     /** Write the frame `CCCD` again: the rider's «Повторить подписку» (INV-5). */
     fun resubscribe() {
+        val connection = gatt ?: return
+        if (_state.value is LinkState.Lost || _state.value is LinkState.Closed) return
+        val bond = bondOf(connection.device)
+        _bond.value = bond
         _subscriptionFailure.value = null
         subscribeRetries = 0
-        applyBond(PeerBond.BONDED)
+        applyBond(bond)
+    }
+
+    /**
+     * One automatic retry of the frame `CCCD` after identity is confirmed.
+     *
+     * The graph checks the same conditions before calling; they are repeated here
+     * because a GATT callback can change the link between the tick and the write.
+     * A link that is gone, a missing bond or an already-present subscription is
+     * not written. The refusal code stays on the flow for the screen.
+     */
+    fun retrySubscription() {
+        val connection = gatt ?: return
+        if (_state.value is LinkState.Lost || _state.value is LinkState.Closed) return
+        if (_subscribed.value) return
+        if (bondOf(connection.device) != PeerBond.BONDED) return
+        if (frameCharacteristic == null || configurationDescriptor == null) return
+        // One automatic attempt is one scheduled write: the short in-call retry
+        // below would add calls the rider-facing attempt count did not promise.
+        writeSubscription(allowImmediateRetry = false)
     }
 
     override suspend fun send(frame: Frame): TransportResult {
@@ -654,8 +677,12 @@ class BleCompanionTransport(
      * flight — on a real phone that is the moment right after the bond, and a
      * refusal treated as done leaves no subscription at all. One short retry is
      * enough for that race and cannot become a loop.
+     *
+     * [allowImmediateRetry] is `false` for the automatic post-identity schedule:
+     * that schedule owns its attempt count, and a hidden extra call would break
+     * the promised maximum of four.
      */
-    private fun writeSubscription() {
+    private fun writeSubscription(allowImmediateRetry: Boolean = true) {
         val connection = gatt ?: return
         val characteristic = frameCharacteristic
         val descriptor = configurationDescriptor
@@ -665,6 +692,7 @@ class BleCompanionTransport(
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         connection.setCharacteristicNotification(characteristic, true)
         if (connection.writeDescriptor(descriptor)) return
+        if (!allowImmediateRetry) return
         if (subscribeRetries >= SUBSCRIBE_RETRY_LIMIT) return
         subscribeRetries++
         scope.launch {
