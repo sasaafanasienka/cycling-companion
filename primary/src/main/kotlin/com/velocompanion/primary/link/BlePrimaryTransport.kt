@@ -516,7 +516,7 @@ class BlePrimaryTransport(
                 // Only a write that ENABLES notifications is a subscription: a
                 // descriptor write that disables them must not make the link live,
                 // or `hello` would leave for a peer that cannot receive it.
-                val enables = enablesNotifications(value)
+                val enables = cccdSubscription(value) == CccdSubscription.Subscribed
                 _subscribed.value = enables
                 _subscriptionFailure.value = if (enables) null else BluetoothGatt.GATT_FAILURE
                 events.record(
@@ -541,15 +541,6 @@ class BlePrimaryTransport(
             }
         }
     }
-
-    /**
-     * `true` when a `CCCD` write turns notifications on.
-     *
-     * The descriptor carries either `0x0001` (notify) or `0x0002` (indicate); the
-     * value `0x0000` disables both and is not a subscription.
-     */
-    private fun enablesNotifications(value: ByteArray): Boolean =
-        value.isNotEmpty() && value.any { byte -> byte.toInt() != 0 }
 
     /**
      * `announce`: `[len:u8][name][deviceId:8][schemaMajor:u8]` (ADR-006).

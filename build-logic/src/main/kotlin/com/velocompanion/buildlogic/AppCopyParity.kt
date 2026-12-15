@@ -83,6 +83,9 @@ internal object AppCopyParity {
         only("primary", "pairing/PairingDemo.kt"),
         only("primary", "pairing/GatedSender.kt"),
         only("primary", "link/BlePrimaryTransport.kt"),
+        // Чтение CCCD на сервере: включение и снятие подписки — два разных
+        // факта, которые экран обязан различать без таймаута.
+        only("primary", "link/CccdSubscription.kt"),
         // Коды `AdvertiseCallback`: словарь сервера, у клиента своего скана нет
         // (ADR-006, hotfix 0.3.1).
         only("primary", "link/AdvertiseCodes.kt"),
@@ -110,6 +113,9 @@ internal object AppCopyParity {
         // колбэке — иначе момент, когда подписка теряется, виден только на
         // телефоне (hotfix 0.3.4).
         only("companion", "link/BondSubscription.kt"),
+        // Автоповтор подписки после подтверждённой identity: расписание с
+        // бэкоффом — значение, которое JVM-тесты проверяют без радио.
+        only("companion", "link/SubscriptionRetry.kt"),
         // Выбор адреса при скане — забота клиента; сервер адресов не выбирает.
         only("companion", "link/PeerSelector.kt"),
         // Коды `ScanCallback` и бюджет пяти запусков в 30 секунд: словарь

@@ -197,7 +197,7 @@ class PrimaryPairingScreenTest {
     fun `the data state has its own sentence and asks to reconnect`() {
         val state = ready(pairing = PairingState.LinkUpNoData(peer, code = 133))
 
-        assertEquals(PairingStep.Connected, state.current)
+        assertEquals(PairingStep.Data, state.current)
         assertEquals(PairingNotice.LinkUpNoData(peer, 133), state.notice)
         assertFalse(state.identityInProgress)
         assertEquals(
@@ -206,6 +206,15 @@ class PrimaryPairingScreenTest {
                 PairingButton(PairingAction.ForgetPair),
             ),
             state.buttons,
+        )
+        assertEquals(
+            PairingStepStatus.Pending,
+            state.steps.first { it.step == PairingStep.Connected }.status,
+            "«данные не идут» не закрывает «Подключено»",
+        )
+        assertEquals(
+            PairingStepStatus.Current,
+            state.steps.first { it.step == PairingStep.Data }.status,
         )
         assertFalse(state.steps.all { it.status == PairingStepStatus.Done }, "«данные не идут» — не готово")
     }
@@ -243,11 +252,11 @@ class PrimaryPairingScreenTest {
     }
 
     @Test
-    fun `six numbered steps are always on screen`() {
+    fun `seven numbered steps are always on screen`() {
         val state = ready()
 
-        assertEquals(6, state.steps.size)
-        assertEquals(listOf(1, 2, 3, 4, 5, 6), state.steps.map { it.step.number })
+        assertEquals(7, state.steps.size)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), state.steps.map { it.step.number })
     }
 
     @Test

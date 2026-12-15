@@ -12,6 +12,7 @@
     <string name="step_found">Найден телефон на руле</string>
     <string name="step_bond">Сопряжение</string>
     <string name="step_connected">Подключено</string>
+    <string name="step_data">Данные идут</string>
     <string name="step_status_done">готово</string>
     <string name="step_status_current">сейчас</string>
     <string name="step_status_pending">потом</string>

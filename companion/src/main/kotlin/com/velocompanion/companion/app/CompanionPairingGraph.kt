@@ -8,6 +8,7 @@ import com.velocompanion.companion.link.LinkEventLog
 import com.velocompanion.companion.link.LinkSlot
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.link.ScanThrottle
+import com.velocompanion.companion.link.SubscriptionRetry
 import com.velocompanion.companion.onboarding.DiagnosticIdentity
 import com.velocompanion.companion.onboarding.requiredPermissions
 import com.velocompanion.companion.pairing.IdentityStep
@@ -114,6 +115,9 @@ class CompanionPairingGraph(context: Context) {
     private var senderJob: Job? = null
     private var identityTickerJob: Job? = null
 
+    /** The bounded automatic retry of the frame `CCCD` on the current link. */
+    private var subscriptionRetry = SubscriptionRetry()
+
     /**
      * The app's scan budget: the OS allows five scan starts per 30 s **per app**,
      * so it outlives a single transport and every attempt sees the same window.
@@ -196,6 +200,8 @@ class CompanionPairingGraph(context: Context) {
      */
     fun resubscribe(): Boolean {
         val link = linkSlot.link ?: return false
+        // The rider's write takes over: the automatic schedule has done its part.
+        subscriptionRetry.cancel()
         client.onResubscribeRequested()
         link.resubscribe()
         return true
@@ -212,6 +218,7 @@ class CompanionPairingGraph(context: Context) {
      */
     fun forgetPair() {
         refreshPlatformStatus()
+        subscriptionRetry.cancel()
         client.forgetPair()
         watchJob?.cancel()
         watchJob = null
@@ -260,6 +267,7 @@ class CompanionPairingGraph(context: Context) {
         senderJob = null
         identityTickerJob?.cancel()
         identityTickerJob = null
+        subscriptionRetry.cancel()
         val link = linkSlot.link
         if (link != null && linkSlot.release(link)) {
             // Synchronously, before the scope dies: the scan and GATT must not
@@ -319,6 +327,9 @@ class CompanionPairingGraph(context: Context) {
             }
         } ?: return
 
+        // A new link gets a fresh retry budget: a schedule that ended on the
+        // previous link must not suppress the automatic retries on this one.
+        subscriptionRetry = SubscriptionRetry()
         startIdentityTicker()
         watchJob = scope.launch {
             launch {
@@ -339,6 +350,7 @@ class CompanionPairingGraph(context: Context) {
                         }
 
                         is LinkState.Lost -> {
+                            subscriptionRetry.onLinkLost()
                             client.onLinkLost()
                             _peer.value = null
                             _bond.value = PeerBond.NONE
@@ -374,11 +386,13 @@ class CompanionPairingGraph(context: Context) {
 
                         IdentityOpResult.Unsupported -> client.onIdentityUnsupported()
                     }
+                    startSubscriptionRetryIfConfirmed()
                 }
             }
             launch {
                 link.subscribed.collect { subscribed ->
                     client.onSubscriptionChanged(subscribed, link.subscriptionFailure.value)
+                    if (subscribed) subscriptionRetry.onSubscribed()
                 }
             }
             launch {
@@ -421,9 +435,45 @@ class CompanionPairingGraph(context: Context) {
         identityTickerJob = scope.launch {
             while (isActive) {
                 delay(IDENTITY_TICK_MILLIS)
-                perform(client.onTick(clock.nowMillis()))
+                val now = clock.nowMillis()
+                perform(client.onTick(now))
+                driveSubscriptionRetry(now)
             }
         }
+    }
+
+    /**
+     * The identity is confirmed: the automatic retry of the missing `CCCD` starts.
+     *
+     * The schedule starts at that fact, not at the first tick, so the 500 ms —
+     * 1 s — 2 s — 3 s intervals are counted from the end of the identity check.
+     */
+    private fun startSubscriptionRetryIfConfirmed() {
+        val link = linkSlot.link ?: return
+        if (client.isIdentityConfirmed && !link.subscribed.value) {
+            subscriptionRetry.start(clock.nowMillis())
+        }
+    }
+
+    /**
+     * One clock tick of the automatic subscription retry.
+     *
+     * `live` is the same link still being alive, and `bonded` is the OS bond of
+     * that link: the policy must not write the encrypted `CCCD` otherwise. The
+     * transport repeats both checks before it touches the descriptor.
+     */
+    private fun driveSubscriptionRetry(nowMillis: Long) {
+        val link = linkSlot.link ?: return
+        if (client.isIdentityConfirmed && !link.subscribed.value) {
+            subscriptionRetry.start(nowMillis)
+        }
+        val step = subscriptionRetry.step(
+            nowMillis = nowMillis,
+            live = link.state.value !is LinkState.Lost && link.state.value !is LinkState.Closed,
+            bonded = link.bond.value == PeerBond.BONDED,
+            subscribed = link.subscribed.value,
+        )
+        if (step == SubscriptionRetry.Step.Write) link.retrySubscription()
     }
 
     /** Run the steps the model asked for, in order, on the current link. */

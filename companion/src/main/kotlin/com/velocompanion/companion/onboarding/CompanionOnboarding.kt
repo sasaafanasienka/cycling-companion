@@ -26,7 +26,7 @@ import com.velocompanion.companion.platform.RuntimePermissions
  * lost, and when the phone that answered is a stranger.
  */
 
-/** The six steps the rider walks through on the bars. */
+/** The seven steps the rider walks through on the bars. */
 enum class CompanionStep(val number: Int) {
 
     /** 1. Runtime permissions: scan and connect. */
@@ -44,8 +44,11 @@ enum class CompanionStep(val number: Int) {
     /** 5. The primary bonds: the rider confirms the code there. */
     ConfirmOnPrimary(5),
 
-    /** 6. Connected. */
+    /** 6. Identity confirmed and the link is connected. */
     Connected(6),
+
+    /** 7. Data flows: the frame `CCCD` subscription is in place. */
+    Data(7),
 }
 
 /** How a step looks in the list: done, current or still ahead. */
@@ -383,7 +386,11 @@ fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingSta
 
     return CompanionOnboardingState.Ready(
         current = current,
-        steps = stepViews(current, connected = input.state is CompanionPairingState.Connected),
+        steps = stepViews(
+            current = current,
+            connected = input.state is CompanionPairingState.Connected,
+            dataMissing = input.state is CompanionPairingState.LinkUpNoData,
+        ),
         notice = noticeFor(input, current, deniedForGood),
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
@@ -483,9 +490,9 @@ private fun currentStep(input: CompanionOnboardingInput, permissionsGranted: Boo
     !permissionsGranted -> CompanionStep.Permissions
     input.bluetooth != BluetoothStatus.ON -> CompanionStep.Bluetooth
     input.state is CompanionPairingState.Connected -> CompanionStep.Connected
-    // The link is up and the pair is ours; only the frames are missing. The
-    // rider is on the last step, with a different sentence under it.
-    input.state is CompanionPairingState.LinkUpNoData -> CompanionStep.Connected
+    // The link is up and the pair is ours; only the frames are missing. That is
+    // its own step, so «Подключено» is never the open step next to the data error.
+    input.state is CompanionPairingState.LinkUpNoData -> CompanionStep.Data
     input.state is CompanionPairingState.CheckingIdentity -> CompanionStep.ConfirmOnPrimary
     input.state is CompanionPairingState.WaitingForBond -> CompanionStep.ConfirmOnPrimary
     input.state is CompanionPairingState.BondMissing -> CompanionStep.ConfirmOnPrimary
@@ -495,10 +502,17 @@ private fun currentStep(input: CompanionOnboardingInput, permissionsGranted: Boo
     else -> CompanionStep.Connect
 }
 
-private fun stepViews(current: CompanionStep, connected: Boolean): List<StepView> =
+private fun stepViews(
+    current: CompanionStep,
+    connected: Boolean,
+    dataMissing: Boolean,
+): List<StepView> =
     CompanionStep.entries.map { step ->
         val status = when {
             connected -> StepStatus.Done
+            // The link is up but its data is not: «Подключено» has not happened
+            // in the rider's sense yet, and the open step is «Данные идут».
+            dataMissing && step == CompanionStep.Connected -> StepStatus.Pending
             step.number < current.number -> StepStatus.Done
             step == current -> StepStatus.Current
             else -> StepStatus.Pending
@@ -577,7 +591,9 @@ private fun buttonsFor(
 
     // The data state has its own one action: the pair is fine and the `CCCD`
     // write is what failed, so reconnecting would only cost a whole attempt.
-    CompanionStep.Connected ->
+    CompanionStep.Connected -> emptyList()
+
+    CompanionStep.Data ->
         if (input.state is CompanionPairingState.LinkUpNoData) {
             listOf(
                 OnboardingButton(CompanionAction.Resubscribe),
@@ -637,6 +653,10 @@ private fun noticeFor(
 
     CompanionStep.Connected -> when (val state = input.state) {
         is CompanionPairingState.Connected -> CompanionNotice.Connected(state.peer)
+        else -> CompanionNotice.ReadyToConnect
+    }
+
+    CompanionStep.Data -> when (val state = input.state) {
         is CompanionPairingState.LinkUpNoData -> CompanionNotice.LinkUpNoData(state.peer, state.code)
         else -> CompanionNotice.ReadyToConnect
     }

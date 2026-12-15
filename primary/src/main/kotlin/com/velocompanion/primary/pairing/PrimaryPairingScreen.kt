@@ -21,7 +21,7 @@ import com.velocompanion.primary.platform.RuntimePermissions
  * to enable Bluetooth, and only then starts advertising and waits.
  */
 
-/** The six steps the rider walks through on the main phone. */
+/** The seven steps the rider walks through on the main phone. */
 enum class PairingStep(val number: Int) {
 
     /** 1. Runtime permissions: advertise, connect, notifications. */
@@ -41,6 +41,9 @@ enum class PairingStep(val number: Int) {
 
     /** 6. Identity confirmed: connected. */
     Connected(6),
+
+    /** 7. Data flows: the peer's frame `CCCD` subscription is in place. */
+    Data(7),
 }
 
 /** How a step looks in the list: done, current or still ahead. */
@@ -342,7 +345,11 @@ fun pairingScreen(input: PairingScreenInput): PairingScreenState {
 
     return PairingScreenState.Ready(
         current = current,
-        steps = stepViews(current, connected = input.state is PairingState.Connected),
+        steps = stepViews(
+            current = current,
+            connected = input.state is PairingState.Connected,
+            dataMissing = input.state is PairingState.LinkUpNoData,
+        ),
         notice = noticeFor(input, current, deniedForGood),
         buttons = buttonsFor(input, current, deniedForGood),
         searchingSeconds = searchingSeconds(input),
@@ -426,8 +433,9 @@ private fun currentStep(input: PairingScreenInput, permissionsGranted: Boolean):
     !permissionsGranted -> PairingStep.Permissions
     input.bluetooth != BluetoothStatus.ON -> PairingStep.Bluetooth
     input.state is PairingState.Connected -> PairingStep.Connected
-    // The link is up and the pair is ours; only the frames are missing.
-    input.state is PairingState.LinkUpNoData -> PairingStep.Connected
+    // The link is up and the pair is ours; only the frames are missing. That is
+    // its own step, so «Подключено» is never the open step next to the data error.
+    input.state is PairingState.LinkUpNoData -> PairingStep.Data
     input.state is PairingState.Found -> PairingStep.FoundDevice
     input.state is PairingState.Bonding -> PairingStep.Bond
     input.state is PairingState.CheckingIdentity -> PairingStep.Bond
@@ -438,10 +446,17 @@ private fun currentStep(input: PairingScreenInput, permissionsGranted: Boolean):
     else -> PairingStep.Connect
 }
 
-private fun stepViews(current: PairingStep, connected: Boolean): List<PairingStepView> =
+private fun stepViews(
+    current: PairingStep,
+    connected: Boolean,
+    dataMissing: Boolean,
+): List<PairingStepView> =
     PairingStep.entries.map { step ->
         val status = when {
             connected -> PairingStepStatus.Done
+            // The link is up but its data is not: «Подключено» has not happened
+            // in the rider's sense yet, and the open step is «Данные идут».
+            dataMissing && step == PairingStep.Connected -> PairingStepStatus.Pending
             step.number < current.number -> PairingStepStatus.Done
             step == current -> PairingStepStatus.Current
             else -> PairingStepStatus.Pending
@@ -500,6 +515,10 @@ private fun noticeFor(
 
     PairingStep.Connected -> when (val state = input.state) {
         is PairingState.Connected -> PairingNotice.Connected(state.peer)
+        else -> PairingNotice.ReadyToConnect
+    }
+
+    PairingStep.Data -> when (val state = input.state) {
         is PairingState.LinkUpNoData -> PairingNotice.LinkUpNoData(state.peer, state.code)
         else -> PairingNotice.ReadyToConnect
     }
@@ -581,9 +600,11 @@ private fun buttonsFor(
         else -> emptyList()
     }
 
+    PairingStep.Connected -> emptyList()
+
     // The data state: the pair is fine, so reconnecting (which makes the bars
     // write its `CCCD` again) is the one real retry here, next to forgetting.
-    PairingStep.Connected ->
+    PairingStep.Data ->
         if (input.state is PairingState.LinkUpNoData) {
             buildList {
                 add(PairingButton(PairingAction.Retry, primary = true))
