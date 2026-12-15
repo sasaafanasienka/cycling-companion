@@ -246,6 +246,16 @@ class PairingCoordinator(
      * record stays untouched. With no record the rider still has to tap Pair.
      */
     fun onPeerConnected(peer: PairingPeer, bonded: Boolean, nowMillis: Long): List<Frame> {
+        val existing = this.peer
+        // The transport republishes the peer when its announced name arrives.
+        // That is a name update of the same connection, not a new connection:
+        // resetting identity here would wipe a verdict that was just served.
+        if (existing != null && existing.address.equals(peer.address, ignoreCase = true)) {
+            this.peer = peer
+            if (bonded) peerBonded = true
+            _state.value = withPeer(_state.value, peer)
+            return emptyList()
+        }
         this.peer = peer
         peerBonded = bonded
         resetIdentity()
@@ -261,6 +271,20 @@ class PairingCoordinator(
         }
         _state.value = PairingState.Found(peer)
         return emptyList()
+    }
+
+    /** Keep the displayed peer's new name without changing the identity state. */
+    private fun withPeer(state: PairingState, peer: PairingPeer): PairingState = when (state) {
+        is PairingState.Found -> state.copy(peer = peer)
+        is PairingState.Bonding -> state.copy(peer = peer)
+        is PairingState.CheckingIdentity -> state.copy(peer = peer)
+        is PairingState.BondFailed -> state.copy(peer = peer)
+        is PairingState.Connected -> state.copy(peer = peer)
+        is PairingState.LinkUpNoData -> state.copy(peer = peer)
+        is PairingState.IdentityMismatch -> state.copy(peer = peer)
+        is PairingState.NoResponse -> state.copy(peer = peer)
+        is PairingState.VersionMismatch -> state.copy(peer = peer)
+        PairingState.Idle, is PairingState.Searching -> state
     }
 
     /** The rider tapped "Pair": the graph calls `createBond()` right after (R42). */
@@ -321,11 +345,20 @@ class PairingCoordinator(
      * [IdentityValue] is exactly what the next read of that characteristic serves.
      */
     @Synchronized
-    fun onPeerAnnounce(announcement: PeerAnnouncement, address: String, nowMillis: Long): IdentityValue {
+    fun onPeerAnnounce(
+        announcement: PeerAnnouncement,
+        address: String,
+        nowMillis: Long,
+        bonded: Boolean? = null,
+    ): IdentityValue {
         val current = peer ?: PairingPeer(address = address)
         if (!current.address.equals(address, ignoreCase = true)) return identityValue()
         lastAnnouncement = announcement
         if (peer == null) peer = current
+        // The GATT writer knows the OS bond state at the moment of the write.
+        // Using it here closes the race where the write arrives before the bond
+        // broadcast and the answer would otherwise stay PENDING.
+        if (bonded != null) peerBonded = bonded
         return evaluate(address, nowMillis)
     }
 

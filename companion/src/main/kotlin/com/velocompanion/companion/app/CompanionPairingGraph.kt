@@ -763,6 +763,9 @@ class CompanionPairingGraph(context: Context) {
             while (isActive) {
                 delay(IDENTITY_TICK_MILLIS)
                 val now = clock.nowMillis()
+                // The bond broadcast can be missed: read the connection's own
+                // state as the fallback before the identity clock runs.
+                linkSlot.link?.refreshBond()
                 perform(client.onTick(now))
                 driveSubscriptionRetry(now)
             }

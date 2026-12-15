@@ -186,18 +186,38 @@ class BlePrimaryTransport(
             val current = central ?: return
             if (device.address != current.address) return
             val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-            _bond.value = when (state) {
+            val bond = when (state) {
                 BluetoothDevice.BOND_BONDED -> PeerBond.BONDED
                 BluetoothDevice.BOND_BONDING -> PeerBond.BONDING
                 else -> PeerBond.NONE
             }
-            if (state == BluetoothDevice.BOND_BONDED) {
-                events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
-            }
-            // The bond re-evaluates the announcement that may have arrived before
-            // it: a name-only pre-bond write becomes a real verdict here.
-            serveIdentity(identityAuthority?.onBond(_bond.value == PeerBond.BONDED, clock.nowMillis()))
+            updateBondState(bond)
         }
+    }
+
+    /**
+     * Re-read the bond from the connected peer itself (R43, bug 1.11).
+     *
+     * The broadcast is the normal source, but it can be missed or carry a
+     * different address form on some stacks. Calling this from the identity
+     * ticker makes the connection's own bond state the fallback that lets the
+     * primary leave «Подтвердите сопряжение…» after the passkey.
+     */
+    fun refreshBond() {
+        val device = central ?: return
+        updateBondState(bondOf(device))
+    }
+
+    @Synchronized
+    private fun updateBondState(bond: PeerBond) {
+        if (bond == _bond.value) return
+        _bond.value = bond
+        if (bond == PeerBond.BONDED) {
+            events.record(LinkEvent(LinkEventKind.BOND), clock.nowMillis())
+        }
+        // The bond re-evaluates the announcement that may have arrived before
+        // it: a name-only pre-bond write becomes a real verdict here.
+        serveIdentity(identityAuthority?.onBond(bond == PeerBond.BONDED, clock.nowMillis()))
     }
 
     /**
