@@ -10,6 +10,7 @@ import android.os.SystemClock
 import androidx.core.content.edit
 import com.velocompanion.companion.pairing.PairingRecord
 import com.velocompanion.companion.pairing.PairingRecordStore
+import com.velocompanion.companion.pairing.PeerBond
 
 /**
  * Android-реализации фасада ADR-011 для `companion`: единственные файлы
@@ -114,6 +115,27 @@ class AndroidBluetoothStatusSource(private val context: Context) : BluetoothStat
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?: return BluetoothStatus.NO_ADAPTER
         return if (adapter.isEnabled) BluetoothStatus.ON else BluetoothStatus.OFF
+    }
+
+    /**
+     * The OS bond of the recorded address, read without connecting (INV-20).
+     *
+     * A record whose bond was forgotten in the system settings must show
+     * «нужно сопряжение», not start an automatic `connectGatt` loop: the app
+     * never creates a bond on its own. Missing permission or a malformed address
+     * is treated as "no bond"; the permission block reports the real reason.
+     */
+    @SuppressLint("MissingPermission")
+    fun bondState(address: String): PeerBond {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return PeerBond.NONE
+        return runCatching {
+            when (adapter.getRemoteDevice(address).bondState) {
+                android.bluetooth.BluetoothDevice.BOND_BONDED -> PeerBond.BONDED
+                android.bluetooth.BluetoothDevice.BOND_BONDING -> PeerBond.BONDING
+                else -> PeerBond.NONE
+            }
+        }.getOrDefault(PeerBond.NONE)
     }
 }
 

@@ -147,6 +147,7 @@ class BlePrimaryTransport(
     private var messageId: Int = 0
     private var writerJob: Job? = null
     private var receiverRegistered: Boolean = false
+    private var attPayloadBytes: Int = ATT_PAYLOAD_BYTES
 
     /**
      * Turns a written `ANNOUNCE` into the answer of `IDENTITY`.
@@ -276,6 +277,7 @@ class BlePrimaryTransport(
         server = null
         central = null
         announcedName = ""
+        attPayloadBytes = ATT_PAYLOAD_BYTES
         _peer.value = null
         _bond.value = PeerBond.NONE
         _subscribed.value = false
@@ -456,6 +458,16 @@ class BlePrimaryTransport(
             }
         }
 
+        /**
+         * The client's MTU request changed the shared ATT payload (E01-REQ-61).
+         * The server does not request MTU itself; it follows the client.
+         */
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            if (mtu <= ATT_MTU_OVERHEAD) return
+            attPayloadBytes = (mtu - ATT_MTU_OVERHEAD).coerceAtLeast(ATT_PAYLOAD_BYTES)
+            if (_state.value is LinkState.Live) _state.value = LinkState.Live(attPayloadBytes)
+        }
+
         override fun onCharacteristicReadRequest(
             device: BluetoothDevice,
             requestId: Int,
@@ -526,7 +538,7 @@ class BlePrimaryTransport(
                 if (enables) {
                     // A subscription means the link is already encrypted (the CCCD
                     // permissions are the same ENCRYPTED_MITM), so the link is live.
-                    _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
+                    _state.value = LinkState.Live(attPayloadBytes)
                 }
             } else if (descriptor.uuid == LinkUuids.CLIENT_CONFIGURATION) {
                 _subscribed.value = false
@@ -632,10 +644,10 @@ class BlePrimaryTransport(
 
     private fun fragmentsFor(frame: Frame): List<Frame> {
         val total = FrameCodec.encode(frame).size
-        if (!frame.type.isBulk || total <= ATT_PAYLOAD_BYTES) return listOf(frame)
+        if (!frame.type.isBulk || total <= attPayloadBytes) return listOf(frame)
         val id = messageId
         messageId = (messageId + 1) and 0xFF
-        return BulkFragmenter.fragment(frame, ATT_PAYLOAD_BYTES, id)
+        return BulkFragmenter.fragment(frame, attPayloadBytes, id)
     }
 
     @Suppress("DEPRECATION")
@@ -654,6 +666,7 @@ class BlePrimaryTransport(
         events.record(LinkEvent(LinkEventKind.DISCONNECTED, code = status), clock.nowMillis())
         central = null
         announcedName = ""
+        attPayloadBytes = ATT_PAYLOAD_BYTES
         _peer.value = null
         _subscribed.value = false
         _subscriptionFailure.value = null
@@ -667,8 +680,9 @@ class BlePrimaryTransport(
     }
 
     private companion object {
-        /** `attPayload` at MTU 23 (ADR-004); MTU negotiation is a later story. */
+        /** `attPayload` at MTU 23 (ADR-004); negotiation follows the client. */
         const val ATT_PAYLOAD_BYTES: Int = 20
+        const val ATT_MTU_OVERHEAD: Int = 3
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
     }

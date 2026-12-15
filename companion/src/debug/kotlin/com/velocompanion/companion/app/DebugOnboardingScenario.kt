@@ -1,5 +1,10 @@
 package com.velocompanion.companion.app
 
+import com.velocompanion.companion.link.AutoConnectBlockReason
+import com.velocompanion.companion.link.AutoConnectMode
+import com.velocompanion.companion.link.AutoConnectPhase
+import com.velocompanion.companion.link.AutoConnectSnapshot
+import com.velocompanion.companion.link.AutoConnectStopReason
 import com.velocompanion.companion.onboarding.CompanionOnboardingInput
 import com.velocompanion.companion.onboarding.CompanionOnboardingState
 import com.velocompanion.companion.onboarding.DiagnosticIdentity
@@ -10,6 +15,7 @@ import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.PlatformCapabilities
+import com.velocompanion.companion.platform.RuntimePermissions
 
 /**
  * Debug scenarios of the pairing screen: debug build only.
@@ -83,6 +89,97 @@ object DebugOnboardingScenario {
             identity = DIAGNOSED.copy(verdict = IdentityVerdict.VersionMismatch),
         )
 
+        // --- auto-connect states after a pair exists (R51, R52) ---------------
+
+        "auto_connecting" -> autoReady(
+            phase = AutoConnectPhase.Connecting,
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Connecting,
+                attempt = 1,
+                attemptInFlight = true,
+                nextMode = AutoConnectMode.AUTO_CONNECT,
+                nextAttemptAtMillis = AUTO_NOW + 1_000L,
+            ),
+        )
+
+        "auto_retry" -> autoReady(
+            phase = AutoConnectPhase.Waiting(AutoConnectMode.AUTO_CONNECT, AUTO_NOW + 4_000L),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Waiting(AutoConnectMode.AUTO_CONNECT, AUTO_NOW + 4_000L),
+                attempt = 2,
+                failures = 1,
+                nextMode = AutoConnectMode.AUTO_CONNECT,
+                nextAttemptAtMillis = AUTO_NOW + 4_000L,
+            ),
+        )
+
+        "auto_retry_diag" -> autoReady(
+            phase = AutoConnectPhase.Waiting(AutoConnectMode.AUTO_CONNECT, AUTO_NOW + 4_000L),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Waiting(AutoConnectMode.AUTO_CONNECT, AUTO_NOW + 4_000L),
+                attempt = 2,
+                failures = 1,
+                nextMode = AutoConnectMode.AUTO_CONNECT,
+                nextAttemptAtMillis = AUTO_NOW + 4_000L,
+            ),
+            openDiagnostics = true,
+        )
+
+        "auto_scan" -> autoReady(
+            phase = AutoConnectPhase.Scanning(AUTO_NOW - 3_000L),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Scanning(AUTO_NOW - 3_000L),
+                attempt = 2,
+                failures = 2,
+                scanWindowsUsed = 1,
+                nextMode = AutoConnectMode.SCAN,
+                nextAttemptAtMillis = AUTO_NOW + 7_000L,
+            ),
+            openDiagnostics = true,
+        )
+
+        "auto_connected" -> autoReady(
+            phase = AutoConnectPhase.Connected(AUTO_NOW - 2_000L),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Connected(AUTO_NOW - 2_000L),
+                attempt = 1,
+                nextMode = null,
+            ),
+            pairing = CompanionPairingState.Connected(DEMO_PEER),
+            identity = DIAGNOSED,
+        )
+
+        "auto_needs_pairing" -> autoReady(
+            phase = AutoConnectPhase.NeedsPairing,
+            snapshot = AutoConnectSnapshot(phase = AutoConnectPhase.NeedsPairing),
+        )
+
+        "auto_stopped" -> autoReady(
+            phase = AutoConnectPhase.Stopped(AutoConnectStopReason.RIDE_ENDED),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Stopped(AutoConnectStopReason.RIDE_ENDED),
+                attempt = 1,
+            ),
+        )
+
+        "auto_bt_off" -> autoReady(
+            phase = AutoConnectPhase.Blocked(AutoConnectBlockReason.BLUETOOTH_OFF),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Blocked(AutoConnectBlockReason.BLUETOOTH_OFF),
+            ),
+            bluetooth = BluetoothStatus.OFF,
+            openDiagnostics = true,
+        )
+
+        "auto_permission" -> autoReady(
+            phase = AutoConnectPhase.Blocked(AutoConnectBlockReason.PERMISSIONS),
+            snapshot = AutoConnectSnapshot(
+                phase = AutoConnectPhase.Blocked(AutoConnectBlockReason.PERMISSIONS),
+            ),
+            missingPermissions = listOf(RuntimePermissions.BLUETOOTH_SCAN),
+            permissionsAsked = false,
+        )
+
         else -> null
     }
 
@@ -94,19 +191,24 @@ object DebugOnboardingScenario {
         identity: DiagnosticIdentity = DiagnosticIdentity(bonded = true),
         events: List<String> = emptyList(),
         openDiagnostics: Boolean = false,
+        autoConnect: AutoConnectSnapshot = AutoConnectSnapshot(),
+        bluetooth: BluetoothStatus = BluetoothStatus.ON,
+        missingPermissions: List<String> = emptyList(),
+        permissionsAsked: Boolean = true,
     ): OnboardingDemo.Scenario {
         val state = companionOnboarding(
             CompanionOnboardingInput(
                 capabilities = DemoCapabilities,
-                missingPermissions = emptyList(),
-                permissionsAsked = true,
+                missingPermissions = missingPermissions,
+                permissionsAsked = permissionsAsked,
                 rationaleVisible = false,
-                bluetooth = BluetoothStatus.ON,
+                bluetooth = bluetooth,
                 state = pairing,
                 nowMillis = nowMillis ?: 0L,
                 identitySeconds = identitySeconds,
                 identity = identity,
                 events = events,
+                autoConnect = autoConnect,
             ),
         )
         return OnboardingDemo.Scenario(
@@ -117,6 +219,26 @@ object DebugOnboardingScenario {
         )
     }
 
+    private fun autoReady(
+        phase: AutoConnectPhase,
+        snapshot: AutoConnectSnapshot,
+        pairing: CompanionPairingState = CompanionPairingState.Idle,
+        identity: DiagnosticIdentity = DiagnosticIdentity(bonded = true),
+        bluetooth: BluetoothStatus = BluetoothStatus.ON,
+        missingPermissions: List<String> = emptyList(),
+        permissionsAsked: Boolean = false,
+        openDiagnostics: Boolean = false,
+    ): OnboardingDemo.Scenario = ready(
+        pairing = pairing,
+        nowMillis = AUTO_NOW,
+        identity = identity,
+        openDiagnostics = openDiagnostics,
+        autoConnect = snapshot.copy(phase = phase),
+        bluetooth = bluetooth,
+        missingPermissions = missingPermissions,
+        permissionsAsked = permissionsAsked,
+    )
+
     /** Emulator capabilities: API 31+ and above the app's own floor. */
     private object DemoCapabilities : PlatformCapabilities {
         override val requiresBleRuntimePermissions: Boolean = true
@@ -126,6 +248,9 @@ object DebugOnboardingScenario {
         override val meetsApiFloor: Boolean = true
         override val androidVersion: String = "Android (демонстрация)"
     }
+
+    /** Frozen clock for auto-connect scenarios: retry badges stay readable. */
+    private const val AUTO_NOW: Long = 100_000L
 
     /** Seconds the frozen search shows; a real search would keep counting. */
     private const val SEARCHING_SECONDS: Long = 7L

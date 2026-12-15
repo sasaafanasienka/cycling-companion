@@ -6,6 +6,7 @@
     <!-- Сопряжение (R39..R50): одно нажатие, системный bond, identity вместо PIN. -->
     <string name="onboarding_title">Сопряжение</string>
     <string name="onboarding_intro">Одно нажатие: приложение само спросит разрешения, включит Bluetooth и найдёт основной телефон. Код сопряжения показывает Android — своего кода у приложения нет.</string>
+    <string name="onboarding_intro_auto">Телефоны уже сопряжены. Приложение само подключается и восстанавливает связь, если она оборвалась, — нажимать ничего не нужно.</string>
 
     <string name="step_permissions">Разрешения</string>
     <string name="step_bluetooth">Bluetooth включён</string>
@@ -38,6 +39,14 @@
     <string name="notice_link_up_no_data_code">Связь есть, но данные не идут: %1$s отказал в подписке на кадры (код %2$d). Нажмите «Повторить подписку».</string>
     <string name="notice_foreign_peer">Это другой телефон, а не ваша пара (%1$s). Данные поездки ему не пойдут.</string>
     <string name="notice_version_mismatch">Версии приложений несовместимы. Обновите приложение на обоих телефонах.</string>
+
+    <!-- Автоподключение после пары (R51, R52): без нажатий, состояние и повтор. -->
+    <string name="notice_auto_connecting">Подключаемся…</string>
+    <string name="notice_auto_retrying">Связи нет. Повторяем через %1$d с (попытка %2$d)</string>
+    <string name="notice_auto_scanning">Связи нет. Ищем основной телефон… %1$d с</string>
+    <string name="notice_auto_connected">Подключено</string>
+    <string name="notice_auto_needs_pairing">Нужно сопряжение: система потеряла пару. Сопрягите телефоны заново на основном телефоне.</string>
+    <string name="notice_auto_stopped">Попытки подключения остановлены.</string>
     <string name="peer_unnamed">основной телефон</string>
 
     <string name="action_request_permissions">Разрешить</string>
@@ -45,6 +54,7 @@
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
     <string name="action_open_bluetooth_settings">Открыть настройки Bluetooth</string>
     <string name="action_connect">Подключиться</string>
+    <string name="action_connect_now">Подключиться сейчас</string>
     <string name="action_retry">Повторить</string>
     <string name="action_resubscribe">Повторить подписку</string>
     <string name="action_forget_pair">Забыть пару</string>
@@ -58,6 +68,7 @@
     <string name="diag_permissions">Разрешения</string>
     <string name="diag_search">Поиск</string>
     <string name="diag_identity">Identity</string>
+    <string name="diag_auto">Автоподключение</string>
     <string name="diag_events">Журнал событий</string>
     <string name="diag_address">Адрес пары</string>
     <string name="diag_error">Код последней ошибки</string>

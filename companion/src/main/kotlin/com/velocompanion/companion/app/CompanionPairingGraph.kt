@@ -1,11 +1,21 @@
 package com.velocompanion.companion.app
 
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.velocompanion.companion.ble.LinkState
+import com.velocompanion.companion.link.AutoConnectCommand
+import com.velocompanion.companion.link.AutoConnectPhase
+import com.velocompanion.companion.link.AutoConnectSnapshot
+import com.velocompanion.companion.link.AutoConnectSupervisor
 import com.velocompanion.companion.link.BleCompanionTransport
 import com.velocompanion.companion.link.IdentityOpResult
 import com.velocompanion.companion.link.LinkEventLog
 import com.velocompanion.companion.link.LinkSlot
+import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.link.ScanThrottle
 import com.velocompanion.companion.link.SubscriptionRetry
@@ -25,8 +35,11 @@ import com.velocompanion.companion.platform.BleAccess
 import com.velocompanion.companion.platform.BluetoothStatus
 import com.velocompanion.companion.platform.DeviceIdentity
 import com.velocompanion.companion.platform.PlatformCapabilities
+import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.companion.platform.SystemMonotonicClock
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.RideAction
+import com.velocompanion.protocol.payload.RideControlPayload
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,9 +124,37 @@ class CompanionPairingGraph(context: Context) {
         events = events,
     )
 
+    /** The pure auto-connect schedule (R51, R52, AD-10). */
+    private val auto = AutoConnectSupervisor()
+    private val _auto = MutableStateFlow(AutoConnectSnapshot())
+
+    /**
+     * One snapshot for the auto-connect card and the diagnostics: phase, attempt,
+     * next retry time and mode (`autoConnect` or scan) come from the same source.
+     */
+    val autoConnect: StateFlow<AutoConnectSnapshot> = _auto.asStateFlow()
+
+    private val autoLock = Any()
+    private var autoDispatchDepth: Int = 0
+    private var started: Boolean = false
+    private var appForeground: Boolean = true
+    private var rideEnded: Boolean = false
+    private var foregroundListener: ((Boolean) -> Unit)? = null
+    private var bluetoothReceiverRegistered: Boolean = false
+
     private var watchJob: Job? = null
     private var senderJob: Job? = null
     private var identityTickerJob: Job? = null
+    private var autoJob: Job? = null
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                refreshPlatformStatus()
+                tickAuto(clock.nowMillis())
+            }
+        }
+    }
 
     /** The bounded automatic retry of the frame `CCCD` on the current link. */
     private var subscriptionRetry = SubscriptionRetry()
@@ -147,14 +188,28 @@ class CompanionPairingGraph(context: Context) {
     /** Adapter state right now: the second step is recomputed on every return. */
     fun bluetoothStatus(): BluetoothStatus = bluetooth.status()
 
+    /** Start auto-connect for an existing pair; safe to call more than once. */
+    fun start() {
+        if (started) return
+        started = true
+        startSender()
+        refreshPlatformStatus()
+        registerBluetoothReceiver()
+        observeForeground()
+        startAutoTicker()
+        tickAuto(clock.nowMillis())
+    }
+
     /** Re-read the platform after returning from a system screen. */
     fun refresh() {
         refreshPlatformStatus()
         linkSlot.link?.let { link -> _linkStage.value = link.state.value }
+        tickAuto(clock.nowMillis())
     }
 
     /**
-     * The rider tapped Connect (R39): start the search window and the scan.
+     * The rider tapped Connect (R39): with a pair record this is an immediate
+     * autoConnect attempt (R51/R52); without one it starts the pairing search.
      *
      * Returns `false` when the platform refuses; the screen shows the reason
      * instead of a dead button.
@@ -162,9 +217,47 @@ class CompanionPairingGraph(context: Context) {
     fun connect(): Boolean {
         refreshPlatformStatus()
         startSender()
+        val record = store.load()
+        if (record != null) {
+            return connectNow()
+        }
         if (!client.startSearch(clock.nowMillis())) return false
         openLink()
         return true
+    }
+
+    /**
+     * «Подключиться сейчас»: an immediate attempt without waiting for the
+     * schedule. A blocked platform, a missing bond or an already live link means
+     * no new attempt (the screen already names that state).
+     */
+    fun connectNow(): Boolean {
+        refreshPlatformStatus()
+        startSender()
+        val record = store.load() ?: return false
+        val now = clock.nowMillis()
+        synchronized(autoLock) {
+            dispatchAutoLocked(syncAutoInputsLocked(now))
+            val commands = auto.onConnectTapped(now)
+            dispatchAutoLocked(commands)
+            _auto.value = auto.snapshot
+            val phase = auto.snapshot.phase
+            return auto.snapshot.attemptInFlight ||
+                phase is AutoConnectPhase.Connecting ||
+                phase is AutoConnectPhase.Connected
+        }
+    }
+
+    /** The protocol reported the end of the ride: stop retry attempts (AD-10). */
+    fun onRideEnded() {
+        rideEnded = true
+        tickAuto(clock.nowMillis())
+    }
+
+    /** A new ride starts: retries are allowed again. */
+    fun onRideStarted() {
+        rideEnded = false
+        tickAuto(clock.nowMillis())
     }
 
     /** Search again after an empty result (R50), or out of a diagnosis. */
@@ -172,6 +265,24 @@ class CompanionPairingGraph(context: Context) {
         refreshPlatformStatus()
         startSender()
         val current = linkSlot.link
+        if (store.load() != null) {
+            // Once a pair exists, auto-connect owns the link: Retry from a
+            // diagnosis is a fresh immediate autoConnect, never the pairing scan.
+            val now = clock.nowMillis()
+            synchronized(autoLock) {
+                closeCurrentLink()
+                client.onLinkLost()
+                _peer.value = null
+                _bond.value = PeerBond.NONE
+                dispatchAutoLocked(syncAutoInputsLocked(now))
+                dispatchAutoLocked(auto.reconnectNow(now))
+                _auto.value = auto.snapshot
+                val phase = auto.snapshot.phase
+                return auto.snapshot.attemptInFlight ||
+                    phase is AutoConnectPhase.Connecting ||
+                    phase is AutoConnectPhase.Connected
+            }
+        }
         val live = current != null && current.state.value is LinkState.Live
         // A diagnosis that lives in the identity exchange is not fixed by waiting:
         // the primary already refused this phone or stopped answering, so the link
@@ -220,15 +331,13 @@ class CompanionPairingGraph(context: Context) {
         refreshPlatformStatus()
         subscriptionRetry.cancel()
         client.forgetPair()
-        watchJob?.cancel()
-        watchJob = null
         identityTickerJob?.cancel()
         identityTickerJob = null
-        val link = linkSlot.link
-        if (link != null && linkSlot.release(link)) {
-            // Synchronously: a transport left alive would keep its GATT callbacks
-            // and could deliver a `Live` after the state was reset.
-            link.stop()
+        closeCurrentLink()
+        rideEnded = false
+        synchronized(autoLock) {
+            dispatchAutoLocked(syncAutoInputsLocked(clock.nowMillis()))
+            _auto.value = auto.snapshot
         }
         _peer.value = null
         _bond.value = PeerBond.NONE
@@ -261,19 +370,18 @@ class CompanionPairingGraph(context: Context) {
 
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
-        watchJob?.cancel()
-        watchJob = null
-        senderJob?.cancel()
-        senderJob = null
+        started = false
+        autoJob?.cancel()
+        autoJob = null
+        unregisterBluetoothReceiver()
+        foregroundListener?.let { AppForeground.remove(it) }
+        foregroundListener = null
+        closeCurrentLink()
         identityTickerJob?.cancel()
         identityTickerJob = null
+        senderJob?.cancel()
+        senderJob = null
         subscriptionRetry.cancel()
-        val link = linkSlot.link
-        if (link != null && linkSlot.release(link)) {
-            // Synchronously, before the scope dies: the scan and GATT must not
-            // outlive the Activity.
-            link.stop()
-        }
         outbound.close()
         scope.cancel()
     }
@@ -300,7 +408,13 @@ class CompanionPairingGraph(context: Context) {
 
     private fun openLink() {
         if (client.degradation.value != null) return
+        openLinkWith { it.startScan() }
+    }
+
+    private fun openLinkWith(start: (BleCompanionTransport) -> LinkStartResult): LinkStartResult {
         watchJob?.cancel()
+        watchJob = null
+        var refused: LinkStartResult.Refused? = null
         val link = linkSlot.open {
             val candidate = BleCompanionTransport(
                 context = appContext,
@@ -312,9 +426,10 @@ class CompanionPairingGraph(context: Context) {
                 events = events,
                 scanThrottle = scanThrottle,
             )
-            when (val result = candidate.startScan()) {
+            when (val result = start(candidate)) {
                 is LinkStartResult.Refused -> {
                     _linkRefusal.value = result
+                    refused = result
                     candidate.stop()
                     null
                 }
@@ -325,12 +440,104 @@ class CompanionPairingGraph(context: Context) {
                     candidate
                 }
             }
-        } ?: return
+        }
+        if (link == null) return refused ?: LinkStartResult.Refused(LinkStartFailure.START_FAILED)
 
         // A new link gets a fresh retry budget: a schedule that ended on the
         // previous link must not suppress the automatic retries on this one.
         subscriptionRetry = SubscriptionRetry()
         startIdentityTicker()
+        attachWatchers(link)
+        return LinkStartResult.Started
+    }
+
+    /**
+     * The auto-connect command executor. It closes the previous transport before
+     * every new attempt or scan, so a scan and a `connectGatt` can never overlap
+     * and only one attempt is in flight (ADR-010).
+     */
+    private fun dispatchAutoLocked(commands: List<AutoConnectCommand>) {
+        if (commands.isEmpty()) return
+        if (autoDispatchDepth >= MAX_AUTO_DISPATCH_DEPTH) {
+            scope.launch {
+                delay(AUTO_COMMAND_RETRY_MILLIS)
+                tickAuto(clock.nowMillis())
+            }
+            return
+        }
+        autoDispatchDepth++
+        try {
+            commands.forEach { command ->
+                when (command) {
+                    AutoConnectCommand.StopCurrent -> closeCurrentLink()
+                    is AutoConnectCommand.Connect -> openAutoLink(command.address)
+                    is AutoConnectCommand.Scan -> openScanLink(command.address)
+                }
+            }
+            _auto.value = auto.snapshot
+        } finally {
+            autoDispatchDepth--
+        }
+    }
+
+    private fun openAutoLink(address: String) {
+        closeCurrentLink()
+        when (val result = openLinkWith { it.startAutoConnect(address) }) {
+            is LinkStartResult.Refused -> handleAutoRefusal(scanning = false)
+            LinkStartResult.Started -> Unit
+        }
+    }
+
+    private fun openScanLink(address: String) {
+        closeCurrentLink()
+        when (val result = openLinkWith { it.startScan() }) {
+            is LinkStartResult.Refused -> handleAutoRefusal(scanning = true)
+            LinkStartResult.Started -> Unit
+        }
+    }
+
+    /**
+     * A refused start is a value: the platform can block it (permission or
+     * Bluetooth went away) or the stack can refuse one attempt. The supervisor is
+     * told, so the next command does not silently wait forever.
+     */
+    private fun handleAutoRefusal(scanning: Boolean) {
+        refreshPlatformStatus()
+        val now = clock.nowMillis()
+        synchronized(autoLock) {
+            dispatchAutoLocked(syncAutoInputsLocked(now))
+            if (auto.snapshot.phase is AutoConnectPhase.Blocked ||
+                auto.snapshot.phase is AutoConnectPhase.NeedsPairing ||
+                auto.snapshot.phase is AutoConnectPhase.Inactive
+            ) {
+                _auto.value = auto.snapshot
+                return
+            }
+            val followUp = if (scanning || auto.snapshot.phase is AutoConnectPhase.Scanning) {
+                auto.onScanFailed(now)
+            } else {
+                auto.onAttemptFailed(now)
+            }
+            dispatchAutoLocked(followUp)
+            _auto.value = auto.snapshot
+        }
+    }
+
+    private fun closeCurrentLink() {
+        watchJob?.cancel()
+        watchJob = null
+        val link = linkSlot.link ?: return
+        if (linkSlot.release(link)) {
+            // Synchronously: the old transport must stop before the next attempt
+            // or scan opens, otherwise two radios would be in flight at once.
+            link.stop()
+            _linkStage.value = LinkState.Closed
+            scope.launch { link.close() }
+        }
+    }
+
+    private fun attachWatchers(link: BleCompanionTransport) {
+        var sawLive = false
         watchJob = scope.launch {
             launch {
                 // A scan the system refused after the start (`onScanFailed`)
@@ -345,16 +552,36 @@ class CompanionPairingGraph(context: Context) {
                     _linkStage.value = state
                     when (state) {
                         is LinkState.Live -> {
+                            sawLive = true
                             _bond.value = PeerBond.BONDED
-                            enqueue(client.onLinkLive(clock.nowMillis()))
+                            val now = clock.nowMillis()
+                            enqueue(client.onLinkLive(now))
+                            if (store.load() != null) {
+                                synchronized(autoLock) {
+                                    dispatchAutoLocked(auto.onLinkUp(now))
+                                    _auto.value = auto.snapshot
+                                }
+                            }
                         }
 
                         is LinkState.Lost -> {
+                            val wasLive = sawLive
+                            sawLive = false
                             subscriptionRetry.onLinkLost()
                             client.onLinkLost()
                             _peer.value = null
                             _bond.value = PeerBond.NONE
                             releaseLink(link)
+                            synchronized(autoLock) {
+                                val commands = when {
+                                    wasLive -> auto.onLinkDown(clock.nowMillis())
+                                    auto.snapshot.phase is AutoConnectPhase.Scanning ->
+                                        auto.onScanFailed(clock.nowMillis())
+                                    else -> auto.onAttemptFailed(clock.nowMillis())
+                                }
+                                dispatchAutoLocked(commands)
+                                _auto.value = auto.snapshot
+                            }
                         }
 
                         is LinkState.Closed -> releaseLink(link)
@@ -365,6 +592,13 @@ class CompanionPairingGraph(context: Context) {
             launch {
                 link.incoming.collect { frame ->
                     enqueue(client.onFrame(frame, clock.nowMillis()))
+                    val payload = frame.payload
+                    if (payload is RideControlPayload) {
+                        when (payload.action) {
+                            RideAction.END -> rideEnded = true
+                            RideAction.START -> rideEnded = false
+                        }
+                    }
                 }
             }
             launch {
@@ -423,6 +657,91 @@ class CompanionPairingGraph(context: Context) {
                 }
             }
         }
+    }
+
+    private fun startAutoTicker() {
+        if (autoJob != null) return
+        autoJob = scope.launch {
+            while (isActive) {
+                delay(AUTO_TICK_MILLIS)
+                tickAuto(clock.nowMillis())
+            }
+        }
+    }
+
+    private fun observeForeground() {
+        if (foregroundListener != null) return
+        val listener: (Boolean) -> Unit = { foreground ->
+            synchronized(autoLock) {
+                appForeground = foreground
+                tickAutoLocked(clock.nowMillis())
+            }
+        }
+        foregroundListener = listener
+        AppForeground.observe(appContext, listener)
+    }
+
+    private fun registerBluetoothReceiver() {
+        if (bluetoothReceiverRegistered) return
+        ContextCompat.registerReceiver(
+            appContext,
+            bluetoothReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        bluetoothReceiverRegistered = true
+    }
+
+    private fun unregisterBluetoothReceiver() {
+        if (!bluetoothReceiverRegistered) return
+        try {
+            appContext.unregisterReceiver(bluetoothReceiver)
+        } catch (notRegistered: IllegalArgumentException) {
+            // Already gone: nothing to release.
+        }
+        bluetoothReceiverRegistered = false
+    }
+
+    private fun tickAuto(nowMillis: Long) {
+        if (!started) return
+        synchronized(autoLock) {
+            tickAutoLocked(nowMillis)
+        }
+    }
+
+    /**
+     * One auto-connect step: feed the current facts to the supervisor, execute
+     * its commands in order, then advance its clock. The link is updated via the
+     * transport watchers, so this method never invents a connected state.
+     */
+    private fun tickAutoLocked(nowMillis: Long) {
+        enqueue(client.timeSyncTick(nowMillis))
+        val record = store.load()
+        val address = record?.peerAddress
+        val live = linkSlot.link?.state?.value is LinkState.Live
+        if (address != null && live && auto.snapshot.phase !is AutoConnectPhase.Connected) {
+            dispatchAutoLocked(auto.onLinkUp(nowMillis))
+        }
+        dispatchAutoLocked(syncAutoInputsLocked(nowMillis))
+        dispatchAutoLocked(auto.tick(nowMillis))
+        _auto.value = auto.snapshot
+    }
+
+    private fun syncAutoInputsLocked(nowMillis: Long): List<AutoConnectCommand> {
+        val record = store.load()
+        val address = record?.peerAddress
+        val bonded = address != null && bluetooth.bondState(address) == PeerBond.BONDED
+        val commands = auto.update(
+            nowMillis = nowMillis,
+            address = address,
+            bonded = bonded,
+            bluetooth = bluetooth.status(),
+            permissionsGranted = permissions.bleAccess(BLE_ACCESS) is PermissionState.Granted,
+            foreground = appForeground,
+            rideEnded = rideEnded,
+        )
+        _auto.value = auto.snapshot
+        return commands
     }
 
     /**
@@ -497,7 +816,15 @@ class CompanionPairingGraph(context: Context) {
         /** Outbound capacity: the session frames, not a data stream yet. */
         const val OUTBOUND_CAPACITY: Int = 64
 
-        /** Step of the identity clock: a five-second window is checked with 250 ms of slack. */
+        /** Step of the identity and auto-connect clocks: 250 ms. */
         const val IDENTITY_TICK_MILLIS: Long = 250L
+        const val AUTO_TICK_MILLIS: Long = 250L
+
+        /** How many synchronous command chains may nest before deferring to the ticker. */
+        const val MAX_AUTO_DISPATCH_DEPTH: Int = 8
+        const val AUTO_COMMAND_RETRY_MILLIS: Long = 250L
+
+        /** The auto-connect path needs both permissions: connect and the scan fallback. */
+        val BLE_ACCESS: Set<BleAccess> = setOf(BleAccess.SCAN, BleAccess.CONNECT)
     }
 }

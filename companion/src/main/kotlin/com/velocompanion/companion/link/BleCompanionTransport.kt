@@ -178,6 +178,8 @@ class BleCompanionTransport(
     private var scanner: BluetoothLeScanner? = null
     private var selector: PeerSelector = PeerSelector(null)
     private var gatt: BluetoothGatt? = null
+    private var attPayloadBytes: Int = ATT_PAYLOAD_BYTES
+    private var mtuRequested: Boolean = false
     private var frameCharacteristic: BluetoothGattCharacteristic? = null
     private var announceCharacteristic: BluetoothGattCharacteristic? = null
     private var identityCharacteristic: BluetoothGattCharacteristic? = null
@@ -235,11 +237,47 @@ class BleCompanionTransport(
         selector.onScanStarted(now)
         scanner = leScanner
         leScanner.startScan(scanFilters(), scanSettings(), scanCallback)
+        prepareConnection()
+        return LinkStartResult.Started
+    }
+
+    /**
+     * Bring the recorded pair up without a scan (R51, R52, AD-10).
+     *
+     * `connectGatt(address, autoConnect = true)` is the reconnect path: the OS
+     * owns the retry and wakes this process only on a callback. The supervisor
+     * owns the schedule and re-arms the call after each step; this method only
+     * performs one attempt. No scan runs here, and the caller closes the previous
+     * transport before opening this one, so one attempt is always in flight.
+     */
+    fun startAutoConnect(address: String): LinkStartResult {
+        if (_state.value is LinkState.Closed) return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        val access = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT))
+        if (access !is PermissionState.Granted) {
+            return LinkStartResult.Refused(LinkStartFailure.PERMISSION_DENIED)
+        }
+        val manager = appContext.getSystemService(BluetoothManager::class.java)
+            ?: return LinkStartResult.Refused(LinkStartFailure.NO_ADAPTER)
+        val adapter = manager.adapter
+            ?: return LinkStartResult.Refused(LinkStartFailure.NO_ADAPTER)
+        if (!adapter.isEnabled) return LinkStartResult.Refused(LinkStartFailure.BLUETOOTH_OFF)
+        val device = try {
+            adapter.getRemoteDevice(address)
+        } catch (invalid: IllegalArgumentException) {
+            return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        }
+        prepareConnection()
+        gatt = device.connectGatt(appContext, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        if (gatt == null) return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        registerBondReceiver()
+        return LinkStartResult.Started
+    }
+
+    private fun prepareConnection() {
         _startFailure.value = null
         _state.value = LinkState.Connecting
         writerJob = scope.launch { writeLoop() }
         identityJob = scope.launch { identityLoop() }
-        return LinkStartResult.Started
     }
 
     /**
@@ -318,6 +356,8 @@ class BleCompanionTransport(
         subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
+        attPayloadBytes = ATT_PAYLOAD_BYTES
+        mtuRequested = false
         incomingChannel.close()
         identityResultChannel.close()
         outgoing.close()
@@ -390,6 +430,14 @@ class BleCompanionTransport(
                         address = connection.device.address,
                         name = runCatching { connection.device.name }.getOrNull().orEmpty(),
                     )
+                    if (!mtuRequested) {
+                        mtuRequested = true
+                        // E01-REQ-61: once per connection, before the first bulk
+                        // frame; `attPayload = mtu - 3` arrives in onMtuChanged.
+                        connection.requestMtu(MTU_REQUEST_BYTES)
+                    }
+                    // E01-REQ-62: the link stays balanced, not high priority.
+                    connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
                     connection.discoverServices()
                 }
 
@@ -447,6 +495,16 @@ class BleCompanionTransport(
             }
         }
 
+        /**
+         * The negotiated ATT payload: `mtu - 3` (E01-REQ-61, ADR-004). Until the
+         * callback the transport stays at the MTU 23 default of 20 bytes.
+         */
+        override fun onMtuChanged(connection: BluetoothGatt, mtu: Int, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS || mtu <= ATT_MTU_OVERHEAD) return
+            attPayloadBytes = (mtu - ATT_MTU_OVERHEAD).coerceAtLeast(ATT_PAYLOAD_BYTES)
+            if (_state.value is LinkState.Live) _state.value = LinkState.Live(attPayloadBytes)
+        }
+
         override fun onDescriptorWrite(
             connection: BluetoothGatt,
             descriptor: BluetoothGattDescriptor,
@@ -463,7 +521,7 @@ class BleCompanionTransport(
                     events.record(LinkEvent(LinkEventKind.SUBSCRIBE), clock.nowMillis())
                     stopAnnouncing()
                     _bond.value = PeerBond.BONDED
-                    _state.value = LinkState.Live(ATT_PAYLOAD_BYTES)
+                    _state.value = LinkState.Live(attPayloadBytes)
                 }
 
                 // Expected before the bond: the OS refuses the encrypted CCCD.
@@ -842,10 +900,10 @@ class BleCompanionTransport(
 
     private fun fragmentsFor(frame: Frame): List<Frame> {
         val total = FrameCodec.encode(frame).size
-        if (!frame.type.isBulk || total <= ATT_PAYLOAD_BYTES) return listOf(frame)
+        if (!frame.type.isBulk || total <= attPayloadBytes) return listOf(frame)
         val id = messageId
         messageId = (messageId + 1) and 0xFF
-        return BulkFragmenter.fragment(frame, ATT_PAYLOAD_BYTES, id)
+        return BulkFragmenter.fragment(frame, attPayloadBytes, id)
     }
 
     private fun bondOf(device: BluetoothDevice): PeerBond = when (device.bondState) {
@@ -866,6 +924,8 @@ class BleCompanionTransport(
         subscribeRetries = 0
         _peer.value = null
         _bond.value = PeerBond.NONE
+        attPayloadBytes = ATT_PAYLOAD_BYTES
+        mtuRequested = false
         _state.value = LinkState.Lost(reason)
         gatt?.close()
         gatt = null
@@ -881,8 +941,12 @@ class BleCompanionTransport(
     }
 
     private companion object {
-        /** `attPayload` at MTU 23 (ADR-004); MTU negotiation is a later story. */
+        /** `attPayload` at MTU 23 (ADR-004); MTU negotiation starts at 247. */
         const val ATT_PAYLOAD_BYTES: Int = 20
+
+        /** E01-REQ-61: MTU 247 requested once, `attPayload = mtu - 3`. */
+        const val MTU_REQUEST_BYTES: Int = 247
+        const val ATT_MTU_OVERHEAD: Int = 3
         const val INCOMING_CAPACITY: Int = 32
         const val OUTGOING_CAPACITY: Int = 16
         const val IDENTITY_QUEUE_CAPACITY: Int = 8

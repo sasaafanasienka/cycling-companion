@@ -66,6 +66,7 @@ import com.velocompanion.companion.onboarding.PermissionAskedStore
 import com.velocompanion.companion.onboarding.StepStatus
 import com.velocompanion.companion.onboarding.StepView
 import com.velocompanion.companion.onboarding.SystemScreen
+import com.velocompanion.companion.onboarding.autoConnectDiagnosticsText
 import com.velocompanion.companion.onboarding.companionOnboarding
 import com.velocompanion.companion.onboarding.identityDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
@@ -129,6 +130,7 @@ class CompanionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         graph = CompanionPairingGraph(this)
         askedStore = PermissionAskedStore(this)
+        graph.start()
         refreshPlatform()
         setContent {
             VelocompanionTheme {
@@ -139,6 +141,7 @@ class CompanionActivity : ComponentActivity() {
                     val pairing by graph.client.state.collectAsState()
                     val refusal by graph.linkRefusal.collectAsState()
                     val linkStage by graph.linkStage.collectAsState()
+                    val autoConnect by graph.autoConnect.collectAsState()
                     // The seconds of the search and the 30 s timeout are values,
                     // so the clock ticks here rather than inside the model.
                     var nowMillis by remember { mutableLongStateOf(graph.nowMillis()) }
@@ -167,6 +170,7 @@ class CompanionActivity : ComponentActivity() {
                             identitySeconds = graph.identitySeconds(),
                             identity = graph.identityDiagnostics(),
                             events = graph.linkEvents(),
+                            autoConnect = autoConnect,
                         ),
                     )
                     OnboardingScreen(
@@ -222,6 +226,11 @@ class CompanionActivity : ComponentActivity() {
 
             CompanionAction.Connect -> startConnect()
 
+            CompanionAction.ConnectNow -> {
+                graph.connectNow()
+                refreshPlatform()
+            }
+
             CompanionAction.Retry -> {
                 graph.retry()
                 refreshPlatform()
@@ -276,6 +285,7 @@ class CompanionActivity : ComponentActivity() {
         identitySeconds = graph.identitySeconds(),
         identity = graph.identityDiagnostics(),
         events = graph.linkEvents(),
+        autoConnect = graph.autoConnect.value,
     )
 
     private fun openSystemScreen(screen: SystemScreen) {
@@ -331,7 +341,13 @@ private fun OnboardingScreen(
             color = colors.text,
         )
         Text(
-            text = stringResource(R.string.onboarding_intro),
+            text = stringResource(
+                if (state is CompanionOnboardingState.Ready && !state.showSteps) {
+                    R.string.onboarding_intro_auto
+                } else {
+                    R.string.onboarding_intro
+                },
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
         )
@@ -344,13 +360,16 @@ private fun OnboardingScreen(
             )
 
             is CompanionOnboardingState.Ready -> {
-                StepsSection(state.steps)
+                if (state.showSteps) StepsSection(state.steps)
                 // One reason per state: the step line. A button below only
                 // clarifies its own refusal, if it has one. While the identity
-                // exchange runs the same line carries the spinner and the seconds.
+                // exchange or the auto-connect attempt runs the same line carries
+                // the spinner and the seconds.
                 NoticeLine(
                     notice = state.notice,
-                    inProgress = state.identityInProgress,
+                    inProgress = state.identityInProgress ||
+                        state.notice is CompanionNotice.AutoConnecting ||
+                        state.notice is CompanionNotice.AutoScanning,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
             }
@@ -443,6 +462,10 @@ private fun DiagnosticsBlock(diagnostics: PairingDiagnostics, startOpen: Boolean
             DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
             DiagnosticRow(stringResource(R.string.diag_search), radioText(diagnostics.radio))
             DiagnosticRow(stringResource(R.string.diag_identity), identityDiagnosticsText(diagnostics.identity))
+            DiagnosticRow(
+                stringResource(R.string.diag_auto),
+                autoConnectDiagnosticsText(diagnostics.autoConnect),
+            )
             DiagnosticRow(
                 stringResource(R.string.diag_address),
                 diagnostics.recordedAddress ?: stringResource(R.string.diag_address_none),
@@ -627,6 +650,7 @@ private fun isPrimaryAction(action: CompanionAction): Boolean = when (action) {
     is CompanionAction.RequestPermissions -> true
     is CompanionAction.OpenSystemScreen -> action.screen != SystemScreen.BluetoothSettings
     CompanionAction.Connect -> true
+    CompanionAction.ConnectNow -> false
     CompanionAction.ForgetPair -> true
     CompanionAction.Resubscribe -> true
     CompanionAction.Retry -> false
@@ -651,6 +675,7 @@ private fun noticeColor(notice: CompanionNotice): Color {
         CompanionNotice.ScanRefused,
         CompanionNotice.ScanThrottled,
         CompanionNotice.VersionMismatch,
+        CompanionNotice.AutoNeedsPairing,
         -> true
 
         is CompanionNotice.BondMissing -> true
@@ -714,6 +739,13 @@ private fun noticeText(notice: CompanionNotice): String = when (notice) {
         stringResource(R.string.notice_foreign_peer, peerLabel(notice.peer))
 
     CompanionNotice.VersionMismatch -> stringResource(R.string.notice_version_mismatch)
+    CompanionNotice.AutoConnecting -> stringResource(R.string.notice_auto_connecting)
+    is CompanionNotice.AutoRetrying ->
+        stringResource(R.string.notice_auto_retrying, notice.seconds, notice.attempt)
+    is CompanionNotice.AutoScanning -> stringResource(R.string.notice_auto_scanning, notice.seconds)
+    CompanionNotice.AutoConnected -> stringResource(R.string.notice_auto_connected)
+    CompanionNotice.AutoNeedsPairing -> stringResource(R.string.notice_auto_needs_pairing)
+    CompanionNotice.AutoStopped -> stringResource(R.string.notice_auto_stopped)
 }
 
 private fun actionLabel(action: CompanionAction): Int = when (action) {
@@ -725,6 +757,7 @@ private fun actionLabel(action: CompanionAction): Int = when (action) {
     }
 
     CompanionAction.Connect -> R.string.action_connect
+    CompanionAction.ConnectNow -> R.string.action_connect_now
     CompanionAction.Retry -> R.string.action_retry
     CompanionAction.Resubscribe -> R.string.action_resubscribe
     CompanionAction.ForgetPair -> R.string.action_forget_pair

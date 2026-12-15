@@ -16,6 +16,7 @@ import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.AckStatus
 import com.velocompanion.protocol.payload.HelloPayload
 import com.velocompanion.protocol.payload.Role
+import com.velocompanion.protocol.payload.TimeSyncPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -448,8 +449,24 @@ class PairingCoordinator(
      */
     fun onFrame(frame: Frame, nowMillis: Long): List<Frame> = when (val payload = frame.payload) {
         is HelloPayload -> onPeerHello(frame, payload)
+        is TimeSyncPayload -> onTimeSync(payload, nowMillis)
         else -> emptyList()
     }
+
+    /**
+     * E01-REQ-59: the companion asks; the primary echoes `t0` and stamps its own
+     * receive time as `t1`. `time_sync` is CONTROL, so it is answered at once and
+     * is not throttled by the EVENT cadence.
+     */
+    private fun onTimeSync(payload: TimeSyncPayload, nowMillis: Long): List<Frame> = listOf(
+        Frame(
+            seq = seq.next(),
+            payload = TimeSyncPayload(
+                t0Millis = payload.t0Millis,
+                t1Millis = nowMillis and WIRE_TIME_MASK,
+            ),
+        ),
+    )
 
     /**
      * May this frame go out (the data gate of ADR-006)?
@@ -623,6 +640,9 @@ class PairingCoordinator(
 
         /** The only schema this build speaks: major 2, minor 0. */
         val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_0)
+
+        /** `t0`/`t1` are 32-bit wire milliseconds. */
+        const val WIRE_TIME_MASK: Long = 0xFFFF_FFFFL
     }
 }
 
