@@ -243,3 +243,20 @@ class BulkReassembler(
         const val FRAGMENT_TIMEOUT_MILLIS: Long = 400L
     }
 }
+
+/**
+ * The transport ingress rule: a whole frame is complete as soon as it is
+ * decoded; only a [FragmentPayload] goes through [BulkReassembler]. Calling
+ * the reassembler directly for every frame drops every non-fragmented frame
+ * as `NOT_A_FRAGMENT`, so the transports must route through here.
+ */
+fun reassembleOrComplete(
+    frame: Frame,
+    reassembler: BulkReassembler,
+    nowMillis: Long,
+): ReassemblyResult =
+    if (frame.payload is FragmentPayload) {
+        reassembler.accept(frame, nowMillis).result
+    } else {
+        ReassemblyResult.Complete(frame)
+    }

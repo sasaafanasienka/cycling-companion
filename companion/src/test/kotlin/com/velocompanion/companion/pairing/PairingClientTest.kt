@@ -431,6 +431,22 @@ class PairingClientTest {
     }
 
     @Test
+    fun `the identity clock sends the session hello when the link went live before the verdict`() {
+        val fixture = PairingClientFixture().searching().found(bonded = true)
+
+        assertTrue(fixture.live(nowMillis = 0).isEmpty(), "до вердикта hello не уходит")
+
+        fixture.answerIdentity()
+        val frame = fixture.client.sessionHello(nowMillis = 1_000).single()
+
+        assertIs<HelloPayload>(frame.payload)
+        assertTrue(
+            fixture.client.sessionHello(nowMillis = 2_000).isEmpty(),
+            "повторный тик не шлёт второй hello",
+        )
+    }
+
+    @Test
     fun `a primary hello range decides the effective version and ride_session support`() {
         val fixture = PairingClientFixture().bondAndConnect()
         assertNull(fixture.client.negotiatedVersion, "no primary hello yet")

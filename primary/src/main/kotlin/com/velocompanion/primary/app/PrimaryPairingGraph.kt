@@ -735,6 +735,10 @@ class PrimaryPairingGraph(context: Context) {
                 // own bond state as the fallback before the identity clock runs.
                 linkSlot.link?.refreshBond()
                 coordinator.onTick(now)
+                // The link may go live before the verdict. The session hello is
+                // due once both are true, and the identity clock is where a
+                // late verdict is noticed without another link event.
+                enqueue(coordinator.sessionHello(now))
                 // Identity may be confirmed a moment after the link becomes
                 // live; this is where the stream learns about it.
                 syncRideSession(now)

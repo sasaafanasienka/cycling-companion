@@ -482,6 +482,24 @@ class PairingCoordinatorTest {
     }
 
     @Test
+    fun `the identity clock sends the session hello when the link went live before the verdict`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+
+        assertTrue(fixture.coordinator.onLinkLive(nowMillis = 0).isEmpty(), "до вердикта hello не уходит")
+
+        fixture.announce(nowMillis = 1_000)
+        val hello = fixture.coordinator.sessionHello(nowMillis = 1_200).single()
+
+        assertIs<HelloPayload>(hello.payload)
+        assertEquals(1, fixture.coordinator.helloSendCount)
+        assertTrue(
+            fixture.coordinator.sessionHello(nowMillis = 1_800).isEmpty(),
+            "повторный тик не шлёт второй hello",
+        )
+    }
+
+    @Test
     fun `hello is nineteen bytes and declares the 2 0 to 2 1 range with the primary role`() {
         val fixture = PairingFixture()
 

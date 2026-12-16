@@ -383,13 +383,21 @@ class PairingClient(
     )
 
     /**
+     * The session `hello` due once the identity verdict and a live link have
+     * both happened, in either order. The identity clock calls this so a link
+     * that went live before the verdict still sends its one hello.
+     */
+    fun sessionHello(nowMillis: Long): List<Frame> = helloIfDue(nowMillis)
+
+    /**
      * The frame subscription is up: the link is encrypted and data can travel.
      *
      * It is deliberately **not** a trigger of anything identity-related: a
      * subscription that never comes up is [CompanionPairingState.LinkUpNoData],
-     * and identity has already been decided by the read. A link that went live
-     * before the identity was confirmed sends no session `hello` — the exchange
-     * already checked the schema, and `hello` is not a gate.
+     * and identity has already been decided by the read. The session `hello`
+     * leaves here when the verdict is already known; when the link went live
+     * first, [sessionHello] sends it on the identity clock as soon as the
+     * verdict is in.
      */
     fun onLinkLive(nowMillis: Long): List<Frame> {
         val firstForThisLink = !linkLive

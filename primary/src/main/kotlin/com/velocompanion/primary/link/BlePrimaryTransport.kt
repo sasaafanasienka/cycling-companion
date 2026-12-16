@@ -47,6 +47,7 @@ import com.velocompanion.protocol.DecodeCounters
 import com.velocompanion.protocol.DecodeResult
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
+import com.velocompanion.protocol.reassembleOrComplete
 import com.velocompanion.protocol.ReassemblyResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -642,9 +643,10 @@ class BlePrimaryTransport(
             drops.afterDecode()
             return BluetoothGatt.GATT_FAILURE
         }
-        val acceptance = reassembler.accept(decoded.frame, clock.nowMillis())
+        val frame = decoded.frame
+        val result = reassembleOrComplete(frame, reassembler, clock.nowMillis())
         drops.afterDecode()
-        val complete = acceptance.result as? ReassemblyResult.Complete
+        val complete = result as? ReassemblyResult.Complete
             ?: return BluetoothGatt.GATT_SUCCESS
         incomingChannel.trySend(complete.frame)
         return BluetoothGatt.GATT_SUCCESS
