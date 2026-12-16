@@ -99,6 +99,14 @@ abstract class ProtocolPurityTask : DefaultTask() {
             // Асинхронность: в контракте её нет.
             Regex("""\bkotlinx\.coroutines\."""),
             Regex("""\bsuspend\s+fun\b"""),
+            // Приложенческий слой сопряжения удалён в v2 (E01-INV-3, ADR-006):
+            // никакой производной ключа, HMAC или подтверждения пары в :protocol.
+            Regex("""\bcom\.velocompanion\.protocol\.crypto\b"""),
+            Regex("""\bjavax\.crypto\.(KeyAgreement|Mac|SecretKeyFactory|Cipher)\b"""),
+            Regex("""\bjavax\.crypto\.spec\.(PBEKeySpec|SecretKeySpec)\b"""),
+            Regex(
+                """\b(Hkdf[A-Za-z0-9]*|HKDF|PinKdf|PBKDF2|Pbkdf2|Hmac|HMAC|Ecdh[A-Za-z0-9]*|ECDH|KeyConfirmation|PairingKey|pairingKey|PairingTranscript)\b""",
+            ),
         )
 
         /**

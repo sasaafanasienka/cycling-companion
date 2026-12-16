@@ -88,6 +88,19 @@ class SchemaRegistryTest {
     }
 
     @Test
+    fun `retired type bytes are exactly 0x30 to 0x32 and stay absent`() {
+        val retired = setOf(0x30, 0x31, 0x32)
+        assertEquals(retired, FrameType.RETIRED_CODES, "the retired set is pinned literally")
+        val live = FrameType.entries.map { it.code }.toSet()
+        val rows = registryRows().map { it.code }.toSet()
+        retired.forEach { code ->
+            assertTrue(code !in live, "0x${code.toString(16)} is not a live type")
+            assertTrue(code !in rows, "0x${code.toString(16)} has no registry row")
+            assertEquals(null, FrameType.fromCode(code), "0x${code.toString(16)} never decodes")
+        }
+    }
+
+    @Test
     fun `documented truncation fragment and identity rules are present`() {
         val text = readText()
         assertTrue(text.contains("attPayload − 6"), "the fragment chunk is described")
