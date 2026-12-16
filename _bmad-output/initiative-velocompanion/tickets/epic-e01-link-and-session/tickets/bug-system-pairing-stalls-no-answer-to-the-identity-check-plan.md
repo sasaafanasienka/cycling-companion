@@ -3,7 +3,7 @@ title: 'Bugfix 1.11: GATT setup after the bond stalls the identity check'
 type: bugfix
 ticket: 11
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: 'e3b949d7b2e1fb0e3cad8ecf649b09bbce0252e4'
 route: 'full'
 route_source: 'auto'
@@ -134,3 +134,4 @@ Inline quick-lens pass on 2026-12-15 (delegation depth 1 has no reviewer subagen
 - Existing bond: with the pair record now present, close and reopen both apps; both must reconnect and show «Подключено» without tapping.
 - Extra check: with both apps open, delete the Android bond on both phones, pair again, then close and reopen both; the pair must survive the restart.
 - If the fresh-bond flow still stalls, copy both journals with «Скопировать журнал» and record the last journal lines and the «Диагностика» rows; `gatt connected` alone without `services discovered` on companion points back at the setup sequence, while `services discovered` without `write announce` on primary points at the announce/characteristic path.
+- 2026-12-16 (rider stand): after updating both phones to 0.4.1 through Obtainium (0.4.1 includes the 1.12 announcement fix), the rider reported that pairing succeeded with the existing Android system bond. The fresh-bond and extra checks above were not repeated separately.

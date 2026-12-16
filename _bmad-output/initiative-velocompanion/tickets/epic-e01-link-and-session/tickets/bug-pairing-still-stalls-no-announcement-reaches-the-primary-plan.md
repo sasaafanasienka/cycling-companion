@@ -3,7 +3,7 @@ title: 'Bugfix 1.12: serialize the announce write behind the CCCD descriptor wri
 type: bugfix
 ticket: 12
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: 'ce8ee45b108d6a8aae91c950762ee14be2fe22a6'
 route: 'full'
 route_source: 'auto'
@@ -139,3 +139,4 @@ A plain retry delay in `PairingClient` was rejected: it would make the pairing d
 - Expected after the release: companion `Адрес пары` becomes filled, journal shows `gatt connected`, `services discovered`, `write announce ok`, `read identity ok`, `subscribe ok` (subscription and announce may interleave, but announce must be present), diagnostics `Identity: ok` / «Подключено»; primary journal shows `write announce ok`, `read identity ok`, `identity ok`; both screens show «Подключено» and data starts. No «Не отвечает».
 - Extra check: close and reopen both apps with the bond present; the pair must come up automatically and survive the restart.
 - If it still fails, copy both journals with «Скопировать журнал» and both diagnostics rows; absence of `write announce` with `services discovered` points at the operation gate, while `write announce fail (…)` points at the returned GATT code.
+- 2026-12-16 (rider stand): the rider updated both phones to 0.4.1 through Obtainium and reported that pairing succeeded with the existing Android bond; the fix works with the bond kept, no deletion.

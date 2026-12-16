@@ -8,7 +8,7 @@ covers: ["E02-REQ-143", "E02-REQ-144", "E02-REQ-145", "E02-REQ-146", "E02-REQ-14
 okrs: ["OKR-2", "OKR-3", "OKR-4"]
 invariants: ["INV-7"]
 context: ["_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "AGENTS.md"]
-after: [1]
+after: [1, "1.9"]
 refined: true
 hitl: false
 risk: medium
@@ -86,3 +86,4 @@ Verify: the journal replay from injected frames yields one `draw` line per frame
 - Decision: 2026-12-11 — the journal is the only measurement surface: no analytics, no crash reporting, no network (`INV-7`, `A-8`).
 - Assumption: the session journal and its format arrive with `E01` story 9; the epic gate keeps this story behind that epic, so it extends the format instead of starting a second one.
 - Assumption: the emulator confirms that the running app writes the lines; the numbers that need the air, the sun and a battery are read on two phones.
+- Decision: 2026-12-16 — the E02 epic gate was dropped; this story now names E01 story 9 directly in `after` (`1.9`) because it extends the session journal format.

@@ -17,7 +17,9 @@ title = "Ride screen"
 description = "Экран поездки — одна раскладка: скорость двумя ступенями, центральная сцена с одним жильцом, полоса карты 30%; райдер настраивает тональность карты, контраст и яркость, а значения честно помечаются stale, когда кадры перестали приходить."
 covers = ["E02", "CAP-2", "CAP-4", "INIT-01", "INIT-02", "R30", "R33"]
 okrs = ["OKR-2", "OKR-3", "OKR-4"]
-after = [{ epic = 1, needs = "схема кадров v1, живая связка и поток телеметрии с `primary`" }]
+# 2026-12-16: E02's epic-level gate is dropped (s05-s07 needs are built); this declaration pins s08's E01 story 9 dependency.
+after = [{ epic = 1, needs = "журнал сессии E01 story 9 для s08 (замеры); остальным историям E02 гейт не нужен" }]
+
 
 [[epic]]
 id = 4
