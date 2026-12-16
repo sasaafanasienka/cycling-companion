@@ -214,5 +214,7 @@ class ResidentSeamTest {
         override val link: StateFlow<LinkSnapshot> = MutableStateFlow(LinkSnapshot(hasLink = true))
 
         override val rideEnded: Flow<Unit> = emptyFlow()
+
+        override val filterVerdict: StateFlow<Int?> = MutableStateFlow(null)
     }
 }

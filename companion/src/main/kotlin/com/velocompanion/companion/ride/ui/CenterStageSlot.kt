@@ -70,7 +70,7 @@ fun CenterStageSlot(
     fontScale: Float,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
-    cardContent: @Composable (Resident) -> Unit = { CenterCardStub() },
+    cardContent: @Composable (Resident) -> Unit = { CenterCardStub(highContrast = state.highContrast) },
 ) {
     val phase = state.phase
     val progress = remember { Animatable(1f) }
@@ -111,6 +111,7 @@ fun CenterStageSlot(
                 metrics = state.metrics,
                 columns = MetricColumns.forWidth(screenWidthDp, fontScale),
                 stale = state.stale,
+                highContrast = state.highContrast,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = VeloDimens.SCREEN_EDGE_DP.dp)
@@ -212,8 +213,9 @@ private fun ClampedCard(
 
 /**
  * Каркас полноразмерной карточки — только для проверки слота (E02-AS-2): 328dp,
- * радиус 28dp, `surface-over-map` α 0.92, рамка 1dp hairline, тень 0 8dp 24dp
- * 45 % чёрного (E02-REQ-38..43).
+ * радиус 28dp, `surface-over-map` α 0.92 (в высоком контрасте 0.98, E02-REQ-129),
+ * рамка 1dp (2dp в высоком контрасте) hairline, тень 0 8dp 24dp 45 % чёрного
+ * (E02-REQ-38..43).
  *
  * Содержимое карточек приходит в `E04` и `E05` через тот же запрос жильца; здесь
  * карточка пустая намеренно — она доказывает геометрию и материал, а не текст,
@@ -231,10 +233,13 @@ private fun ClampedCard(
 fun CenterCardStub(
     modifier: Modifier = Modifier,
     lines: Int = 0,
+    highContrast: Boolean = false,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
     val shape = RoundedCornerShape(VeloDimens.CARD_CORNER_DP.dp)
+    val scrim = VeloOpacity.cardScrim(highContrast)
+    val borderDp = if (highContrast) VeloDimens.LINE_HIGH_CONTRAST_DP else VeloDimens.CARD_BORDER_DP
 
     Box(
         modifier = modifier
@@ -253,11 +258,11 @@ fun CenterCardStub(
                 spotColor = Color.Black.copy(alpha = VeloOpacity.CARD_SHADOW_ALPHA),
             )
             .background(
-                color = colors.surfaceOverMap.copy(alpha = VeloOpacity.CARD_SCRIM),
+                color = colors.surfaceOverMap.copy(alpha = scrim),
                 shape = shape,
             )
             .border(
-                width = VeloDimens.CARD_BORDER_DP.dp,
+                width = borderDp.dp,
                 color = colors.hairline,
                 shape = shape,
             )

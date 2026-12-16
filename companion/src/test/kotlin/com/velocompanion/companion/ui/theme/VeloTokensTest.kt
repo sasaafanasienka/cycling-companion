@@ -154,11 +154,18 @@ class VeloTokensTest {
         assertEquals(8, VeloDimens.STALE_HATCH_PERIOD_DP)
         assertEquals(4, VeloDimens.STALE_HATCH_PAINTED_DP)
         assertEquals(45, VeloDimens.STALE_HATCH_ANGLE_DEG)
+        assertEquals(56, VeloDimens.SETTINGS_ROW_DP)
+        assertEquals(24, VeloDimens.SETTINGS_SHEET_RADIUS_DP)
+        assertEquals(2, VeloDimens.LINE_HIGH_CONTRAST_DP)
     }
 
     @Test
     fun `opacities and timings match the design`() {
         assertEquals(0.92f, VeloOpacity.CARD_SCRIM)
+        assertEquals(0.98f, VeloOpacity.CARD_SCRIM_HIGH_CONTRAST)
+        assertEquals(0.92f, VeloOpacity.cardScrim(highContrast = false))
+        assertEquals(0.98f, VeloOpacity.cardScrim(highContrast = true))
+        assertEquals(0.55f, VeloOpacity.SETTINGS_SCRIM_ALPHA)
         assertEquals(0.04f, VeloOpacity.MAP_HATCH_AREA)
         assertEquals(0.45f, VeloOpacity.CARD_SHADOW_ALPHA)
         assertEquals(180, VeloTimings.CARD_ENTER_MS)
@@ -166,6 +173,7 @@ class VeloTokensTest {
         assertEquals(8, VeloTimings.CARD_ENTER_RISE_DP)
         assertEquals(120, VeloTimings.STAGE_ENTER_MS)
         assertEquals(120, VeloTimings.STAGE_CROSSFADE_MS)
+        assertEquals(240, VeloTimings.MAP_TONE_SWAP_MS)
         assertEquals(120, VeloTimings.CALL_PREEMPT_MS)
         assertEquals(600, VeloTimings.RETURN_DELAY_MS)
         assertEquals(3_000L, VeloTimings.STALE_AFTER_MS)

@@ -10,6 +10,8 @@ import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.ride.FakeRideFrameSource
 import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.NotificationEvent
+import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
@@ -35,6 +37,14 @@ class DebugRideInitializer : ContentProvider() {
 
                 options.demoStream && options.demoEnd -> {
                     DebugStationaryPrimary.start(DebugRideScenario.End)
+                    CompanionRideRuntime.feed
+                }
+
+                options.demoStream && options.demoFilter -> {
+                    // Debug-only: one notification frame carries verdict 2 so the
+                    // read-only filter row can be screenshotted before E04 exists.
+                    DebugStationaryPrimary.start(DebugRideScenario.Stationary)
+                    DebugStationaryPrimary.emitFilterVerification()
                     CompanionRideRuntime.feed
                 }
 
@@ -155,6 +165,23 @@ private object DebugStationaryPrimary {
         scenario = requested
         ticks = 0
         handler.post(tick)
+    }
+
+    /** Один кадр `notification` с `verdict = 2` для строки фильтра (E02-REQ-124). */
+    fun emitFilterVerification() {
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = NotificationPayload(
+                    event = NotificationEvent.POSTED,
+                    verdict = 2,
+                    notifId = 1,
+                    iconId = 0,
+                    sender = "Проверка",
+                    text = "Только звонки",
+                ),
+            ),
+        )
     }
 
     private fun emitFrames() {

@@ -30,9 +30,13 @@ class RideSession(
     private val frames: RideFrameSource,
     private val wallClock: () -> String,
     acceptedKinds: Set<ResidentKind> = ResidentKind.CANONICAL,
+    initialSettings: RideSettings = RideSettings(),
+    private val onSettingsChanged: (RideSettings) -> Unit = {},
 ) {
 
     private val arbiter = CenterStageArbiter(clock, acceptedKinds)
+    private var settings: RideSettings = initialSettings
+    private var settingsVisible: Boolean = false
 
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<RideUiState> = _state.asStateFlow()
@@ -44,7 +48,6 @@ class RideSession(
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
     private var stripRequested: Boolean = false
-    private var highContrast: Boolean = false
 
     /** Запуск: кадры, состояние связи и единственный 1 Гц тикер возраста кадра. */
     fun start(scope: CoroutineScope) {
@@ -59,6 +62,9 @@ class RideSession(
         }
         scope.launch {
             frames.rideEnded.collect { onRideEnded() }
+        }
+        scope.launch {
+            frames.filterVerdict.collect { publish() }
         }
         scope.launch {
             while (isActive) {
@@ -145,13 +151,58 @@ class RideSession(
     }
 
     /**
-     * Высокий контраст: раствор карты 24dp и линии 2dp вместо 48dp и 1dp
-     * (E02-REQ-60). Флаг ставит шторка настроек (s06) и отладочная проводка;
-     * полоса читает его из одного [RideUiState.highContrast], а не хранит копию.
+     * Высокий контраст: раствор карты 24dp, линии 2dp и α карточки 0.98
+     * (E02-REQ-60, 119, 127..129). Настройка райдера из s06; отладочная
+     * проводка зовёт этот же метод.
      */
     fun setHighContrast(enabled: Boolean) {
-        if (highContrast == enabled) return
-        highContrast = enabled
+        updateSettings(settings.copy(highContrast = enabled))
+    }
+
+    /** Тональность карты: тёмная по умолчанию, светлая — выбор райдера (E02-REQ-114..116). */
+    fun setMapTone(tone: MapTone) {
+        updateSettings(settings.copy(mapTone = tone))
+    }
+
+    /** Яркость окна 20–100 %; значение вне диапазона приводится к границе (E02-REQ-120). */
+    fun setBrightnessPercent(percent: Int) {
+        updateSettings(settings.copy(brightnessPercent = RideSettings.sanitizeBrightness(percent)))
+    }
+
+    /**
+     * Единственная шторка открывается только из часов (E02-REQ-112). Пока в
+     * сцене звонок — он держатель или видимый жилец, — шторка не открывается
+     * (E02-REQ-45); уже открытая остаётся как есть, закрытие — свайп или скрим
+     * (E02-REQ-113). Возвращает `true`, если шторка открыта после вызова.
+     */
+    fun openSettings(): Boolean {
+        if (settingsVisible) return true
+        if (callShown()) return false
+        settingsVisible = true
+        publish()
+        return true
+    }
+
+    /** Закрытие шторки свайпом вниз или тапом по скриму (E02-REQ-113). */
+    fun closeSettings() {
+        if (!settingsVisible) return
+        settingsVisible = false
+        publish()
+    }
+
+    private fun callShown(): Boolean =
+        arbiter.holder.kind == ResidentKind.Call || arbiter.visible.kind == ResidentKind.Call
+
+    /**
+     * Одно место изменения настроек: значение меняется, сразу сохраняется
+     * (колбэк ведёт в хранилище) и публикуется. Арбитр, полосы и карточка не
+     * трогаются — смена тональности не пересоздаёт карточку и не двигает полосы
+     * (E02-REQ-118).
+     */
+    private fun updateSettings(next: RideSettings) {
+        if (next == settings) return
+        settings = next
+        onSettingsChanged(next)
         publish()
     }
 
@@ -170,6 +221,7 @@ class RideSession(
         val link = frames.link.value
         val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
         val stale = StatusRailRules.valuesStale(ageMillis)
+        val rawFrameAgeSeconds = ageMillis?.let { (it.coerceAtLeast(0L)) / 1_000L }
         val indicator = StatusRailRules.linkIndicator(ageMillis, link.hasLink)
         val ageSeconds = StatusRailRules.frameAgeSeconds(ageMillis)
         val frame = latest
@@ -214,7 +266,12 @@ class RideSession(
             map = MapBandRule.stateFor(),
             stripRequested = stripRequested,
             stripVisible = stripVisible,
-            highContrast = highContrast,
+            highContrast = settings.highContrast,
+            mapTone = settings.mapTone,
+            brightnessPercent = settings.brightnessPercent,
+            settingsVisible = settingsVisible,
+            filterVerdict = frames.filterVerdict.value,
+            frameAgeSeconds = rawFrameAgeSeconds,
         )
 
         scheduleTransition()
@@ -249,6 +306,11 @@ class RideSession(
         resident = Resident.Metrics,
         phase = StagePhase.Steady(Resident.Metrics),
         map = MapBandRule.stateFor(),
+        highContrast = settings.highContrast,
+        mapTone = settings.mapTone,
+        brightnessPercent = settings.brightnessPercent,
+        settingsVisible = false,
+        filterVerdict = frames.filterVerdict.value,
     )
 
     /** Для тестов: идёт ли сейчас переход. Их не бывает больше одного. */
