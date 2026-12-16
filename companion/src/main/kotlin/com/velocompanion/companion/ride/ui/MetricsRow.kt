@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ import com.velocompanion.companion.ui.theme.VeloDimens
 fun MetricsRow(
     metrics: RideMetrics,
     columns: MetricColumns,
+    stale: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalVeloColors.current
@@ -54,12 +56,14 @@ fun MetricsRow(
         MetricCell(
             label = RideCopy.LABEL_TIME,
             value = time,
+            stale = stale,
             modifier = Modifier.weight(1f),
         )
         MetricDivider()
         MetricCell(
             label = RideCopy.LABEL_DISTANCE,
             value = distance,
+            stale = stale,
             modifier = Modifier.weight(1f),
         )
         if (columns == MetricColumns.Three) {
@@ -67,6 +71,7 @@ fun MetricsRow(
             MetricCell(
                 label = RideCopy.LABEL_AVERAGE,
                 value = average,
+                stale = stale,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { contentDescription = RideCopy.TALKBACK_AVERAGE_DERIVED },
@@ -79,10 +84,13 @@ fun MetricsRow(
 private fun MetricCell(
     label: String,
     value: String,
+    stale: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
+    val staleColor = colors.stale
+    val valueColor = if (stale) staleColor else colors.text
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -90,7 +98,22 @@ private fun MetricCell(
     ) {
         Text(text = label, style = type.metricLabel, color = colors.textSecondary)
         Spacer(Modifier.height(VeloDimens.SPACING_1_DP.dp))
-        Text(text = value, style = type.metricValue, color = colors.text, maxLines = 1)
+        Text(
+            text = value,
+            style = type.metricValue,
+            color = valueColor,
+            maxLines = 1,
+            modifier = if (stale) {
+                // Штриховка — часть строки значения, а не отдельный элемент:
+                // метрики и их размеры не двигаются (E02-REQ-103, 107).
+                Modifier.drawWithContent {
+                    drawContent()
+                    drawStaleHatch(staleColor)
+                }
+            } else {
+                Modifier
+            },
+        )
     }
 }
 

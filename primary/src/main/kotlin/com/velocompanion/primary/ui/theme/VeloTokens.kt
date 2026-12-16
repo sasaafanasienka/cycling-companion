@@ -208,6 +208,17 @@ object VeloDimens {
     const val PLAYER_BUTTON_DP = 44
     const val CHIP_VISUAL_DP = 28
     const val STALE_CHIP_DP = 24
+
+    /**
+     * Штриховка stale (DESIGN, `stale-mark`: 2dp-линия под значением метрики,
+     * диагональ 45°, шаг 8/4dp; mockup — 4dp цвета и 4dp прозрачного в периоде
+     * 8dp). Рисуется внутри строки значения, места в раскладке не занимает.
+     */
+    const val STALE_HATCH_RULE_DP = 2
+    const val STALE_HATCH_PERIOD_DP = 8
+    const val STALE_HATCH_PAINTED_DP = 4
+    const val STALE_HATCH_ANGLE_DEG = 45
+
     const val CLOCK_TARGET_DP = 48
 
     const val MEDIA_STRIP_DP = 56

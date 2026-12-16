@@ -38,4 +38,12 @@ interface RideFrameSource {
     val telemetry: Flow<TelemetryFrame>
 
     val link: StateFlow<LinkSnapshot>
+
+    /**
+     * Конец поездки: источник получил `ride_control(end)` и закрыл сессию
+     * (E02-REQ-109..111). Экран очищает значения и снимает stale, но владение
+     * сессией и её повторное открытие по `ride_control(start)` остаются у
+     * источника: `CompanionRideFeed` не пускает поздние кадры дальше.
+     */
+    val rideEnded: Flow<Unit>
 }

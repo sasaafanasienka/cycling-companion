@@ -144,6 +144,7 @@ fun RideScreen(
                 speed = state.speed,
                 plan = plan,
                 reduceMotion = reduceMotion,
+                stale = state.stale,
                 digitStyle = speedStyle,
                 unitStyle = unitStyle,
                 modifier = Modifier

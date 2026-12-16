@@ -211,6 +211,20 @@ class CenterStageArbiter(
         return true
     }
 
+    /**
+     * Конец поездки: сцена сразу возвращается к метрикам, а незавершённые
+     * переходы и отложенный возврат снимаются (E02-REQ-110). Так `ride_control(end)`
+     * не оставляет на сцене полноразмерную карточку и даёт ступень A в тот же
+     * `publish`, без 180/600ms ожидания.
+     */
+    fun reset() {
+        phase = StagePhase.Steady(Resident.Metrics)
+        displaced.clear()
+        restore = null
+        restoreAt = 0L
+        lastDismissal = null
+    }
+
     /** Продвинуть переходы по часам: выход → вход → устойчивое состояние → возврат. */
     fun advance() {
         val now = clock.nowMillis()

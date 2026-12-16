@@ -110,6 +110,7 @@ fun CenterStageSlot(
             StageContent.Metrics -> MetricsRow(
                 metrics = state.metrics,
                 columns = MetricColumns.forWidth(screenWidthDp, fontScale),
+                stale = state.stale,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = VeloDimens.SCREEN_EDGE_DP.dp)

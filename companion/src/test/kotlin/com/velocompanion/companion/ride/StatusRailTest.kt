@@ -88,6 +88,16 @@ class StatusRailTest {
     }
 
     @Test
+    fun `values are stale only from three seconds and never before a frame`() {
+        assertFalse(StatusRailRules.valuesStale(null))
+        assertFalse(StatusRailRules.valuesStale(0))
+        assertFalse(StatusRailRules.valuesStale(2_999))
+        assertTrue(StatusRailRules.valuesStale(3_000))
+        assertTrue(StatusRailRules.valuesStale(3_599))
+        assertEquals(VeloTimings.STALE_AFTER_MS, StatusRailRules.FRAME_AGE_FROM_MS)
+    }
+
+    @Test
     fun `link state follows the frames and the link flag`() {
         assertEquals(LinkIndicator.NoLink, StatusRailRules.linkIndicator(frameAgeMillis = 0, hasLink = false))
         assertEquals(LinkIndicator.Live, StatusRailRules.linkIndicator(frameAgeMillis = 0, hasLink = true))

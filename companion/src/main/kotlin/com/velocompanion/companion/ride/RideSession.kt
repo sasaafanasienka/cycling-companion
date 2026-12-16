@@ -3,6 +3,7 @@ package com.velocompanion.companion.ride
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.companion.ui.theme.VeloTimings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,9 +17,10 @@ import kotlinx.coroutines.launch
  *
  * Здесь нет ни Compose, ни `android.*`, поэтому тайминги проверяются на
  * подставных часах: [clock] двигает тест, а не `SystemClock`. Периодический
- * таймер ровно один и он 1 Гц (E02-REQ-143); переходы сцены доигрываются
- * одиночными задержками на их собственные 120/180/600ms — это анимация, а не
- * опрос, и других таймеров у раскладки нет.
+ * таймер ровно один и он 1 Гц (E02-REQ-143); смена stale — одиночная задержка
+ * на 3 с от последнего применённого кадра, отменяемая следующим кадром или
+ * концом поездки. Переходы сцены доигрываются одиночными задержками на их
+ * собственные 120/180/600ms — это анимация и срок события, а не опрос.
  *
  * @param acceptedKinds виды, которые принимает сцена; по умолчанию канонические
  *   (`E02-REQ-52`, `E02-REQ-54`).
@@ -37,6 +39,8 @@ class RideSession(
 
     private var latest: TelemetryFrame? = null
     private var lastFrameAtMillis: Long? = null
+    private var staleJob: Job? = null
+    private var ended: Boolean = false
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
     private var stripRequested: Boolean = false
@@ -52,6 +56,9 @@ class RideSession(
         }
         scope.launch {
             frames.link.collect { publish() }
+        }
+        scope.launch {
+            frames.rideEnded.collect { onRideEnded() }
         }
         scope.launch {
             while (isActive) {
@@ -96,7 +103,44 @@ class RideSession(
     /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
     fun onFrame(frame: TelemetryFrame) {
         latest = frame
+        ended = false
         lastFrameAtMillis = clock.nowMillis()
+        scheduleStaleDeadline()
+        publish()
+    }
+
+    /**
+     * Точный срок stale — 3 с от применённого кадра (E02-AS-1). 1 Гц тикер
+     * публикует возраст, но кадр может прийти между его тиками; одиночная
+     * задержка на остаток до `lastFrameAt + 3 с` снимает расхождение фазы и
+     * отменяется следующим кадром или концом поездки (E02-REQ-101, INV-8).
+     */
+    private fun scheduleStaleDeadline() {
+        staleJob?.cancel()
+        val frameAt = lastFrameAtMillis ?: return
+        val currentScope = scope ?: return
+        val remaining = (frameAt + VeloTimings.STALE_AFTER_MS - clock.nowMillis()).coerceAtLeast(0L)
+        staleJob = currentScope.launch {
+            delay(remaining)
+            publish()
+        }
+    }
+
+    /**
+     * Конец поездки: источник получил `ride_control(end)` (E02-REQ-109..111).
+     *
+     * Значения очищаются до нулей, сцена сразу возвращается к метрикам
+     * (ступень A), а отметка последнего кадра снимается — поэтому после конца
+     * stale не появляется даже у поездки, закончившейся внутри 3-секундного
+     * окна. Новый кадр после `ride_control(start)` снова делает состояние живым.
+     */
+    private fun onRideEnded() {
+        ended = true
+        latest = null
+        lastFrameAtMillis = null
+        staleJob?.cancel()
+        staleJob = null
+        arbiter.reset()
         publish()
     }
 
@@ -125,6 +169,7 @@ class RideSession(
         val visible = snapshot.visible
         val link = frames.link.value
         val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
+        val stale = StatusRailRules.valuesStale(ageMillis)
         val indicator = StatusRailRules.linkIndicator(ageMillis, link.hasLink)
         val ageSeconds = StatusRailRules.frameAgeSeconds(ageMillis)
         val frame = latest
@@ -136,11 +181,11 @@ class RideSession(
             companionBattery = link.companionBattery,
             gps = link.gps,
             clock = wallClock(),
-            // Stale помечается точкой и чипом «УСТАРЕЛО · N с»: цвет без слова
-            // нарушил бы «не только цветом» (E02-REQ-105). Цвет значения и
-            // штриховка приходят в s05 вместе с порогом 3 с на значениях.
+            // Chip is driven by value staleness, independent of the dot: a dropped
+            // link still marks stale values with the word after 3 s (E02-REQ-104,
+            // 105); the dot keeps its link precedence (red for no link).
             chip = StatusRailRules.chip(
-                staleSeconds = if (indicator == LinkIndicator.Stale) ageSeconds else null,
+                staleSeconds = if (stale) ageSeconds else null,
                 missedCallPending = false,
             ),
             playerButtonVisible = false,
@@ -148,12 +193,19 @@ class RideSession(
         )
 
         _state.value = RideUiState(
-            speed = frame?.let { SpeedValue.Digits(it.speedKmh) } ?: SpeedValue.NoData,
+            speed = when {
+                frame != null -> SpeedValue.Digits(frame.speedKmh)
+                ended -> SpeedValue.Digits(0)
+                else -> SpeedValue.NoData
+            },
             stage = SpeedStageRule.stage(visible),
             rail = rail,
-            metrics = frame?.let {
-                RideMetrics(elapsedMillis = it.elapsedMillis, distanceMeters = it.distanceMeters)
-            } ?: RideMetrics(),
+            metrics = when {
+                frame != null -> RideMetrics(elapsedMillis = frame.elapsedMillis, distanceMeters = frame.distanceMeters)
+                ended -> RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0)
+                else -> RideMetrics()
+            },
+            stale = stale,
             resident = visible,
             phase = snapshot.phase,
             // До E03 рендерера нет: полоса показывает явную заглушку, а не карту.

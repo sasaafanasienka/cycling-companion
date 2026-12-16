@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -108,6 +109,90 @@ class CompanionRideFeedTest {
         assertEquals(60_000L, session.state.value.metrics.elapsedMillis, "время только из кадра")
         assertTrue(feed.link.value.hasLink)
         assertFalse(feed.sessionState.value == CompanionSessionState.Ended)
+    }
+
+    @Test
+    fun `ride_control end reaches the screen and clears the live values`() = runTest {
+        val feed = CompanionRideFeed()
+        val session = RideSession(
+            clock = VirtualClock(testScheduler),
+            frames = feed,
+            wallClock = { "14:32" },
+        )
+        session.start(backgroundScope)
+        runCurrent()
+
+        feed.onFrame(telemetry(seq = 1, speedCms = 1_028, distance = 24_800, elapsed = 4_320))
+        runCurrent()
+        assertEquals(SpeedValue.Digits(37), session.state.value.speed)
+        assertEquals(4_320_000L, session.state.value.metrics.elapsedMillis)
+        assertEquals(24_800.0, session.state.value.metrics.distanceMeters)
+
+        feed.onFrame(Frame(seq = 2, payload = RideControlPayload(RideAction.END)))
+        runCurrent()
+        val state = session.state.value
+        assertEquals(SpeedValue.Digits(0), state.speed)
+        assertEquals(0L, state.metrics.elapsedMillis)
+        assertEquals(0.0, state.metrics.distanceMeters)
+        assertEquals(0.0, state.metrics.averageKmh)
+        assertEquals(SpeedStage.A, state.stage)
+        assertEquals(ResidentKind.Metrics, state.resident.kind)
+        assertFalse(state.stale)
+        assertNull(state.rail.chip)
+
+        // Late telemetry is still ignored by the feed and does not revive the ride.
+        feed.onFrame(telemetry(seq = 3, speedCms = 2_000, distance = 200, elapsed = 2))
+        runCurrent()
+        assertEquals(SpeedValue.Digits(0), session.state.value.speed)
+        assertEquals(0L, session.state.value.metrics.elapsedMillis)
+        assertEquals(0.0, session.state.value.metrics.distanceMeters)
+    }
+
+    @Test
+    fun `a fresh feed frame clears the stale marks`() = runTest {
+        val feed = CompanionRideFeed()
+        val session = RideSession(
+            clock = VirtualClock(testScheduler),
+            frames = feed,
+            wallClock = { "14:32" },
+        )
+        session.start(backgroundScope)
+        runCurrent()
+
+        feed.onFrame(telemetry(seq = 1, speedCms = 1_028, distance = 24_800, elapsed = 4_320))
+        runCurrent()
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertTrue(session.state.value.stale)
+        assertEquals(RailChip.Stale(3), session.state.value.rail.chip)
+
+        feed.onFrame(telemetry(seq = 2, speedCms = 667, distance = 25_000, elapsed = 4_321))
+        runCurrent()
+        val state = session.state.value
+        assertFalse(state.stale)
+        assertNull(state.rail.chip)
+        assertEquals(LinkIndicator.Live, state.rail.link)
+        assertEquals(SpeedValue.Digits(24), state.speed)
+        assertEquals(SpeedStage.A, state.stage)
+    }
+
+    @Test
+    fun `ride_control start reopens the feed after end`() = runTest {
+        val feed = CompanionRideFeed()
+        val ended = mutableListOf<Unit>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            feed.rideEnded.collect { ended += it }
+        }
+        feed.onFrame(telemetry(seq = 1, speedCms = 1_028, distance = 24_800, elapsed = 4_320))
+        feed.onFrame(Frame(seq = 2, payload = RideControlPayload(RideAction.END)))
+        runCurrent()
+        assertEquals(1, ended.size, "end is one event on the seam")
+
+        feed.onFrame(Frame(seq = 3, payload = RideControlPayload(RideAction.START)))
+        feed.onFrame(telemetry(seq = 4, speedCms = 667, distance = 25_000, elapsed = 4_321))
+        runCurrent()
+        assertEquals(1, ended.size, "start does not emit an end event")
+        assertEquals(CompanionSessionState.Live, feed.sessionState.value)
     }
 
     private fun TestScope.collectTelemetry(feed: CompanionRideFeed): MutableList<TelemetryFrame> {

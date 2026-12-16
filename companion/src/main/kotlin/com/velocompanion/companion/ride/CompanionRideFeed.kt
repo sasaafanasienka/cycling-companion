@@ -39,6 +39,15 @@ class CompanionRideFeed : RideFrameSource {
     private val _telemetry = MutableSharedFlow<TelemetryFrame>(extraBufferCapacity = 16)
     override val telemetry: Flow<TelemetryFrame> = _telemetry
 
+    private val _rideEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Событие конца поездки для экрана (E02-REQ-109..111). Один кадр
+     * `ride_control(end)` из линка приходит сюда; поздние `telemetry` до
+     * `ride_control(start)` сюда не доходят, как и раньше.
+     */
+    override val rideEnded: Flow<Unit> = _rideEnded
+
     private val _sessionState = MutableStateFlow(CompanionSessionState.None)
 
     /** Наблюдаемое состояние сессии: `Ended` выставляется по `ride_control(end)`. */
@@ -115,6 +124,7 @@ class CompanionRideFeed : RideFrameSource {
     private fun closeSession() {
         ended = true
         _sessionState.value = CompanionSessionState.Ended
+        _rideEnded.tryEmit(Unit)
     }
 
     private fun openSession() {

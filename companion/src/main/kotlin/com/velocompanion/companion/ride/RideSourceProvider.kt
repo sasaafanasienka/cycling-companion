@@ -21,6 +21,16 @@ data class RideSourceOptions(
     val demoStream: Boolean = false,
     /** Только debug вместе с [demoStream]: стоячая поездка 0 км/ч для скриншота. */
     val stationary: Boolean = false,
+    /**
+     * Только debug вместе с [demoStream]: живой поток кадров, затем пауза
+     * длиннее 3 с (stale) и возобновление потока (снятие меток).
+     */
+    val demoStale: Boolean = false,
+    /**
+     * Только debug вместе с [demoStream]: живой поток кадров, затем
+     * `ride_control(end)` и остановка потока.
+     */
+    val demoEnd: Boolean = false,
 )
 
 /**

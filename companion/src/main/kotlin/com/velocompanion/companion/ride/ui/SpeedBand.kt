@@ -44,6 +44,7 @@ fun SpeedBand(
     speed: SpeedValue,
     plan: SpeedPlan,
     reduceMotion: Boolean,
+    stale: Boolean,
     digitStyle: TextStyle,
     unitStyle: TextStyle,
     modifier: Modifier = Modifier,
@@ -51,6 +52,11 @@ fun SpeedBand(
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
     val noData = speed is SpeedValue.NoData
+    val digitColor = when {
+        noData -> colors.textMuted
+        stale -> colors.stale
+        else -> colors.text
+    }
 
     Crossfade(
         targetState = plan.stage,
@@ -72,7 +78,7 @@ fun SpeedBand(
                         SpeedValue.NoData -> RideCopy.NO_DATA
                     },
                     style = if (noData) type.noDataSpeed else valueStyle,
-                    color = if (noData) colors.textMuted else colors.text,
+                    color = digitColor,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Visible,

@@ -45,6 +45,8 @@ class RideActivity : ComponentActivity() {
             highContrast = intent.getBooleanExtra(EXTRA_HIGH_CONTRAST, false),
             demoStream = intent.getBooleanExtra(EXTRA_DEMO_STREAM, false),
             stationary = intent.getBooleanExtra(EXTRA_STATIONARY, false),
+            demoStale = intent.getBooleanExtra(EXTRA_DEMO_STALE, false),
+            demoEnd = intent.getBooleanExtra(EXTRA_DEMO_END, false),
         )
         val frames = RideSourceProvider.create(options)
 
@@ -116,6 +118,12 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: стоячие 0 км/ч для скриншота. */
         const val EXTRA_STATIONARY: String = "stationary"
+
+        /** Только debug вместе с `demo_stream`: stale-пауза и свежий кадр. */
+        const val EXTRA_DEMO_STALE: String = "demo_stale"
+
+        /** Только debug вместе с `demo_stream`: `ride_control(end)` на экране. */
+        const val EXTRA_DEMO_END: String = "demo_end"
 
         /**
          * Длинный текст в карточке: проверка предела налезания на эмуляторе
