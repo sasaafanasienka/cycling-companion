@@ -13,7 +13,7 @@ refined: true
 risk: high
 ---
 
-<!-- Refined epic: Description, Outcome, OKRs, Invariants, 107 EARS Requirements из контракта, Story Coverage Matrix на девять историй, Done when, Boundaries, References, Notes. Полная проза — в prd-epic companion. -->
+<!-- Refined epic: Description, Outcome, OKRs, Invariants, 109 EARS Requirements (107 из контракта + 108..109 ADR-015), Story Coverage Matrix на одиннадцать историй, Done when, Boundaries, References, Notes. Полная проза — в prd-epic companion. -->
 
 # E01 — Link and session
 
@@ -51,7 +51,7 @@ risk: high
 
 ## Requirements
 
-Сто семь требований эпика, перенесённые дословно из [контракта](prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md) (`E01-REQ-01..107`); номера выданы один раз и не перенумеровываются. Нормативные раскладки кадров, реестр тринадцати типов, golden-векторы G2 и таблица «JVM против двух телефонов» живут в контракте, здесь — только сами требования.
+Сто девять требований эпика: `E01-REQ-01..107` перенесены дословно из [контракта](prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md), `E01-REQ-108..109` добавлены решением ADR-015 от 2026-12-16; номера выданы один раз и не перенумеровываются. `E01-REQ-17` расширено ADR-015 до одиннадцати типов (десять v2.0 плюс `ride_session` в v2.1). Нормативные раскладки кадров, реестр одиннадцати типов, 18 golden-векторов G2 и таблица «JVM против двух телефонов» живут в контракте и ADR-015, здесь — только сами требования.
 
 ### Сборка и тулчейн
 
@@ -74,7 +74,7 @@ risk: high
 ### Каталог кадров v2
 
 - **E01-REQ-16 — Version byte:** WHEN `:protocol` encodes a frame, it shall write the schema version into byte 0 as major and minor nibbles.
-- **E01-REQ-17 — Ten types:** `protocol/SCHEMA-v2.md` shall define exactly ten frame types with the registry type bytes.
+- **E01-REQ-17 — Eleven types:** `protocol/SCHEMA-v2.md` shall define exactly eleven frame types with the registry type bytes (the ten v2.0 types plus `ride_session` `0x22`, ADR-015).
 - **E01-REQ-18 — Telemetry size:** `:protocol` shall encode every `telemetry` frame in exactly 20 bytes.
 - **E01-REQ-19 — Position size:** `:protocol` shall encode every `position` frame in exactly 20 bytes.
 - **E01-REQ-20 — Small frames:** `:protocol` shall cap `ack`, `hello`, `time_sync`, `media_command` and `ride_control` at 20 bytes.
@@ -190,10 +190,12 @@ risk: high
 - **E01-REQ-102 — Companion journal:** The companion shall write its own journal in the same `ts|event|key=value` format and rotation as the primary.
 - **E01-REQ-103 — One session id:** Both applications shall tag every journal line of one ride with the same `sessionId`.
 - **E01-REQ-104 (OKR-4) — First frame mark:** WHEN the first `telemetry` frame arrives, the companion shall write a `first_frame` mark for that `sessionId`.
+- **E01-REQ-108 — Ride session announcement:** WHEN a ride session starts or a live link returns mid-ride, the primary shall send `ride_session` carrying the current 64-bit `sessionId` before any telemetry.
+- **E01-REQ-109 — Companion adopts the session id:** WHEN the companion receives `ride_session`, it shall tag every ride journal line with that 64-bit `sessionId` and never derive one itself.
 
 ## Story Coverage Matrix
 
-Девять историй плюс протокольная миграция `e01-s10-protocol-v2`, порядок сборки — порядок строк. Каждая история закрывает свой срез требований и не повторяет чужой: `covers` в [tickets.toml](tickets/tickets.toml) перечисляет те же номера поимённо, непокрытых требований нет. Старые редакции `e01-s04-pairing` и `e01-s05-link-session` заменены 2026-12-14 (OQ-14).
+Одиннадцать историй с протокольной миграцией `e01-s10-protocol-v2` и кадром `e01-s11-ride-session-frame`, порядок сборки — порядок строк. Каждая история закрывает свой срез требований и не повторяет чужой: `covers` в [tickets.toml](tickets/tickets.toml) перечисляет те же номера поимённо, непокрытых требований нет. Старые редакции `e01-s04-pairing` и `e01-s05-link-session` заменены 2026-12-14 (OQ-14).
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved | Gate / Level |
 | --- | --- | --- | --- | --- | --- |
@@ -206,18 +208,19 @@ risk: high
 | [e01-s06-onboarding](tickets/story-e01-s06-onboarding.md) | Онбординг доступа и явные состояния отказа; экран поездки достижим при любом отказе | E01-REQ-70..79, E01-REQ-81 | INV-5, INV-11 | — | OKR-4 / both |
 | [e01-s07-energy-envelope](tickets/story-e01-s07-energy-envelope.md) | Два foreground-сервиса с правильными типами, wakelock ≤ 10 с только на `primary`, экран батареи | E01-REQ-82..89 | E01-INV-4, E01-INV-1 | — | OKR-1 / both |
 | [e01-s08-telemetry-stream](tickets/story-e01-s08-telemetry-stream.md) | Поток `telemetry` и `position` 1 Гц, дубль после реконнекта, «Закончить поездку» в уведомлении и стоп потока | E01-REQ-63..69, E01-REQ-105..107 | INV-13, INV-5 | — | OKR-4 / both |
-| [e01-s09-journal-okr](tickets/story-e01-s09-journal-okr.md) | Журналы на обоих устройствах и замер `OKR-1`/`OKR-4` на одной выборке 20 поездок и 20 холодных стартов | E01-REQ-90..97, E01-REQ-102..104 | INV-7, INV-6, E01-INV-5 | OKR-1, OKR-4 (замер) | OKR-1 / both |
+| [e01-s11-ride-session-frame](tickets/story-e01-s11-ride-session-frame.md) | Кадр `ride_session` (`0x22`) в схеме v2.1: `primary` объявляет 64-битный `sessionId` поездки до первого `telemetry` и на каждом новом `Live`; реестр 11 типов, 18 golden-векторов | E01-REQ-17, E01-REQ-108 | INV-2, INV-20, E01-INV-3 | — | G2 / jvm |
+| [e01-s09-journal-okr](tickets/story-e01-s09-journal-okr.md) | Журналы на обоих устройствах и замер `OKR-1`/`OKR-4` на одной выборке 20 поездок и 20 холодных стартов | E01-REQ-90..97, E01-REQ-102..104, E01-REQ-109 | INV-7, INV-6, E01-INV-5 | OKR-1, OKR-4 (замер) | OKR-1 / both |
 
 ## Scope from the PRD
 
 Требования, которые эпик обязан закрыть (детализированы в `Requirements` выше как `E01-REQ-*` и `R37..R52`): R1 (пара запоминается и переподключение без действий), R2 (автопереподключение при разрыве), R3 (состояние связи и возраст последнего кадра), R4 (кадры не реже 1 Гц), R5 (кадр телеметрии ≤ 20 байт), R7 (`primary` останавливает поток по концу поездки), R37..R52 (системное сопряжение и автоподключение).
 
-Решения и ограничения, на которые эпик опирается: OQ-14 и INV-20 (единственная церемония — системный bond Android; PIN, окно и счётчик попыток отменены 2026-12-14, OQ-9 и A-1 отменены), A-2 (одна пара и один велосипед на сессию), A-4 (кадр ≤ 20 байт под MTU по умолчанию), OQ-12 и C-1 (исключение из оптимизации батареи только переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, без `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), OQ-6 и INV-11 (`minSdk` 26 / 29), C-3 и AGENTS.md (доступ к уведомлениям — special access, `requestPermissions` для него не существует), AD-5 и решение 2026-12-14 (схема major 2, десять типов, `SCHEMA-v2.md`).
+Решения и ограничения, на которые эпик опирается: OQ-14 и INV-20 (единственная церемония — системный bond Android; PIN, окно и счётчик попыток отменены 2026-12-14, OQ-9 и A-1 отменены), A-2 (одна пара и один велосипед на сессию), A-4 (кадр ≤ 20 байт под MTU по умолчанию), OQ-12 и C-1 (исключение из оптимизации батареи только переходом в `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, без `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), OQ-6 и INV-11 (`minSdk` 26 / 29), C-3 и AGENTS.md (доступ к уведомлениям — special access, `requestPermissions` для него не существует), AD-5 и решение 2026-12-14 (схема major 2, десять типов, `SCHEMA-v2.md`), ADR-015 от 2026-12-16 (v2.1: одиннадцатый тип `ride_session`, 18 векторов, `hello` 2.0..2.1).
 
 ## Done when
 
 - G1: `gradlew.bat assembleDebug`, `gradlew.bat test` и `gradlew.bat lint` зелёные, сборка только через wrapper (ADR-002).
-- G2: `:protocol:test` проходит 17 обязательных golden-векторов схемы major 2 (десять типов, первый байт `0x20`), round-trip и границы длин, включая неизвестный тип и неизвестную версию; `SCHEMA-v2.md` — канонический реестр (ADR-003, ADR-004, ADR-005).
+- G2: `:protocol:test` проходит 18 обязательных golden-векторов схемы major 2 (17 v2.0 с первым байтом `0x20` плюс `ride_session` v2.1 с `0x21`), реестр из одиннадцати типов, round-trip и границы длин, включая неизвестный тип и неизвестную версию; `SCHEMA-v2.md` — канонический реестр v2.1 (ADR-003, ADR-004, ADR-005, ADR-015).
 - G3: на двух устройствах до bond запись в характеристики кадров и подписка `CCCD` отклоняются ОС, после bond принимаются; «Подключиться» на `primary` находит руль и показывает имя и адрес, тап открывает системный диалог passkey на обоих; приложенческого экрана с PIN нет; чужой адрес или `hello` с чужим `deviceId` даёт `ack(5 peer-identity-mismatch)`; повторное подключение после перезагрузки — без диалогов (ADR-006, INV-12, INV-20).
 - OKR-4 «Passable» 8 с и хотя бы «Good» 4 с на 20 холодных стартах стенда A-8; OKR-1 ≥ 80% поездок без ручного переподключения по журналу сессии; выборка одна — 20 поездок и 20 холодных стартов (AD-10, AD-14).
 - R3, R4 и R7 подтверждены журналом: состояние связи и возраст кадра видны, `telemetry` приходит не реже 1 Гц на 30-минутной поездке, а «Закончить поездку» из уведомления `primary` останавливает поток и закрывает `sessionId` в обоих журналах.
@@ -276,3 +279,4 @@ risk: high
 - Assumption: контракт `prd-epic` в `companions:` остаётся в редакции 2026-12-10 и описывает отменённую PIN-церемонию; этим проходом он не переписан и требует re-derive до следующего refine. Эпик сейчас читает PRD `R37..R52` и ADR-006 редакции 2026-12-14.
 - Decision: 2026-12-10 — порядок трёх историй изменён относительно нумерации контракта: `e01-s06-onboarding` → `e01-s07-energy-envelope` → `e01-s08-telemetry-stream`. Причина — зависимость, а не вкус: «Закончить поездку» живёт в уведомлении foreground-сервиса (`E01-REQ-105..107`), тип сервиса и бюджет wakelock объявляет энергоконверт (`E01-REQ-82..89`), а экран батареи — шаг онбординга (`E01-REQ-87`). Срезы остались те же три, изменилось только их место в цепочке.
 - Status: 2026-12-10 — истории нарезаны и подробно расписаны, ни одна не начата; план-файла у эпика нет, поэтому поле `status` не заводится и `refined: true` остаётся.
+- Decision: 2026-12-16 — вопрос источника общего per-ride `sessionId` после удаления `pair_proof` решён ADR-015: `primary` генерирует случайный 64-битный `sessionId` на старте поездки и объявляет его новым CONTROL-кадром `ride_session` (`0x22`, схема v2.1, 12 байт) до первого `telemetry` и перед дублем на каждом новом `Live`; `companion` принимает его для журнала и никогда не выводит сам. Следствие: `E01-REQ-17` расширено до одиннадцати типов, добавлены `E01-REQ-108/109`, G2 — 18 векторов, `hello` объявляет диапазон 2.0..2.1; новая история `e01-s11-ride-session-frame` (id 14) строится до `e01-s09-journal-okr`, которая теперь ждёт её (`after: [7, 8, 14]`, `covers` включает `E01-REQ-109`).
