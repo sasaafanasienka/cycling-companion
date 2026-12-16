@@ -212,5 +212,7 @@ class ResidentSeamTest {
         override val telemetry: Flow<TelemetryFrame> = emptyFlow()
 
         override val link: StateFlow<LinkSnapshot> = MutableStateFlow(LinkSnapshot(hasLink = true))
+
+        override val rideEnded: Flow<Unit> = emptyFlow()
     }
 }

@@ -129,10 +129,17 @@ object StatusRailRules {
         else -> null
     }
 
+    /**
+     * Значения stale, только если кадр уже был и последнему применённому кадру
+     * исполняется 3 с (INV-8, E02-REQ-101). `null` — кадра ещё не было, поэтому
+     * прочерк «—» никогда не становится stale (E02-REQ-159).
+     */
+    fun valuesStale(frameAgeMillis: Long?): Boolean =
+        frameAgeMillis != null && frameAgeMillis >= FRAME_AGE_FROM_MS
+
     fun linkIndicator(frameAgeMillis: Long?, hasLink: Boolean): LinkIndicator = when {
         !hasLink -> LinkIndicator.NoLink
-        frameAgeMillis == null -> LinkIndicator.Live
-        frameAgeMillis >= FRAME_AGE_FROM_MS -> LinkIndicator.Stale
+        valuesStale(frameAgeMillis) -> LinkIndicator.Stale
         else -> LinkIndicator.Live
     }
 

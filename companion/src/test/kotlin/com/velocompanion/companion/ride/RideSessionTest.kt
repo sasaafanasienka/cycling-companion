@@ -341,9 +341,304 @@ class RideSessionTest {
         assertEquals(48, MapBand.fadeHeightDp(session.state.value.highContrast))
     }
 
-    private fun TestScope.newSession(frames: TestFrameSource): RideSession =
+    @Test
+    fun `values go stale at exactly three seconds and keep the last value`() = runTest {
+        val frames = TestFrameSource()
+        val clock = FakeMonotonicClock(0L)
+        val session = newSession(frames, clock)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        assertFalse(session.state.value.stale)
+        assertNull(session.state.value.rail.chip)
+
+        // 2.9 s: nothing is stale yet.
+        clock.now = 2_900L
+        advanceTimeBy(1_000L)
+        runCurrent()
+        var state = session.state.value
+        assertFalse(state.stale, "at 2.9 s values are not stale")
+        assertNull(state.rail.chip)
+        assertEquals(LinkIndicator.Live, state.rail.link)
+        assertEquals(SpeedValue.Digits(37), state.speed)
+
+        // 3.0 s: every displayed value is stale, the last value stays in place.
+        clock.now = 3_000L
+        advanceTimeBy(1_000L)
+        runCurrent()
+        state = session.state.value
+        assertTrue(state.stale, "at 3.0 s values are stale")
+        assertEquals(LinkIndicator.Stale, state.rail.link)
+        assertEquals(RailChip.Stale(3), state.rail.chip, "chip is the word, not colour only")
+        assertEquals(3, state.rail.frameAgeSeconds)
+        assertEquals(32, state.rail.heightDp, "the chip does not grow the rail")
+        assertEquals(SpeedValue.Digits(37), state.speed, "last speed is kept")
+        assertEquals(4_320_000L, state.metrics.elapsedMillis, "last time is kept")
+        assertEquals(24_800.0, state.metrics.distanceMeters, "last distance is kept")
+        assertEquals(SpeedStage.A, state.stage, "stale does not change the stage")
+    }
+
+    @Test
+    fun `the first fresh frame clears every stale mark`() = runTest {
+        val frames = TestFrameSource()
+        val clock = FakeMonotonicClock(0L)
+        val session = newSession(frames, clock)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        clock.now = 3_000L
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertTrue(session.state.value.stale)
+        assertEquals(RailChip.Stale(3), session.state.value.rail.chip)
+
+        clock.now = 3_500L
+        frames.emit(TelemetryFrame(24, 25_000.0, 4_321_000, 0))
+        runCurrent()
+        val state = session.state.value
+        assertFalse(state.stale, "fresh frame clears the stale mark")
+        assertNull(state.rail.chip, "the chip is gone")
+        assertEquals(LinkIndicator.Live, state.rail.link)
+        assertNull(state.rail.frameAgeSeconds)
+        assertEquals(SpeedValue.Digits(24), state.speed)
+        assertEquals(SpeedStage.A, state.stage, "stage and value size do not change")
+        assertEquals(4_321_000L, state.metrics.elapsedMillis)
+        assertEquals(25_000.0, state.metrics.distanceMeters)
+    }
+
+    @Test
+    fun `stale does not change the speed stage under a full-size card`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Notification, source = ResidentSource.NotificationPipeline),
+            ),
+        )
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+        assertEquals(SpeedStage.B, session.state.value.stage)
+        assertFalse(session.state.value.stale)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        val state = session.state.value
+        assertTrue(state.stale)
+        assertEquals(SpeedStage.B, state.stage, "stale does not change the stage")
+        assertEquals(SizeClass.FullSize, state.painted.resident.sizeClass)
+        assertEquals(RailChip.Stale(3), state.rail.chip)
+        assertEquals(32, state.rail.heightDp)
+        assertEquals(37, (state.speed as SpeedValue.Digits).kmh)
+    }
+
+    @Test
+    fun `a link drop keeps the layout interactive without a blocking state`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        frames.setLink(hasLink = false)
+        runCurrent()
+        var state = session.state.value
+        assertEquals(LinkIndicator.NoLink, state.rail.link)
+        assertTrue(state.rail.expanded, "the rail expands on a dropped link")
+        assertFalse(state.stale)
+        assertEquals(SpeedValue.Digits(37), state.speed, "drop keeps the displayed values")
+        assertEquals(ResidentKind.Metrics, state.resident.kind)
+
+        // The ride layout still accepts interactions while the link is down.
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Notification, source = ResidentSource.NotificationPipeline),
+            ),
+        )
+        advanceTimeBy(VeloTimings.CARD_EXIT_MS.toLong())
+        runCurrent()
+        assertEquals(SpeedStage.B, session.state.value.stage, "stage still reacts to a resident")
+        assertTrue(session.dismiss(ResidentKind.Notification, DismissReason.TimerExpired))
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+        state = session.state.value
+        assertEquals(ResidentKind.Metrics, state.resident.kind)
+        assertEquals(SpeedStage.A, state.stage)
+        assertEquals(LinkIndicator.NoLink, state.rail.link)
+    }
+
+    @Test
+    fun `values go stale while the link is down and the chip still shows`() = runTest {
+        val frames = TestFrameSource()
+        val clock = FakeMonotonicClock(0L)
+        val session = newSession(frames, clock)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        frames.setLink(hasLink = false)
+        runCurrent()
+        assertFalse(session.state.value.stale)
+
+        clock.now = 3_000L
+        advanceTimeBy(1_000L)
+        runCurrent()
+        val state = session.state.value
+        assertTrue(state.stale)
+        assertEquals(LinkIndicator.NoLink, state.rail.link, "the dot stays red for no link")
+        assertTrue(state.rail.expanded)
+        assertEquals(72, state.rail.heightDp)
+        assertEquals(RailChip.Stale(3), state.rail.chip, "values still carry the stale word")
+        assertEquals(SpeedValue.Digits(37), state.speed)
+        assertEquals(4_320_000L, state.metrics.elapsedMillis)
+        assertEquals(24_800.0, state.metrics.distanceMeters)
+    }
+
+    @Test
+    fun `values go stale exactly three seconds after a frame off the tick phase`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        // The frame lands halfway through the 1 Hz ticker's first second.
+        advanceTimeBy(500L)
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        assertFalse(session.state.value.stale)
+
+        // 2.9 s after the frame: the 1 Hz ticker has published, still live.
+        advanceTimeBy(2_999L)
+        runCurrent()
+        assertFalse(session.state.value.stale, "at 2.999 s values are not stale")
+        assertNull(session.state.value.rail.chip)
+
+        // 3.0 s after the frame: the deadline fires even though no ticker tick lands here.
+        advanceTimeBy(1L)
+        runCurrent()
+        val state = session.state.value
+        assertTrue(state.stale, "at exactly 3.0 s the values are stale")
+        assertEquals(RailChip.Stale(3), state.rail.chip)
+        assertEquals(3, state.rail.frameAgeSeconds)
+        assertEquals(SpeedValue.Digits(37), state.speed)
+    }
+
+    @Test
+    fun `ride end clears every live value and keeps stage A and the metrics row`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Notification, source = ResidentSource.NotificationPipeline),
+            ),
+        )
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+        assertEquals(SpeedStage.B, session.state.value.stage)
+        assertEquals(SizeClass.FullSize, session.state.value.painted.resident.sizeClass)
+
+        frames.endRide()
+        runCurrent()
+        var state = session.state.value
+        assertEquals(SpeedValue.Digits(0), state.speed)
+        assertEquals("0", RideFormat.speed(0))
+        assertEquals(0L, state.metrics.elapsedMillis)
+        assertEquals("0:00", RideFormat.elapsed(state.metrics.elapsedMillis ?: -1L))
+        assertEquals(0.0, state.metrics.distanceMeters)
+        assertEquals("0,0 км", RideFormat.distance(state.metrics.distanceMeters ?: -1.0))
+        assertEquals(0.0, state.metrics.averageKmh)
+        assertEquals("0,0 км/ч", RideFormat.average(state.metrics.averageKmh ?: -1.0))
+        assertEquals(SpeedStage.A, state.stage, "ride end keeps stage A")
+        assertEquals(ResidentKind.Metrics, state.resident.kind, "previous ride is hidden")
+        assertEquals(SizeClass.Inline, state.painted.resident.sizeClass, "the metrics row stays")
+        assertFalse(state.stale)
+        assertNull(state.rail.chip)
+        assertNull(state.rail.frameAgeSeconds)
+        assertEquals(LinkIndicator.Live, state.rail.link)
+        assertEquals(32, state.rail.heightDp)
+
+        advanceTimeBy(10_000L)
+        runCurrent()
+        state = session.state.value
+        assertFalse(state.stale, "an ended ride is never marked stale afterwards")
+        assertNull(state.rail.chip)
+        assertEquals(SpeedValue.Digits(0), state.speed)
+        assertEquals(0L, state.metrics.elapsedMillis)
+        assertEquals(0.0, state.metrics.distanceMeters)
+    }
+
+    @Test
+    fun `ride end inside the three second window stops stale marking`() = runTest {
+        val frames = TestFrameSource()
+        val clock = FakeMonotonicClock(0L)
+        val session = newSession(frames, clock)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        clock.now = 1_000L
+        assertFalse(session.state.value.stale)
+        frames.endRide()
+        runCurrent()
+        assertEquals(SpeedValue.Digits(0), session.state.value.speed)
+        assertFalse(session.state.value.stale)
+
+        // Well past the 3 s window: still zeros, no stale marks.
+        clock.now = 5_000L
+        advanceTimeBy(1_000L)
+        runCurrent()
+        val state = session.state.value
+        assertFalse(state.stale)
+        assertNull(state.rail.chip)
+        assertNull(state.rail.frameAgeSeconds)
+        assertEquals(SpeedValue.Digits(0), state.speed)
+        assertEquals(0L, state.metrics.elapsedMillis)
+        assertEquals(0.0, state.metrics.distanceMeters)
+    }
+
+    @Test
+    fun `before the first frame the dash never becomes stale`() = runTest {
+        val frames = TestFrameSource()
+        val clock = FakeMonotonicClock(0L)
+        val session = newSession(frames, clock)
+        session.start(backgroundScope)
+        runCurrent()
+
+        clock.now = 10_000L
+        advanceTimeBy(3_000L)
+        runCurrent()
+        val state = session.state.value
+        assertEquals(SpeedValue.NoData, state.speed)
+        assertNull(state.metrics.elapsedMillis)
+        assertNull(state.metrics.distanceMeters)
+        assertFalse(state.stale, "a value that was never live cannot be stale")
+        assertNull(state.rail.chip)
+        assertEquals(LinkIndicator.Live, state.rail.link)
+        assertNull(state.rail.frameAgeSeconds)
+    }
+
+    private fun TestScope.newSession(
+        frames: TestFrameSource,
+        clock: MonotonicClock = VirtualClock(testScheduler),
+    ): RideSession =
         RideSession(
-            clock = VirtualClock(testScheduler),
+            clock = clock,
             frames = frames,
             wallClock = { "14:32" },
         )
@@ -394,8 +689,20 @@ class RideSessionTest {
 
         override val telemetry: Flow<TelemetryFrame> = _telemetry
 
+        private val _rideEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        override val rideEnded: Flow<Unit> = _rideEnded
+
         fun emit(frame: TelemetryFrame) {
             _telemetry.tryEmit(frame)
+        }
+
+        fun endRide() {
+            _rideEnded.tryEmit(Unit)
+        }
+
+        fun setLink(hasLink: Boolean) {
+            _link.value = _link.value.copy(hasLink = hasLink)
         }
     }
 }

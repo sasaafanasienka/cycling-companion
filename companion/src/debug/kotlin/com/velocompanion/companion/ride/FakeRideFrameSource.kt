@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 
 /**
@@ -40,6 +41,9 @@ class FakeRideFrameSource(
     )
 
     override val link: StateFlow<LinkSnapshot> = _link.asStateFlow()
+
+    /** Фейк кадров не шлёт `ride_control(end)`: конец проверяется на живом пути. */
+    override val rideEnded: Flow<Unit> = emptyFlow()
 
     override val telemetry: Flow<TelemetryFrame> = flow {
         delay(firstFrameDelayMillis)

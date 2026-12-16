@@ -150,6 +150,10 @@ class VeloTokensTest {
         assertEquals(56, VeloDimens.MEDIA_STRIP_DP)
         assertEquals(12, VeloDimens.MEDIA_STRIP_GAP_DP)
         assertEquals(68, VeloDimens.METRICS_RAISE_WITH_STRIP_DP)
+        assertEquals(2, VeloDimens.STALE_HATCH_RULE_DP)
+        assertEquals(8, VeloDimens.STALE_HATCH_PERIOD_DP)
+        assertEquals(4, VeloDimens.STALE_HATCH_PAINTED_DP)
+        assertEquals(45, VeloDimens.STALE_HATCH_ANGLE_DEG)
     }
 
     @Test

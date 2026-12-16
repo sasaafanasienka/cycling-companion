@@ -48,6 +48,12 @@ data class RideUiState(
     val stage: SpeedStage = SpeedStage.A,
     val rail: StatusRailState = StatusRailState(),
     val metrics: RideMetrics = RideMetrics(),
+    /**
+     * Все показанные значения поездки помечены stale: после последнего
+     * применённого кадра прошло 3 с (INV-8, E02-REQ-101). Снимается первым
+     * свежим кадром и концом поездки; на прочерке «—» не появляется.
+     */
+    val stale: Boolean = false,
     val resident: Resident = Resident.Metrics,
     val phase: StagePhase = StagePhase.Steady(Resident.Metrics),
     val map: MapBandState = MapBandState(),
