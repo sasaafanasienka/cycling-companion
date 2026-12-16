@@ -8,7 +8,7 @@ okrs: ["OKR-2", "OKR-3", "OKR-4"]
 invariants: ["INV-4", "INV-5", "INV-8", "INV-9", "INV-10", "INV-13", "INV-14", "INV-18", "INV-19", "E02-INV-1", "E02-INV-2", "E02-INV-3", "E02-INV-4", "E02-INV-5"]
 sources: ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "AGENTS.md"]
 companions: ["_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md"]
-after: []
+after: ["epic-e01-link-and-session"]
 refined: true
 risk: medium
 ---
@@ -352,4 +352,4 @@ risk: medium
 - Decision: 2026-12-11 — E02-OQ-3 закрыт: знаки скорости не обрезаются никогда; ужимание до 60sp, затем геометрия ступени B на 60sp (E02-REQ-25, E02-REQ-157, E02-REQ-158, E02-INV-2).
 - Open questions закрыты: три решения владельца внесены в контракт, раздел открытых вопросов больше не содержит вопросов.
 - Assumption: E02-AS-5 — физического стенда нет, поэтому `G4`, `G5`, `G10` и `OKR-2` остаются открытыми, а истории проверяются на JVM и эмуляторе.
-- Decision: 2026-12-16 — владелец попросил запустить оставшиеся истории E02 до завершения E01: нужные E02 кадры v1, живая связка и телеметрия уже собраны, поэтому эпик-гейт `epic-e01-link-and-session` снят; s05–s07 стартуют, а s08 ждёт журнал сессии E01 story 9 отдельной строкой `after` (`1.9`). E01 1.7, 1.10 и 1.9 остаются в своём бэклоге.
+- Decision: 2026-12-16 (исправлено) — владелец уточнил, что просил E02, будучи уверен в завершённости E01; на деле в E01 остались 1.10 (схема v2), 1.7 (энергия) и 1.9 (журналы, после 1.7). Поэтому эпик-гейт `epic-e01-link-and-session` восстановлен: сначала добираем E01 (1.10 → 1.7 → 1.9), затем оставшиеся s06–s08 E02. Уже начатая s05 доведена и влита (PR #34) как исключение; s08 после снятия гейта снова ждёт журнал E01 story 9 через гейт эпика.
