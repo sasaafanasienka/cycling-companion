@@ -51,6 +51,11 @@
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
 
+    <!-- Батарея (E01-REQ-87/89): шаг онбординга, только системный экран и текст. -->
+    <string name="battery_title">Батарея</string>
+    <string name="battery_text">Чтобы поездка не обрывалась в фоне, откройте настройки батареи и разрешите приложению работать без ограничений. На Xiaomi, Huawei и Samsung этот пункт может называться «Работа в фоне» или «Автозапуск» — приложение только показывает, где искать, и само настройки не меняет.</string>
+    <string name="action_open_battery_settings">Открыть настройки батареи</string>
+
     <!-- Поездка (E01 s08): минимальный FGS с действием «Закончить поездку». -->
     <string name="notification_channel_ride">Поездка</string>
     <string name="notification_ride_title">Велокомпаньон: поездка идёт</string>

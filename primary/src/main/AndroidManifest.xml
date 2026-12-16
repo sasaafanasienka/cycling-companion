@@ -45,6 +45,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- E01-REQ-85: PARTIAL wake lock <= 10 s around the identity section only. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="false"
@@ -64,10 +66,10 @@
         </activity>
 
         <!--
-          Минимальный FGS поездки (s08, E01-REQ-105/106). Полный энергоконверт
-          (wakelock'и, второй сервис, батарейный онбординг) — история 7.
+          Единственный FGS поездки (s08, E01-REQ-82/88/105/106, ADR-010).
           Тип объявлен заранее, как требует платформа с API 34; без разрешения
-          на локацию сервис стартует только как connectedDevice.
+          на локацию сервис стартует только как connectedDevice. Тип синхронизации и
+          остальные запрещённые типы не объявляются.
         -->
         <service
             android:name=".app.RideSessionService"

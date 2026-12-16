@@ -408,6 +408,20 @@ class PrimaryPairingScreenTest {
         assertNull(state.diagnostics.recordedAddress)
     }
 
+    @Test
+    fun `the battery step opens only the system battery settings screen`() {
+        val state = ready()
+
+        assertEquals(
+            PairingAction.OpenSystemScreen(PairingSystemScreen.BatteryOptimization),
+            state.batteryAction,
+        )
+        assertEquals(
+            "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+            (state.batteryAction as PairingAction.OpenSystemScreen).screen.action,
+        )
+    }
+
     private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =
         LinkStartResult.Refused(cause, code)
 

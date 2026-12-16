@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.edit
@@ -35,10 +36,11 @@ class AndroidPlatformCapabilities(context: Context) : PlatformCapabilities {
     override val supportsLeAdvertising: Boolean get() = adapterSupportsAdvertising()
 
     /**
-     * `companion` не показывает уведомлений в этой истории: зона уведомлений —
-     * E04, а foreground-сервис приходит с s07. Спрашивать нечего.
+     * API 33+: без `POST_NOTIFICATIONS` ongoing-уведомление сервиса связи
+     * останется невидимым (E01-REQ-88). Сам сервис при отказе продолжает жить.
      */
-    override val requiresNotificationPermission: Boolean = false
+    override val requiresNotificationPermission: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /**
      * Порог `companion` — API 26 (INV-11, `minSdk` манифеста).
@@ -101,6 +103,18 @@ class AndroidPermissionGateway(
         context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
     }
 }
+
+/**
+ * The one place `companion` decides whether a foreground-service type is
+ * available: API 29+ passes `connectedDevice`, API 26–28 passes 0 and
+ * `ServiceCompat` falls back to the untyped `startForeground` (ADR-011).
+ */
+fun connectedDeviceForegroundServiceType(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+    } else {
+        0
+    }
 
 /** Монотонные часы: таймаут `ack` в 500 мс не зависит от перевода часов. */
 object SystemMonotonicClock : MonotonicClock {

@@ -167,6 +167,13 @@ enum class PairingSystemScreen(val action: String) {
 
     /** `BluetoothAdapter.ACTION_REQUEST_ENABLE`. */
     EnableBluetooth("android.bluetooth.adapter.action.REQUEST_ENABLE"),
+
+    /**
+     * `Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`: the rider opens
+     * the system screen themselves (E01-REQ-87/89). The restricted request
+     * permission and action are never declared or called (E01-INV-4).
+     */
+    BatteryOptimization("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS"),
 }
 
 /** What a button does. */
@@ -302,6 +309,14 @@ sealed interface PairingScreenState {
         val identityInProgress: Boolean = false,
         /** Seconds of the identity check, or `null` when it is not running. */
         val identitySeconds: Long? = null,
+        /**
+         * The terminal battery step: only opens the system screen and explains
+         * vendor settings as text (E01-REQ-87/89); it never blocks pairing or
+         * the ride screen.
+         */
+        val batteryAction: PairingAction = PairingAction.OpenSystemScreen(
+            PairingSystemScreen.BatteryOptimization,
+        ),
     ) : PairingScreenState
 }
 

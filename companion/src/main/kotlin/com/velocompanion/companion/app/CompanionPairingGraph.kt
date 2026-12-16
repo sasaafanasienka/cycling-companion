@@ -59,8 +59,9 @@ import kotlinx.coroutines.launch
  *
  * It assembles exactly what this flow needs: the pairing client, the GATT client
  * in [LinkSlot], the one [LinkEventLog] both of them write to, and the platform
- * implementations. The ride session (E02), the map (E03) and the foreground
- * service (s07) are not here.
+ * implementations. The ride session (E02), the map (E03) and the energy-envelope
+ * foreground service (s07, [CompanionLinkService]) live beside it, driven by the
+ * same link facts.
  *
  * The stream is one-way and serialised: `transport.incoming` → [PairingClient] →
  * answers into one outbound channel → a single sender → `transport.send`. One
@@ -143,6 +144,10 @@ class CompanionPairingGraph(context: Context) {
     private var foregroundListener: ((Boolean) -> Unit)? = null
     private var bluetoothReceiverRegistered: Boolean = false
 
+    /** Последнее состояние, уже отправленное в ongoing-уведомление сервиса связи. */
+    private var lastNotificationState: CompanionNotificationState? = null
+    private var notificationServiceStarted: Boolean = false
+
     private var watchJob: Job? = null
     private var senderJob: Job? = null
     private var identityTickerJob: Job? = null
@@ -194,6 +199,7 @@ class CompanionPairingGraph(context: Context) {
         if (started) return
         started = true
         startSender()
+        refreshNotification(force = true)
         refreshPlatformStatus()
         registerBluetoothReceiver()
         observeForeground()
@@ -205,6 +211,7 @@ class CompanionPairingGraph(context: Context) {
     fun refresh() {
         refreshPlatformStatus()
         linkSlot.link?.let { link -> _linkStage.value = link.state.value }
+        refreshNotification(force = true)
         tickAuto(clock.nowMillis())
     }
 
@@ -373,6 +380,7 @@ class CompanionPairingGraph(context: Context) {
     fun stop() {
         started = false
         CompanionRideRuntime.feed.onLinkDown()
+        CompanionLinkService.stop(appContext)
         autoJob?.cancel()
         autoJob = null
         unregisterBluetoothReceiver()
@@ -393,6 +401,34 @@ class CompanionPairingGraph(context: Context) {
             permissions = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT)),
             bluetooth = bluetooth.status(),
         )
+    }
+
+    /**
+     * Keep the one ongoing service notification in step with the link and the
+     * primary battery. The service starts only once the BLE permissions are
+     * granted: on API 34+ a `connectedDevice` FGS is refused without them, and
+     * onboarding refreshes this state right after the rider grants access.
+     */
+    @Synchronized
+    private fun refreshNotification(force: Boolean = false) {
+        val stopped = _auto.value.phase is AutoConnectPhase.Stopped
+        if (permissions.bleAccess(BLE_ACCESS) !is PermissionState.Granted || stopped) {
+            lastNotificationState = null
+            if (notificationServiceStarted) {
+                notificationServiceStarted = false
+                CompanionLinkService.stop(appContext)
+            }
+            return
+        }
+        val link = CompanionRideRuntime.feed.link.value
+        val next = CompanionNotificationState(
+            hasLink = link.hasLink,
+            primaryBatteryPercent = link.primaryBattery,
+        )
+        if (!force && next == lastNotificationState) return
+        lastNotificationState = next
+        notificationServiceStarted = true
+        CompanionLinkService.update(appContext, next)
     }
 
     private fun startSender() {
@@ -556,6 +592,7 @@ class CompanionPairingGraph(context: Context) {
                         is LinkState.Live -> {
                             sawLive = true
                             CompanionRideRuntime.feed.onLinkUp()
+                            refreshNotification(force = true)
                             _bond.value = PeerBond.BONDED
                             val now = clock.nowMillis()
                             enqueue(client.onLinkLive(now))
@@ -571,6 +608,7 @@ class CompanionPairingGraph(context: Context) {
                             val wasLive = sawLive
                             sawLive = false
                             CompanionRideRuntime.feed.onLinkDown()
+                            refreshNotification(force = true)
                             subscriptionRetry.onLinkLost()
                             client.onLinkLost()
                             _peer.value = null
@@ -590,6 +628,7 @@ class CompanionPairingGraph(context: Context) {
 
                         is LinkState.Closed -> {
                             CompanionRideRuntime.feed.onLinkDown()
+                            refreshNotification(force = true)
                             releaseLink(link)
                         }
                         else -> Unit
@@ -599,6 +638,7 @@ class CompanionPairingGraph(context: Context) {
             launch {
                 link.incoming.collect { frame ->
                     CompanionRideRuntime.feed.onFrame(frame)
+                    refreshNotification()
                     enqueue(client.onFrame(frame, clock.nowMillis()))
                     val payload = frame.payload
                     if (payload is RideControlPayload) {
@@ -712,9 +752,14 @@ class CompanionPairingGraph(context: Context) {
 
     private fun tickAuto(nowMillis: Long) {
         if (!started) return
+        var stoppedChanged = false
         synchronized(autoLock) {
+            val before = _auto.value.phase is AutoConnectPhase.Stopped
             tickAutoLocked(nowMillis)
+            val after = _auto.value.phase is AutoConnectPhase.Stopped
+            stoppedChanged = before != after
         }
+        if (stoppedChanged) refreshNotification(force = true)
     }
 
     /**

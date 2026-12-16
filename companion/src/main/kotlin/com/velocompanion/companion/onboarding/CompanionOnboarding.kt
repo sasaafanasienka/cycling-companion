@@ -225,6 +225,13 @@ enum class SystemScreen(val action: String) {
 
     /** `BluetoothAdapter.ACTION_REQUEST_ENABLE`: the system enable request. */
     EnableBluetooth("android.bluetooth.adapter.action.REQUEST_ENABLE"),
+
+    /**
+     * `Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`: the system screen
+     * where the rider allows background work themselves (E01-REQ-87/89). The app
+     * never calls the restricted request action and never declares its permission.
+     */
+    BatteryOptimization("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS"),
 }
 
 /** What a button does; each value is one platform action. */
@@ -424,6 +431,14 @@ sealed interface CompanionOnboardingState {
         val autoConnectNotice: CompanionNotice? = null,
         /** `false` while auto-connect owns the link: the seven onboarding steps are hidden. */
         val showSteps: Boolean = true,
+        /**
+         * The terminal battery step: the rider opens the system battery settings
+         * themselves; the app only explains where vendor settings live
+         * (E01-REQ-87/89). It never blocks pairing or the ride screen.
+         */
+        val batteryAction: CompanionAction = CompanionAction.OpenSystemScreen(
+            SystemScreen.BatteryOptimization,
+        ),
     ) : CompanionOnboardingState
 }
 
@@ -449,9 +464,10 @@ sealed interface ConnectStep {
 /** API floor of `companion`: API 26 (E01-REQ-06, INV-11). */
 const val COMPANION_MIN_API: Int = 26
 
-/** Runtime permissions of step 1: scan and connect (E01-REQ-70). */
+/** Runtime permissions of step 1: scan, connect and (on 33+) notifications. */
 fun requiredPermissions(capabilities: PlatformCapabilities): List<String> =
-    RuntimePermissions.forBle(setOf(BleAccess.SCAN, BleAccess.CONNECT), capabilities)
+    RuntimePermissions.forBle(setOf(BleAccess.SCAN, BleAccess.CONNECT), capabilities) +
+        RuntimePermissions.forNotifications(capabilities)
 
 /** Builds the screen state from values; the single source of truth (R39..R50). */
 fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingState {

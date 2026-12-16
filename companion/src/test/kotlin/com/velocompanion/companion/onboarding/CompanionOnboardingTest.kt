@@ -526,6 +526,40 @@ class CompanionOnboardingTest {
         assertEquals(COMPANION_MIN_API, unsupported.minimumApi)
     }
 
+    @Test
+    fun `api 33 also asks for the ongoing notification permission`() {
+        val state = ready(
+            missing = listOf(RuntimePermissions.POST_NOTIFICATIONS),
+            capabilities = capabilities(requiresNotificationPermission = true),
+        )
+
+        assertEquals(CompanionStep.Permissions, state.current)
+        assertEquals(
+            CompanionAction.RequestPermissions(
+                listOf(
+                    RuntimePermissions.BLUETOOTH_SCAN,
+                    RuntimePermissions.BLUETOOTH_CONNECT,
+                    RuntimePermissions.POST_NOTIFICATIONS,
+                ),
+            ),
+            state.buttons.single().action,
+        )
+    }
+
+    @Test
+    fun `the battery step opens only the system battery settings screen`() {
+        val state = ready()
+
+        assertEquals(
+            CompanionAction.OpenSystemScreen(SystemScreen.BatteryOptimization),
+            state.batteryAction,
+        )
+        assertEquals(
+            "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+            (state.batteryAction as CompanionAction.OpenSystemScreen).screen.action,
+        )
+    }
+
     private fun step(
         state: CompanionOnboardingState.Ready,
         step: CompanionStep,

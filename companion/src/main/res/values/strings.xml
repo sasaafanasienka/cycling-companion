@@ -3,6 +3,18 @@
     <string name="app_name">Velocompanion companion</string>
     <string name="ride_open">Экран поездки</string>
 
+    <!-- Связь (E01-REQ-83/88, ADR-010): один FGS, ongoing-уведомление LOW. -->
+    <string name="notification_channel_companion">Связь с основным телефоном</string>
+    <string name="notification_companion_title">Велокомпаньон: связь</string>
+    <string name="notification_companion_connecting">Подключаемся к основному телефону…</string>
+    <string name="notification_companion_connected">Связь есть</string>
+    <string name="notification_companion_connected_battery">Связь есть · заряд основного: %1$d%%</string>
+
+    <!-- Батарея (E01-REQ-87/89): шаг онбординга, только системный экран и текст. -->
+    <string name="battery_title">Батарея</string>
+    <string name="battery_text">Чтобы связь не пропадала в фоне, откройте настройки батареи и разрешите приложению работать без ограничений. На Xiaomi, Huawei и Samsung этот пункт может называться «Работа в фоне» или «Автозапуск» — приложение только показывает, где искать, и само настройки не меняет.</string>
+    <string name="action_open_battery_settings">Открыть настройки батареи</string>
+
     <!-- Сопряжение (R39..R50): одно нажатие, системный bond, identity вместо PIN. -->
     <string name="onboarding_title">Сопряжение</string>
     <string name="onboarding_intro">Одно нажатие: приложение само спросит разрешения, включит Bluetooth и найдёт основной телефон. Код сопряжения показывает Android — своего кода у приложения нет.</string>

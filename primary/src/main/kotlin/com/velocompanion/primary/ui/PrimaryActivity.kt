@@ -266,6 +266,8 @@ class PrimaryActivity : ComponentActivity() {
             )
 
             PairingSystemScreen.EnableBluetooth -> Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            PairingSystemScreen.BatteryOptimization ->
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         }
         if (screen == PairingSystemScreen.EnableBluetooth) {
             bluetoothLauncher.launch(intent)
@@ -332,6 +334,7 @@ private fun PairingScreen(
                     searchingSeconds = state.searchingSeconds,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
+                BatteryStep(state.batteryAction, onAction)
             }
         }
 
@@ -519,6 +522,31 @@ private fun failureText(cause: LinkStartFailure): String = when (cause) {
     LinkStartFailure.START_FAILED -> stringResource(R.string.diag_cause_failed)
 }
 
+/**
+ * The onboarding battery step (E01-REQ-87/89).
+ *
+ * Vendor instructions are text only: the outlined button opens the system
+ * battery screen, while the app never changes optimisation settings itself and
+ * never declares the restricted battery permission (E01-INV-4).
+ */
+@Composable
+private fun BatteryStep(action: PairingAction, onAction: (PairingAction) -> Unit) {
+    val colors = LocalVeloColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp)) {
+        Text(
+            text = stringResource(R.string.battery_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Text(
+            text = stringResource(R.string.battery_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        ActionButton(PairingButton(action, primary = false), onAction)
+    }
+}
+
 /** Steps with numbers: the rider sees where they are and what comes next. */
 @Composable
 private fun StepsSection(steps: List<PairingStepView>) {
@@ -672,6 +700,7 @@ private fun actionLabel(action: PairingAction): Int = when (action) {
     is PairingAction.OpenSystemScreen -> when (action.screen) {
         PairingSystemScreen.AppSettings -> R.string.action_open_app_settings
         PairingSystemScreen.EnableBluetooth -> R.string.action_enable_bluetooth
+        PairingSystemScreen.BatteryOptimization -> R.string.action_open_battery_settings
     }
 }
 

@@ -17,6 +17,12 @@
       результатов, поэтому ACCESS_FINE_LOCATION объявлена до 30 включительно
       (E01-REQ-70, ADR-011). Запрос показывается онбордингом s06.
 
+      Один foreground-сервис связи (E01-REQ-83, ADR-010): тип `connectedDevice`,
+      без типа синхронизации, `location` и остальных типов. На API 34+ для него нужны
+      `FOREGROUND_SERVICE_CONNECTED_DEVICE` и runtime `BLUETOOTH_CONNECT`;
+      `POST_NOTIFICATIONS` (33+) только показывает ongoing-уведомление и не
+      останавливает сервис при отказе.
+
       `neverForLocation` у BLUETOOTH_SCAN — не украшение: без него система на
       API 31+ считает, что скан выводит местоположение, и требует
       ACCESS_FINE_LOCATION, которой на этих версиях нет (maxSdkVersion="30").
@@ -43,6 +49,9 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
         android:allowBackup="false"
@@ -72,6 +81,16 @@
             android:exported="false"
             android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity,DiscouragedApi" />
+
+        <!--
+          Один FGS связи (E01-REQ-83/88, ADR-010): тип `connectedDevice`,
+          ongoing-уведомление на канале `IMPORTANCE_LOW`, без типа синхронизации.
+          Сервис не exported: запускать его может только само приложение.
+        -->
+        <service
+            android:name=".app.CompanionLinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
 
 </manifest>
