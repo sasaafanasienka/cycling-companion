@@ -59,6 +59,65 @@ class JournalGoldenLineTest {
     }
 
     @Test
+    fun `new measurement events keep the v1 line layout`() {
+        val session = 0x8f14e45fceea167aUL
+        fun line(event: JournalEvent, mono: Long, metrics: List<JournalMetric>) = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = mono,
+            device = JournalDevice.COMPANION,
+            session = session,
+            event = event,
+            metrics = metrics,
+        )
+        val golden = mapOf(
+            JournalEvent.FIRST_DRAW to
+                "wall=2026-12-10T09:14:02.418Z|mono=815000|device=companion|session=8f14e45fceea167a|event=first_draw|sinceStart=1840|latencyMs=2000",
+            JournalEvent.DRAW to
+                "wall=2026-12-10T09:14:02.418Z|mono=815000|device=companion|session=8f14e45fceea167a|event=draw|sampleAt=813000|drawAt=815000|latencyMs=2000",
+            JournalEvent.STAGE to
+                "wall=2026-12-10T09:14:02.418Z|mono=816000|device=companion|session=8f14e45fceea167a|event=stage|from=A|to=B|resident=notification",
+            JournalEvent.SETTINGS to
+                "wall=2026-12-10T09:14:02.418Z|mono=817000|device=companion|session=8f14e45fceea167a|event=settings|key=brightness|value=40",
+            JournalEvent.OVERLAP to
+                "wall=2026-12-10T09:14:02.418Z|mono=818000|device=companion|session=8f14e45fceea167a|event=overlap|cardBottom=609|navTop=546|ratio=0.2692",
+        )
+        val metrics = listOf(
+            JournalEvent.FIRST_DRAW to listOf(JournalMetric("sinceStart", "1840"), JournalMetric("latencyMs", "2000")),
+            JournalEvent.DRAW to listOf(
+                JournalMetric("sampleAt", "813000"),
+                JournalMetric("drawAt", "815000"),
+                JournalMetric("latencyMs", "2000"),
+            ),
+            JournalEvent.STAGE to listOf(
+                JournalMetric("from", "A"),
+                JournalMetric("to", "B"),
+                JournalMetric("resident", "notification"),
+            ),
+            JournalEvent.SETTINGS to listOf(JournalMetric("key", "brightness"), JournalMetric("value", "40")),
+            JournalEvent.OVERLAP to listOf(
+                JournalMetric("cardBottom", "609"),
+                JournalMetric("navTop", "546"),
+                JournalMetric("ratio", "0.2692"),
+            ),
+        )
+        val mono = mapOf(
+            JournalEvent.FIRST_DRAW to 815_000L,
+            JournalEvent.DRAW to 815_000L,
+            JournalEvent.STAGE to 816_000L,
+            JournalEvent.SETTINGS to 817_000L,
+            JournalEvent.OVERLAP to 818_000L,
+        )
+        metrics.forEach { (event, eventMetrics) ->
+            val rendered = line(event, mono.getValue(event), eventMetrics)
+            assertEquals(golden.getValue(event), rendered)
+            val parsed = JournalFormat.parse(rendered)
+            assertEquals(rendered, parsed?.raw)
+            assertEquals(event.wire, parsed?.event)
+            assertEquals(eventMetrics, parsed?.metrics)
+        }
+    }
+
+    @Test
     fun `parse rejects malformed session and non-hex fields`() {
         assertNull(JournalFormat.parse("wall=x|mono=1|device=primary|session=7|event=ride_end"))
         assertNull(

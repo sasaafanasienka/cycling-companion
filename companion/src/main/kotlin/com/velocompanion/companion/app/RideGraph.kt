@@ -105,6 +105,21 @@ class RideGraph(
         session.refreshAccess()
     }
 
+    /** Кадр состояния дорисован Compose: журнал получает `draw`/`first_draw`. */
+    fun onDrawn() {
+        session.onDrawn()
+    }
+
+    /** Экран видим/погашен: пока погашен, состояние не публикуется и карта не перерисовывается. */
+    fun onScreenOn(on: Boolean) {
+        session.setScreenOn(on)
+    }
+
+    /** Покой карточки в координатах контента — для строки журнала `overlap`. */
+    fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
+        session.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
+    }
+
     fun start() {
         session.start(scope)
         if (demoStrip) {

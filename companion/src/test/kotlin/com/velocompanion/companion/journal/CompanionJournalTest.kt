@@ -228,6 +228,10 @@ class CompanionJournalTest {
             ),
         )
         feed.onFrame(telemetry(seq = 7))
+        journal.onDraw(sampledAtMillis = 60_000L, drawAtMillis = 61_000L)
+        journal.onStage("A", "B", "notification")
+        journal.onSettings("brightness", "40")
+        journal.onOverlap(609, 546, 234)
         feed.onFrame(rideControl(RideAction.END))
         journal.onLinkState("live")
         journal.onTimeSync(offsetMillis = 110, rttMillis = 12)
@@ -249,6 +253,8 @@ class CompanionJournalTest {
         val allowedKeys = setOf(
             "wall", "mono", "device", "session", "event", "sinceStart", "rtt", "offset",
             "cmdId", "gapMs", "count", "state", "reason",
+            "sampleAt", "drawAt", "latencyMs", "from", "to", "resident", "key", "value",
+            "cardBottom", "navTop", "ratio",
         )
         text.lines().filter { it.isNotBlank() }.forEach { line ->
             val parsed = assertNotNull(JournalFormat.parse(line))

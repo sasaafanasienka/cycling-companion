@@ -32,6 +32,11 @@ enum class JournalEvent(val wire: String) {
     MALFORMED("malformed"),
     UNKNOWN_EVENT("unknown_event"),
     FILTERED("filtered"),
+    DRAW("draw"),
+    FIRST_DRAW("first_draw"),
+    STAGE("stage"),
+    SETTINGS("settings"),
+    OVERLAP("overlap"),
 }
 
 /** Capture drop counters that have a journal line of their own. */

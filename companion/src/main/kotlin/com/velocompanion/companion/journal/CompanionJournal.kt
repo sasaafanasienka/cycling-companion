@@ -19,6 +19,7 @@ class CompanionJournal(
     /** Ids ever adopted in this process: a repeated `ride_session` is a no-op. */
     private val seenSessionIds: MutableSet<ULong> = mutableSetOf()
     private val firstFrameSessions: MutableSet<ULong> = mutableSetOf()
+    private val firstDrawSessions: MutableSet<ULong> = mutableSetOf()
     private val sessionDropCounts: MutableMap<String, Int> = mutableMapOf()
     private val outsideDropCounts: MutableMap<String, Int> = mutableMapOf()
 
@@ -84,6 +85,113 @@ class CompanionJournal(
             metrics = metrics,
             monoMillis = monoMillis,
         )
+    }
+
+    /**
+     * A frame's new values were drawn on the ride screen at [drawAtMillis]
+     * (companion monotonic clock); [sampledAtMillis] is the primary's
+     * `sampledAt`. The primary sample is converted to the companion clock with
+     * the latest completed `time_sync` offset (offset `0` before the first
+     * exchange) and one `draw` line is written per applied frame. The first
+     * draw of a session also writes `first_draw` immediately before it.
+     */
+    @Synchronized
+    fun onDraw(sampledAtMillis: Long, drawAtMillis: Long) {
+        val id = currentSessionId ?: return
+        val offset = lastOffsetMillis ?: 0L
+        val sampleAt = (sampledAtMillis - offset).coerceAtLeast(0L)
+        val latency = (drawAtMillis - sampleAt).coerceAtLeast(0L)
+        if (firstDrawSessions.add(id)) {
+            journal.record(
+                session = id,
+                event = JournalEvent.FIRST_DRAW,
+                metrics = buildList {
+                    addAll(sinceStart(drawAtMillis))
+                    add(JournalMetric("latencyMs", latency.toString()))
+                },
+                monoMillis = drawAtMillis,
+            )
+        }
+        journal.record(
+            session = id,
+            event = JournalEvent.DRAW,
+            metrics = listOf(
+                JournalMetric("sampleAt", sampleAt.toString()),
+                JournalMetric("drawAt", drawAtMillis.toString()),
+                JournalMetric("latencyMs", latency.toString()),
+            ),
+            monoMillis = drawAtMillis,
+        )
+    }
+
+    /** One speed-stage change; [resident] is the kind id drawn at the change. */
+    @Synchronized
+    fun onStage(
+        from: String,
+        to: String,
+        resident: String,
+        monoMillis: Long = clock.nowMillis(),
+    ) {
+        val id = currentSessionId ?: return
+        journal.record(
+            session = id,
+            event = JournalEvent.STAGE,
+            metrics = listOf(
+                JournalMetric("from", from),
+                JournalMetric("to", to),
+                JournalMetric("resident", resident),
+            ),
+            monoMillis = monoMillis,
+        )
+    }
+
+    /** One rider setting change; `value` is a fixed token or an integer. */
+    @Synchronized
+    fun onSettings(
+        key: String,
+        value: String,
+        monoMillis: Long = clock.nowMillis(),
+    ) {
+        val id = currentSessionId ?: return
+        journal.record(
+            session = id,
+            event = JournalEvent.SETTINGS,
+            metrics = listOf(
+                JournalMetric("key", key),
+                JournalMetric("value", value),
+            ),
+            monoMillis = monoMillis,
+        )
+    }
+
+    /** One resting card-overlap measurement, in dp from the content top. */
+    @Synchronized
+    fun onOverlap(
+        cardBottomDp: Int,
+        navTopDp: Int,
+        bandHeightDp: Int,
+        monoMillis: Long = clock.nowMillis(),
+    ) {
+        val id = currentSessionId ?: return
+        val overlap = (cardBottomDp - navTopDp).coerceAtLeast(0)
+        journal.record(
+            session = id,
+            event = JournalEvent.OVERLAP,
+            metrics = listOf(
+                JournalMetric("cardBottom", cardBottomDp.coerceAtLeast(0).toString()),
+                JournalMetric("navTop", navTopDp.coerceAtLeast(0).toString()),
+                JournalMetric("ratio", ratioToken(overlap, bandHeightDp)),
+            ),
+            monoMillis = monoMillis,
+        )
+    }
+
+    /** `ratio` as a four-decimal fixed token, floored to basis points. */
+    internal fun ratioToken(overlapDp: Int, bandHeightDp: Int): String {
+        if (bandHeightDp <= 0) return "0.0000"
+        val basisPoints = (overlapDp.coerceAtLeast(0).toLong() * 10_000L / bandHeightDp.toLong())
+            .coerceIn(0L, 10_000L)
+        return "${basisPoints / 10_000L}.${(basisPoints % 10_000L).toString().padStart(4, '0')}"
     }
 
     /** `ride_control(end)` arrived: close the open journal session with the same id. */

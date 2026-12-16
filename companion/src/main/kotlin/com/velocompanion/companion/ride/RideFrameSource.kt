@@ -53,4 +53,12 @@ interface RideFrameSource {
      * строки «Фильтр: …» на руле; сам фильтр живёт только на `primary`.
      */
     val filterVerdict: StateFlow<Int?>
+
+    /**
+     * Measurement sink of this source (`E02-REQ-145..151`). The live
+     * [CompanionRideFeed] forwards to its attached local journal; fakes and tests
+     * default to a no-op, so no measurement ever leaves the device (INV-7).
+     */
+    val eventSink: RideEventSink
+        get() = RideEventSink.None
 }

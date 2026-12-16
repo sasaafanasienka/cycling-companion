@@ -75,6 +75,11 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `link_state` | both | `state`[, `reason`] | `state` ∈ `idle`, `connecting`, `live`, `lost`, `closed`; `reason` for `lost` ∈ `peer_closed`, `connection_failed`, `link_error` |
 | `unknown_type`, `bad_version`, `oversize`, `fragment_timeout`, `bad_fragment`, `malformed` | both | `count` | one line per drop; `count` is the cumulative number of that drop in the current journal session (reset on `session_start` on the primary, on adopting a new id on the companion) or since process start outside a ride |
 | `frame_gap`, `stale`, `tap`, `applied`, `bond_created`, `identity_mismatch`, `unknown_event`, `filtered` | reserved | as defined by the story that emits them | names reserved by the architecture spine; 1.9 emits no such lines |
+| `first_draw` | companion | `sinceStart`, `latencyMs` | first ride value drawn on the ride screen for the session; `sinceStart` = ms from adopting the id to that draw, `latencyMs` = that frame's sample-to-draw latency |
+| `draw` | companion | `sampleAt`, `drawAt`, `latencyMs` | one line per applied `telemetry` frame drawn; `sampleAt` = the primary `sampledAt` converted to the companion clock with the latest completed `time_sync` offset (`sampledAt - offset`; offset `0` before the first exchange), `drawAt` = the companion `mono` of the draw, `latencyMs = drawAt - sampleAt` (never negative) |
+| `stage` | companion | `from`, `to`, `resident` | one line per speed-stage change; `from`/`to` in `A`, `B`; `resident` is the kind id of the resident drawn at the change (`call`, `notification`, `missed_call`, `media`, `metrics`) |
+| `settings` | companion | `key`, `value` | one line per changed rider setting; `key` in `mapTone` (`dark`/`light`), `highContrast` (`on`/`off`), `brightness` (integer 20..100 percent) |
+| `overlap` | companion | `cardBottom`, `navTop`, `ratio` | card-overlap measurement at rest, dp from the content top: `navTop` is the map-band top, `cardBottom` the card bottom, `ratio = floor(overlap / bandHeight * 10000) / 10000` written as a four-decimal fixed token (`0.0000`..`1.0000`) |
 
 `sinceStart` on the primary is `mono - mono(session_start)`; on the companion it
 is `mono - mono(when the id was adopted)`. It is informational; the cross-device
@@ -113,6 +118,15 @@ OKR-4 gap is computed from the two files as described in section 3.
   - `ride_control(end)` writes `ride_end` with the same `session` and closes
     the session; later telemetry is ignored. `ride_control(start)` alone opens
     no journal session; the next new `ride_session` does.
+  - `draw`, `first_draw`, `stage`, `settings` and `overlap` are ride-scoped
+    companion events: they are written only while a session id adopted from
+    `ride_session` is open. Without an adopted id they are not written at all
+    and never carry `session=none`. `first_draw` is written once per session
+    per process, immediately before the first `draw` of that session; a
+    companion cold start mid-ride may write another `first_draw` for the same
+    id. `draw` is written once for each applied frame whose new values are
+    drawn; a frame received while the screen is off is not drawn or journaled,
+    and on resume the latest received frame is drawn and journaled once.
 - A line outside an open ride (for example a link state before the ride or a
   bond/identity event) carries `session=none` and is not part of the ride
   merge.
@@ -140,6 +154,15 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   minimum, which is the story's acceptance bar); report the Passable `8000 ms`
   band as well. The earliest `first_frame` per session is used after a
   companion cold start.
+- **OKR-2 (sample-to-draw p95):** take `latencyMs` from every companion `draw`
+  line of the sample, sort ascending and use the same nearest-rank p95 as
+  above. Passable band: `p95 <= 2000 ms`. The value is already on the
+  companion clock (`drawAt - sampleAt`); no merge offset is applied to it.
+- **First draw budget:** every companion `first_draw.sinceStart` is the delay
+  from adopting the session id to drawing the first ride value; the budget is
+  `sinceStart <= 8000 ms` per cold start. The fixture/JVM replay proves the
+  format and the arithmetic; the real bands come only from the two-phone
+  stand sample.
 
 The stand sample is the only source of the real bands: 20 rides and 20 cold
 starts on the two-phone stand, exported manually from both apps and merged with

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +60,8 @@ fun RideScreen(
     actions: RideActions,
     modifier: Modifier = Modifier,
     cardContent: @Composable (Resident) -> Unit = { CenterCardStub(highContrast = state.highContrast) },
+    onDrawn: () -> Unit = {},
+    onOverlap: ((cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) -> Unit)? = null,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -66,6 +69,11 @@ fun RideScreen(
     val reduceMotion = rememberReduceMotion()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Every applied state that reaches composition is reported once after it is
+    // applied, so a frame whose only changed value is hidden (e.g. metrics under
+    // a full-size card) is still one drawn frame in the journal (E02-REQ-146).
+    SideEffect { onDrawn() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -127,6 +135,7 @@ fun RideScreen(
         val stageHeight = bands.stageDp.dp
         val stripHeight = bands.stripDp.dp
         val mapHeight = bands.mapDp.dp
+        val mapTopDp = contentHeight.value.toInt() - bands.mapDp
         val fontScale = density.fontScale
 
         Column(
@@ -165,6 +174,16 @@ fun RideScreen(
                 // карточки. Сегодня это каркас E02-AS-2 для любого вида; E04 и
                 // E05 добавляют ветку здесь, а не в слоте (E02-REQ-54).
                 cardContent = cardContent,
+                onCardPlaced = { topDp, heightDp, riseDp ->
+                    if (riseDp <= 0f) {
+                        val cardBottom = stageTopDp + topDp + heightDp
+                        onOverlap?.invoke(
+                            kotlin.math.floor(cardBottom).toInt(),
+                            mapTopDp,
+                            bands.mapDp,
+                        )
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(stageHeight)

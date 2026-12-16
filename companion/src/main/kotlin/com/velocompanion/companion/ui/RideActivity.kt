@@ -123,6 +123,8 @@ class RideActivity : ComponentActivity() {
                     RideScreen(
                         state = state,
                         actions = ride.actions,
+                        onDrawn = ride::onDrawn,
+                        onOverlap = ride::onOverlap,
                         cardContent = {
                             CenterCardStub(
                                 lines = if (longCard) LONG_CARD_LINES else 0,
@@ -137,9 +139,16 @@ class RideActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Возврат из системных настроек: перечитать доступ, ничего не запрашивая
-        // (E02-REQ-132, 141; ADR-011).
+        // Возврат на экран (в том числе из системных настроек): состояние снова
+        // публикуется, как только экран снова рисуется (E02-REQ-144), и доступ
+        // перечитывается без запросов (E02-REQ-132, 141; ADR-011).
+        graph?.onScreenOn(true)
         graph?.refreshAccess()
+    }
+
+    override fun onPause() {
+        graph?.onScreenOn(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
