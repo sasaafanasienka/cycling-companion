@@ -9,7 +9,7 @@ okrs: ["OKR-1", "OKR-4"]
 invariants: ["INV-7", "INV-6", "E01-INV-5"]
 context: ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
 after: [7, 8]
-refined: true
+refined: false
 hitl: true
 risk: medium
 ---
@@ -79,3 +79,5 @@ Verify: two files per ride merge by `sessionId`, 20 rides show at least 80% with
 - Assumption: `sessionId` comes from the pairing record and rides the `pair_proof` payload, so both writers tag the same value without an extra frame.
 - Decision: 2026-12-10 — one sample serves both bands: 20 rides and 20 cold starts, `OKR-4` read from the companion's `first_frame.sinceStart`, `OKR-1` from the primary's `reconnect` count.
 - Extra check beyond the criteria (medium risk, named anyway): rotate the ring past its three files and confirm the export still yields a readable, ordered file set, so a long session cannot silently lose the ride's start.
+- Source conflict: the assumption above (`sessionId` rides `pair_proof`) contradicts protocol v2 (story 1.10 / OQ-14): `pair_proof` is deleted and `PairingRecord` carries no `sessionId`. E01-REQ-94, E01-REQ-103 and E01-REQ-104 still require both apps to tag one ride with the same `sessionId`, but no current frame carries it. How the two phones agree on a per-ride `sessionId` is unsettled.
+- Open question: what is the source of the per-ride `sessionId` now that `pair_proof` is gone — a shared fact already on the wire, a derived value, or a protocol addition — and what keeps it stable across a mid-ride reconnect and a cold start? Architecture decision (Winston) needed before this story is refined and built.
