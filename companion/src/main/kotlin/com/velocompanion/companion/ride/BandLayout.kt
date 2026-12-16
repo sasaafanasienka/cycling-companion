@@ -44,8 +44,16 @@ object BandLayout {
         geometry: SpeedGeometry = SpeedGeometry.A,
         railExpanded: Boolean = false,
         stripVisible: Boolean = false,
+        railRowCount: Int = if (railExpanded) 1 else 0,
+        railHasDegradation: Boolean = false,
     ): RideBands {
-        val rail = if (railExpanded) VeloDimens.STATUS_RAIL_EXPANDED_DP else VeloDimens.STATUS_RAIL_DP
+        val rows = railRowCount.coerceAtLeast(0)
+        val rowHeight = if (rows > 1 || railHasDegradation) {
+            VeloDimens.ACTION_DP
+        } else {
+            VeloDimens.RAIL_ACTION_ROW_DP
+        }
+        val rail = VeloDimens.STATUS_RAIL_DP + rows * rowHeight
         val speed = SpeedStageRule.bandHeightDp(geometry)
         val map = mapHeightDp(contentHeightDp)
         val strip = if (stripVisible) VeloDimens.MEDIA_STRIP_DP + VeloDimens.MEDIA_STRIP_GAP_DP else 0

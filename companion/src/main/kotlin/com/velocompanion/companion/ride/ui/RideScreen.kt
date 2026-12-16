@@ -100,6 +100,8 @@ fun RideScreen(
             geometry = plan.geometry,
             railExpanded = state.rail.expanded,
             stripVisible = state.stripVisible,
+            railRowCount = state.rail.rowCount,
+            railHasDegradation = state.rail.showsDegradationRow,
         )
         val stageTopDp = bands.railDp + bands.gapDp + bands.speedDp
         // Бюджет карточки — из одного правила `CardOverlap`: центр на 48dp ниже

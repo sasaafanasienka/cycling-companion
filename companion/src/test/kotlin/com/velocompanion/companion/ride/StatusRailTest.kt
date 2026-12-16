@@ -113,9 +113,14 @@ class StatusRailTest {
 
         val down = StatusRailState(link = LinkIndicator.NoLink)
         assertFalse(StatusRailRules.affordances(down, RideActions()).fallback, "до s07 кнопки нет")
-        assertTrue(
+        assertFalse(
             StatusRailRules.affordances(down, RideActions(onFallbackClick = {})).fallback,
-            "с обработчиком кнопка появляется",
+            "без 5 с без связи кнопка ещё не предложена",
+        )
+        val offered = down.copy(fallback = FallbackState(offered = true))
+        assertTrue(
+            StatusRailRules.affordances(offered, RideActions(onFallbackClick = {})).fallback,
+            "после 5 с и с обработчиком кнопка появляется",
         )
         assertFalse(
             StatusRailRules.affordances(StatusRailState(link = LinkIndicator.Live), RideActions(onFallbackClick = {})).fallback,
@@ -178,6 +183,61 @@ class StatusRailTest {
         assertEquals(RailTapTarget.CLOCK, StatusRailRules.tapTarget(clockOnly, x = 300f, width = width))
         assertEquals(RailTapTarget.NONE, StatusRailRules.tapTarget(clockOnly, x = 250f, width = width))
         assertEquals(RailTapTarget.NONE, StatusRailRules.tapTarget(clockOnly, x = 190f, width = width))
+    }
+
+    @Test
+    fun `row count governs the rail height while the map stays thirty percent`() {
+        val plain = StatusRailState(link = LinkIndicator.Live)
+        assertEquals(0, plain.rowCount)
+        assertFalse(plain.expanded)
+        assertEquals(32, plain.heightDp)
+
+        val down = StatusRailState(link = LinkIndicator.NoLink)
+        assertEquals(1, down.rowCount)
+        assertTrue(down.expanded)
+        assertEquals(72, down.heightDp)
+
+        val notice = DegradationNotice(
+            kind = DegradationKind.Denied,
+            line = "Нет доступа: GPS телефона на руле",
+            reason = "нет разрешения на геолокацию",
+        )
+        val degradedOnly = StatusRailState(link = LinkIndicator.Live, degradation = notice)
+        assertEquals(1, degradedOnly.rowCount)
+        assertEquals(48, degradedOnly.rowHeightDp)
+        assertEquals(80, degradedOnly.heightDp)
+
+        val downAndDegraded = down.copy(degradation = notice)
+        assertEquals(2, downAndDegraded.rowCount)
+        assertEquals(48, downAndDegraded.rowHeightDp, "two rows use 48dp so the two 48dp buttons do not overlap")
+        assertEquals(128, downAndDegraded.heightDp)
+        assertTrue(downAndDegraded.showsDegradationRow)
+
+        val activeWithLink = StatusRailState(
+            link = LinkIndicator.Live,
+            fallback = FallbackState(active = true),
+        )
+        assertEquals(1, activeWithLink.rowCount)
+        assertTrue(activeWithLink.showsActiveFallbackRow)
+        assertEquals(72, activeWithLink.heightDp)
+
+        val activeWithoutLink = down.copy(fallback = FallbackState(active = true))
+        assertEquals(1, activeWithoutLink.rowCount, "while link is down the active state lives in the link row")
+        assertFalse(activeWithoutLink.showsActiveFallbackRow)
+    }
+
+    @Test
+    fun `degradation action is only a target when a handler is wired`() {
+        val notice = DegradationNotice(
+            kind = DegradationKind.Unavailable,
+            line = "Недоступно: связь с основным телефоном",
+            reason = "Bluetooth недоступен на этом устройстве",
+        )
+        val state = StatusRailState(link = LinkIndicator.Live, degradation = notice)
+        assertFalse(StatusRailRules.affordances(state, RideActions()).degradation)
+        assertTrue(
+            StatusRailRules.affordances(state, RideActions(onDegradationAction = {})).degradation,
+        )
     }
 
     @Test

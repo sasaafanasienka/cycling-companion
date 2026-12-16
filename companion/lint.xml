@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Main-манифест объявляет ACCESS_FINE_LOCATION только до API 30 для скана BLE
+  (E01-REQ-70, ADR-011). Debug-манифест добавляет ACCESS_COARSE_LOCATION без
+  maxSdkVersion, чтобы эмулятор API 37 мог выдать приблизительную локацию для
+  проверки экрана поездки (s07); release-манифест не меняется. Lint видит эти
+  два объявления вместе и просит пару для FINE на API 31+, хотя FINE там уже
+  не действует; подавляем только это правило и только для main-манифеста.
+-->
+<lint>
+    <issue id="CoarseFineLocation">
+        <ignore path="src/main/AndroidManifest.xml" />
+    </issue>
+</lint>

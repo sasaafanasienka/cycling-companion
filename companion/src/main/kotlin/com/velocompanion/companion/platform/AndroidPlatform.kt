@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
 import android.view.Window
@@ -14,7 +15,11 @@ import androidx.core.content.edit
 import com.velocompanion.companion.pairing.PairingRecord
 import com.velocompanion.companion.pairing.PairingRecordStore
 import com.velocompanion.companion.pairing.PeerBond
+import com.velocompanion.companion.ride.RideAccess
+import com.velocompanion.companion.ride.RideAccessSnapshot
+import com.velocompanion.companion.ride.RideAccessSource
 import com.velocompanion.companion.ride.RideWindowPort
+import com.velocompanion.companion.ride.toRideAccess
 
 /**
  * Android-реализации фасада ADR-011 для `companion`: единственные файлы
@@ -104,6 +109,53 @@ class AndroidPermissionGateway(
 
     override fun missing(permissions: List<String>): List<String> = permissions.filter { permission ->
         context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+    }
+}
+
+/**
+ * Снимок доступа экрана поездки из платформенного фасада (E02-REQ-132..134,
+ * 141; ADR-011).
+ *
+ * Только чтение: запросов разрешений здесь нет, диалог остаётся в онбординге.
+ * Bluetooth читается тем же [PermissionGateway], что и у `E01`; отсутствие
+ * адаптера и отсутствие провайдеров локации дают `Unavailable(reason)`, а
+ * невыданные разрешения — `Denied(reason)`. Номер API не проверяется: все
+ * используемые вызовы доступны с `minSdk` 26.
+ */
+class AndroidRideAccessSource(
+    private val context: Context,
+    private val permissions: PermissionGateway,
+    private val bluetooth: BluetoothStatusSource,
+) : RideAccessSource {
+
+    override fun read(): RideAccessSnapshot {
+        val permissionState = permissions.bleAccess(setOf(BleAccess.SCAN, BleAccess.CONNECT))
+        val noAdapter = runCatching {
+            bluetooth.status() == BluetoothStatus.NO_ADAPTER
+        }.getOrDefault(false)
+        val bluetoothAccess = if (noAdapter) {
+            RideAccess.Unavailable("Bluetooth недоступен на этом устройстве")
+        } else {
+            permissionState.toRideAccess()
+        }
+
+        val locationManager = context.getSystemService(LocationManager::class.java)
+        val hasProvider = locationManager != null && runCatching {
+            locationManager.allProviders.isNotEmpty()
+        }.getOrDefault(false)
+        val locationGranted = context.checkSelfPermission(RuntimePermissions.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission(RuntimePermissions.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val locationAccess = when {
+            !hasProvider -> RideAccess.Unavailable("Геолокация недоступна на этом устройстве")
+            locationGranted -> RideAccess.Granted
+            else -> RideAccess.Denied("нет разрешения на геолокацию")
+        }
+        return RideAccessSnapshot(
+            bluetooth = bluetoothAccess,
+            location = locationAccess,
+        )
     }
 }
 

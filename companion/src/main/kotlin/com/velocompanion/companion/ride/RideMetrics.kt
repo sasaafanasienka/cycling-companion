@@ -28,6 +28,24 @@ object RideCopy {
     const val VERSIONS_INCOMPATIBLE = "Версии несовместимы"
     const val FALLBACK_ACTION = "Минимальный + свой GPS"
 
+    /** Подпись собственной позиции в `minimal-fallback` (E02-REQ-142). */
+    const val FALLBACK_POSITION_LABEL = "GPS телефона на руле"
+
+    /** Состояние режима резерва в статус-строке (E02-REQ-139). */
+    const val FALLBACK_ACTIVE_LINE = "Минимальный режим · $FALLBACK_POSITION_LABEL"
+    const val FALLBACK_STOP = "Выключить"
+
+    /** Что именно теряет райдер при отказе или недоступной возможности. */
+    const val LOSS_BLUETOOTH = "связь с основным телефоном"
+    const val LOSS_LOCATION = FALLBACK_POSITION_LABEL
+    const val LOSS_SEPARATOR = " и "
+    const val REASON_SEPARATOR = " · "
+    const val DEGRADATION_DENIED_PREFIX = "Нет доступа: "
+    const val DEGRADATION_UNAVAILABLE_PREFIX = "Недоступно: "
+
+    /** Единственное действие строки деградации: 48dp-кнопка (E02-REQ-133). */
+    const val DEGRADATION_ACTION = "Настройки"
+
     const val GPS_NO_FIX = "—"
     const val GPS_TWO_D = "2D"
     const val GPS_THREE_D = "3D"

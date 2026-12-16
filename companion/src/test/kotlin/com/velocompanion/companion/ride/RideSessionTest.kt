@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -29,20 +30,26 @@ import kotlin.test.assertTrue
 class RideSessionTest {
 
     @Test
-    fun `before the first frame the screen shows dashes on stage A with the metrics`() = runTest {
+    fun `before the first frame the screen shows zeros on stage A with the metrics`() = runTest {
         val frames = TestFrameSource()
         val session = newSession(frames)
         session.start(backgroundScope)
         runCurrent()
 
         val state = session.state.value
-        assertEquals(SpeedValue.NoData, state.speed)
-        assertEquals(RideMetrics(), state.metrics)
+        assertEquals(SpeedValue.Digits(0), state.speed)
+        assertEquals(RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0), state.metrics)
+        assertEquals("0", RideFormat.speed(0))
+        assertEquals("0:00", RideFormat.elapsed(state.metrics.elapsedMillis ?: -1L))
+        assertEquals("0,0 км", RideFormat.distance(state.metrics.distanceMeters ?: -1.0))
+        assertEquals("0,0 км/ч", RideFormat.average(state.metrics.averageKmh ?: -1.0))
         assertEquals(ResidentKind.Metrics, state.resident.kind)
         assertEquals(SpeedStage.A, state.stage)
         assertEquals(SizeClass.Inline, state.painted.resident.sizeClass, "центр держат метрики")
         assertEquals(LinkIndicator.Live, state.rail.link, "канал жив, кадров ещё нет — точка зелёная")
         assertEquals("14:32", state.rail.clock)
+        assertFalse(state.stale)
+        assertNull(state.rail.chip)
         assertFalse(state.stripVisible, "полоска плеера — история E05")
     }
 
@@ -119,7 +126,7 @@ class RideSessionTest {
         assertTrue(state.rail.expanded)
         assertEquals(72, state.rail.heightDp)
         assertEquals(234, BandLayout.bands(780, SpeedGeometry.A, railExpanded = state.rail.expanded).mapDp)
-        assertEquals("Связи нет · 0 с", RideCopy.linkDown(state.rail.frameAgeSeconds ?: 0L))
+        assertEquals("Связи нет · 0 с", RideCopy.linkDown(state.rail.linkDownSeconds ?: 0L))
     }
 
     @Test
@@ -823,11 +830,384 @@ class RideSessionTest {
         assertEquals(3L, session.state.value.rail.frameAgeSeconds)
     }
 
+    @Test
+    fun `after one second without a frame the values become muted dashes`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        session.state.value.let { state ->
+            assertEquals(SpeedValue.Digits(0), state.speed)
+            assertEquals(RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0), state.metrics)
+        }
+
+        advanceTimeBy(999L)
+        runCurrent()
+        assertEquals(SpeedValue.Digits(0), session.state.value.speed, "at 999 ms the values are still zeros")
+
+        advanceTimeBy(1L)
+        runCurrent()
+        val state = session.state.value
+        assertEquals(SpeedValue.NoData, state.speed)
+        assertNull(state.metrics.elapsedMillis)
+        assertNull(state.metrics.distanceMeters)
+        assertNull(state.metrics.averageKmh)
+        assertEquals("—", RideCopy.NO_DATA)
+        assertFalse(state.stale, "an awaiting-data dash is never stale")
+        assertNull(state.rail.chip, "the dash carries no stale chip")
+        assertEquals(LinkIndicator.Live, state.rail.link, "a live channel with no frames is still green")
+    }
+
+    @Test
+    fun `a frame before one second cancels the awaiting dash`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        advanceTimeBy(500L)
+        frames.emit(TelemetryFrame(24, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        val state = session.state.value
+        assertEquals(SpeedValue.Digits(24), state.speed)
+        assertEquals(4_320_000L, state.metrics.elapsedMillis)
+        assertEquals(24_800.0, state.metrics.distanceMeters)
+        assertFalse(state.stale)
+    }
+
+    @Test
+    fun `the dash never becomes stale and clears before a stale mark can appear`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        var state = session.state.value
+        assertEquals(SpeedValue.NoData, state.speed)
+        assertNull(state.metrics.elapsedMillis)
+        assertFalse(state.stale, "a value that never was live cannot be stale")
+        assertNull(state.rail.chip)
+
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        state = session.state.value
+        assertEquals(SpeedValue.Digits(37), state.speed)
+        assertFalse(state.stale, "a fresh value is live before the 3 s threshold")
+        assertEquals(4_320_000L, state.metrics.elapsedMillis)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        state = session.state.value
+        assertTrue(state.stale)
+        assertEquals(SpeedValue.Digits(37), state.speed, "stale keeps the value and is not a dash")
+        assertEquals(4_320_000L, state.metrics.elapsedMillis)
+        assertEquals(24_800.0, state.metrics.distanceMeters)
+        assertEquals(RailChip.Stale(3), state.rail.chip)
+        assertTrue(state.speed is SpeedValue.Digits, "a stale value is never awaiting data")
+    }
+
+    @Test
+    fun `the fallback button is offered only after more than five seconds and never enables the mode`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        var state = session.state.value
+        assertTrue(state.rail.expanded, "a link down at startup opens the expanded rail")
+        assertEquals(72, state.rail.heightDp)
+        assertEquals(1, state.rail.rowCount)
+        assertFalse(state.rail.fallback.offered)
+        assertFalse(state.rail.fallback.active)
+        val bands = BandLayout.bands(
+            contentHeightDp = 780,
+            geometry = SpeedGeometry.A,
+            railExpanded = state.rail.expanded,
+            railRowCount = state.rail.rowCount,
+        )
+        assertEquals(234, bands.mapDp, "the map band stays at 30%")
+        assertEquals(780, bands.totalDp, "the layout remains intact")
+
+        advanceTimeBy(5_000L)
+        runCurrent()
+        assertFalse(session.state.value.rail.fallback.offered, "at exactly 5.0 s it is not offered yet")
+        assertFalse(session.state.value.rail.fallback.active)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        state = session.state.value
+        assertTrue(state.rail.fallback.offered, "after 5 s the button is offered")
+        assertTrue(state.rail.fallback.enabled)
+        assertFalse(state.rail.fallback.active, "being offered never enables the mode")
+        assertEquals(72, state.rail.heightDp, "the offer keeps the expanded rail at 72 dp")
+        assertEquals(5L, state.rail.linkDownSeconds, "the link-down line counts seconds without a link")
+        advanceTimeBy(999L)
+        runCurrent()
+        assertEquals(6L, session.state.value.rail.linkDownSeconds)
+    }
+
+    @Test
+    fun `a rider tap toggles minimal-fallback and the rail shows its state`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertTrue(session.state.value.rail.fallback.offered)
+        assertFalse(session.state.value.rail.fallback.active)
+
+        assertTrue(session.toggleFallback(), "the rider tap enables the mode")
+        runCurrent()
+        var state = session.state.value
+        assertTrue(state.rail.fallback.active)
+        assertTrue(state.rail.showsLinkDownRow)
+        assertEquals(1, state.rail.rowCount)
+        assertEquals(72, state.rail.heightDp)
+        assertEquals("GPS телефона на руле", state.rail.fallback.positionLabel)
+        assertTrue(RideCopy.FALLBACK_ACTIVE_LINE.contains("GPS телефона на руле"))
+
+        // Link returns: the rider decision is not overwritten by the link state.
+        frames.setLink(hasLink = true)
+        runCurrent()
+        state = session.state.value
+        assertTrue(state.rail.fallback.active, "the link state never disables the mode")
+        assertFalse(state.rail.showsLinkDownRow)
+        assertTrue(state.rail.showsActiveFallbackRow)
+        assertEquals(72, state.rail.heightDp)
+        assertEquals(1, state.rail.rowCount)
+        assertEquals(LinkIndicator.Live, state.rail.link)
+
+        assertTrue(session.toggleFallback(), "the second tap disables the mode")
+        runCurrent()
+        state = session.state.value
+        assertFalse(state.rail.fallback.active)
+        assertFalse(state.rail.showsActiveFallbackRow)
+        assertFalse(state.rail.expanded)
+        assertEquals(32, state.rail.heightDp)
+    }
+
+    @Test
+    fun `minimal-fallback keeps every live value stale and never computes values from the fallback fix`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+
+        frames.setLink(hasLink = false)
+        runCurrent()
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertTrue(session.state.value.rail.fallback.offered)
+        assertTrue(session.toggleFallback())
+        runCurrent()
+        assertTrue(session.state.value.stale, "mode on keeps every ride value stale")
+
+        // A live primary frame while the mode is on updates values from telemetry
+        // only; the forced stale mark stays, and time adds nothing on the companion.
+        frames.setLink(hasLink = true)
+        runCurrent()
+        frames.emit(TelemetryFrame(24, 25_000.0, 4_321_000, 0))
+        runCurrent()
+        var state = session.state.value
+        assertTrue(state.stale, "values stay stale while the mode is on")
+        assertEquals(SpeedValue.Digits(24), state.speed)
+        assertEquals(4_321_000L, state.metrics.elapsedMillis)
+        assertEquals(25_000.0, state.metrics.distanceMeters)
+        assertEquals(RideFormat.averageFrom(25_000.0, 4_321_000L), state.metrics.averageKmh)
+        val snapshot = state
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        state = session.state.value
+        assertEquals(snapshot.speed, state.speed, "no value is computed from the fallback fix")
+        assertEquals(snapshot.metrics, state.metrics, "speed, distance and elapsed stay the primary values")
+        assertEquals(RideFormat.averageFrom(25_000.0, 4_321_000L), state.metrics.averageKmh)
+        assertTrue(state.stale)
+
+        assertTrue(session.toggleFallback())
+        runCurrent()
+        assertFalse(session.state.value.stale, "leaving fallback clears the forced stale mark")
+    }
+
+    @Test
+    fun `minimal-fallback never marks awaiting dashes stale`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(SpeedValue.NoData, session.state.value.speed)
+        assertTrue(session.toggleFallback())
+        runCurrent()
+        val state = session.state.value
+        assertTrue(state.rail.fallback.active)
+        assertEquals(SpeedValue.NoData, state.speed)
+        assertNull(state.metrics.elapsedMillis)
+        assertFalse(state.stale, "E02-REQ-159: a dash is never marked stale")
+        assertNull(state.rail.chip)
+    }
+
+    @Test
+    fun `denied location disables the fallback button with the reason`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val access = FakeAccessSource(
+            RideAccessSnapshot(location = RideAccess.Denied("нет разрешения на геолокацию")),
+        )
+        val session = newSession(frames, accessSource = access)
+        session.start(backgroundScope)
+        runCurrent()
+        advanceTimeBy(6_000L)
+        runCurrent()
+
+        val state = session.state.value
+        assertTrue(state.rail.fallback.offered)
+        assertFalse(state.rail.fallback.enabled)
+        assertEquals("нет разрешения на геолокацию", state.rail.fallback.disabledReason)
+        assertEquals("GPS телефона на руле", state.rail.fallback.positionLabel)
+
+        val notice = state.rail.degradation
+        assertNotNull(notice, "denied location still names the loss")
+        assertEquals(DegradationKind.Denied, notice.kind)
+        assertTrue(notice.line.contains("GPS телефона на руле"))
+        assertTrue(notice.reason.contains("нет разрешения на геолокацию"))
+        assertEquals("Настройки", notice.actionLabel)
+
+        assertEquals(2, state.rail.rowCount, "link-down row plus one denied row")
+        assertEquals(128, state.rail.heightDp, "two rows of 48dp fit two 48dp buttons without overlap")
+        val bands = BandLayout.bands(
+            contentHeightDp = 780,
+            geometry = SpeedGeometry.A,
+            railExpanded = state.rail.expanded,
+            railRowCount = state.rail.rowCount,
+        )
+        assertEquals(234, bands.mapDp)
+        assertEquals(146, bands.stageDp)
+        assertEquals(780, bands.totalDp)
+
+        assertFalse(session.toggleFallback(), "a denied location cannot enable the mode")
+        runCurrent()
+        assertFalse(session.state.value.rail.fallback.active)
+
+        val affordances = StatusRailRules.affordances(
+            state.rail,
+            RideActions(onFallbackClick = {}, onDegradationAction = {}),
+        )
+        assertTrue(affordances.fallback)
+        assertTrue(affordances.degradation, "denied state offers its 48 dp action")
+    }
+
+    @Test
+    fun `denied location and bluetooth name both losses with one action and keep the layout reachable`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val access = FakeAccessSource(
+            RideAccessSnapshot(
+                bluetooth = RideAccess.Denied("нет разрешения Bluetooth"),
+                location = RideAccess.Denied("нет разрешения на геолокацию"),
+            ),
+        )
+        val session = newSession(frames, accessSource = access)
+        session.start(backgroundScope)
+        runCurrent()
+
+        val state = session.state.value
+        val notice = state.rail.degradation
+        assertNotNull(notice)
+        assertEquals(DegradationKind.Denied, notice.kind)
+        assertTrue(notice.line.contains("Нет доступа"))
+        assertTrue(notice.line.contains("связь с основным телефоном"))
+        assertTrue(notice.line.contains("GPS телефона на руле"))
+        assertTrue(notice.reason.contains("нет разрешения Bluetooth"))
+        assertTrue(notice.reason.contains("нет разрешения на геолокацию"))
+        assertEquals("Настройки", notice.actionLabel)
+        assertEquals(128, state.rail.heightDp, "link-down row plus the denied row")
+        assertEquals(234, BandLayout.bands(
+            contentHeightDp = 780,
+            geometry = SpeedGeometry.A,
+            railExpanded = state.rail.expanded,
+            railRowCount = state.rail.rowCount,
+        ).mapDp)
+
+        assertTrue(session.openSettings(), "the ride layout stays reachable")
+        runCurrent()
+        assertTrue(session.state.value.settingsVisible)
+    }
+
+    @Test
+    fun `an unavailable capability shows the platform reason instead of a dead control`() = runTest {
+        val frames = TestFrameSource(hasLink = true)
+        val access = FakeAccessSource(
+            RideAccessSnapshot(
+                bluetooth = RideAccess.Unavailable("Bluetooth недоступен на этом устройстве"),
+            ),
+        )
+        val session = newSession(frames, accessSource = access)
+        session.start(backgroundScope)
+        runCurrent()
+
+        val state = session.state.value
+        val notice = state.rail.degradation
+        assertNotNull(notice)
+        assertEquals(DegradationKind.Unavailable, notice.kind)
+        assertTrue(notice.line.contains("Недоступно"))
+        assertTrue(notice.line.contains("связь с основным телефоном"))
+        assertEquals("Bluetooth недоступен на этом устройстве", notice.reason)
+        assertEquals("Настройки", notice.actionLabel)
+        assertEquals(1, state.rail.rowCount)
+        assertEquals(48, state.rail.rowHeightDp)
+        assertEquals(80, state.rail.heightDp)
+        val affordances = StatusRailRules.affordances(
+            state.rail,
+            RideActions(onDegradationAction = {}),
+        )
+        assertTrue(affordances.degradation)
+        assertFalse(
+            StatusRailRules.affordances(state.rail, RideActions()).degradation,
+            "a notice without a wired action never draws a dead control",
+        )
+    }
+
+    @Test
+    fun `refreshing access updates the degradation and fallback state`() = runTest {
+        val frames = TestFrameSource(hasLink = false)
+        val access = FakeAccessSource()
+        val session = newSession(frames, accessSource = access)
+        session.start(backgroundScope)
+        runCurrent()
+        assertNull(session.state.value.rail.degradation)
+        assertTrue(session.state.value.rail.fallback.enabled)
+
+        access.snapshot = RideAccessSnapshot(
+            location = RideAccess.Denied("нет разрешения на геолокацию"),
+        )
+        session.refreshAccess()
+        runCurrent()
+        assertNotNull(session.state.value.rail.degradation)
+        assertFalse(session.state.value.rail.fallback.enabled)
+        assertEquals("нет разрешения на геолокацию", session.state.value.rail.fallback.disabledReason)
+
+        access.snapshot = RideAccessSnapshot()
+        session.refreshAccess()
+        runCurrent()
+        assertNull(session.state.value.rail.degradation)
+        assertTrue(session.state.value.rail.fallback.enabled)
+    }
+
     private fun TestScope.newSession(
         frames: TestFrameSource,
         clock: MonotonicClock = VirtualClock(testScheduler),
         initialSettings: RideSettings = RideSettings(),
         onSettingsChanged: (RideSettings) -> Unit = {},
+        accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
     ): RideSession =
         RideSession(
             clock = clock,
@@ -835,7 +1215,15 @@ class RideSessionTest {
             wallClock = { "14:32" },
             initialSettings = initialSettings,
             onSettingsChanged = onSettingsChanged,
+            accessSource = accessSource,
         )
+
+    private class FakeAccessSource(
+        var snapshot: RideAccessSnapshot = RideAccessSnapshot(),
+    ) : RideAccessSource {
+
+        override fun read(): RideAccessSnapshot = snapshot
+    }
 
     private suspend fun TestScope.requestAndFinish(
         session: RideSession,

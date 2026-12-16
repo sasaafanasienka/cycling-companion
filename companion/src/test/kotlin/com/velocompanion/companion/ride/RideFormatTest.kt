@@ -104,7 +104,7 @@ class RideFormatTest {
     }
 
     @Test
-    fun `before the first frame the metrics are absent, not zeroes`() {
+    fun `awaiting-data metrics are absent and render as the muted dash`() {
         val absent = RideMetrics()
 
         assertEquals(null, absent.elapsedMillis)
