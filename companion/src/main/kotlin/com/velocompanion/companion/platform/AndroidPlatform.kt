@@ -8,10 +8,13 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
+import android.view.Window
+import android.view.WindowManager
 import androidx.core.content.edit
 import com.velocompanion.companion.pairing.PairingRecord
 import com.velocompanion.companion.pairing.PairingRecordStore
 import com.velocompanion.companion.pairing.PeerBond
+import com.velocompanion.companion.ride.RideWindowPort
 
 /**
  * Android-реализации фасада ADR-011 для `companion`: единственные файлы
@@ -101,6 +104,33 @@ class AndroidPermissionGateway(
 
     override fun missing(permissions: List<String>): List<String> = permissions.filter { permission ->
         context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+    }
+}
+
+/**
+ * Оконный порт `companion` на настоящем `Window` (E02-REQ-121, 126; AD-10).
+ *
+ * Экран держится `FLAG_KEEP_SCREEN_ON` на окне Activity; яркость пишется в
+ * `WindowManager.LayoutParams.screenBrightness` (0.20–1.00). Wakelock'а здесь
+ * нет намеренно: `companion` не берёт их никогда (ADR-010).
+ */
+class AndroidRideWindow(
+    private val window: Window,
+) : RideWindowPort {
+
+    override fun setKeepScreenOn(enabled: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (enabled) {
+            window.addFlags(flag)
+        } else {
+            window.clearFlags(flag)
+        }
+    }
+
+    override fun setScreenBrightness(value: Float) {
+        val attributes = window.attributes
+        attributes.screenBrightness = value
+        window.attributes = attributes
     }
 }
 

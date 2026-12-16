@@ -1,19 +1,25 @@
 package com.velocompanion.companion.ui
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.velocompanion.companion.app.RideGraph
+import com.velocompanion.companion.platform.AndroidRideWindow
+import com.velocompanion.companion.ride.RideSettings
+import com.velocompanion.companion.ride.RideSettingsRepository
 import com.velocompanion.companion.ride.RideSourceOptions
 import com.velocompanion.companion.ride.RideSourceProvider
+import com.velocompanion.companion.ride.RideWindowPort
+import com.velocompanion.companion.ride.RideWindowRule
+import com.velocompanion.companion.ride.SharedPreferencesRideSettingsStore
 import com.velocompanion.companion.ride.ui.CenterCardStub
 import com.velocompanion.companion.ride.ui.RideScreen
 import com.velocompanion.companion.ui.theme.LocalVeloColors
@@ -24,12 +30,13 @@ import com.velocompanion.companion.ui.theme.VelocompanionTheme
  * (`CompanionActivity` остаётся как есть).
  *
  * Портрет задан манифестом (E02-REQ-02), edge-to-edge включён (E02-REQ-03),
- * экран держится `FLAG_KEEP_SCREEN_ON` (AD-10), а не wakelock'ом; яркость окна —
- * настройка s06 и сюда не входит.
+ * экран держится `FLAG_KEEP_SCREEN_ON` (AD-10), а не wakelock'ом; яркость окна и
+ * флаг идут через один оконный порт [RideWindowRule] (E02-REQ-121, 126).
  *
  * Источник кадров берётся из [RideSourceProvider]: живой поток из линка
  * (`E01` s08). Без данных экран показывает прочерк, а не выдуманные числа
- * (INV-13, E02-INV-3).
+ * (INV-13, E02-INV-3). Три настройки райдера — в schema-versioned
+ * `SharedPreferences` и переживают перезапуск процесса (E02-REQ-122).
  */
 class RideActivity : ComponentActivity() {
 
@@ -47,8 +54,22 @@ class RideActivity : ComponentActivity() {
             stationary = intent.getBooleanExtra(EXTRA_STATIONARY, false),
             demoStale = intent.getBooleanExtra(EXTRA_DEMO_STALE, false),
             demoEnd = intent.getBooleanExtra(EXTRA_DEMO_END, false),
+            demoFilter = intent.getBooleanExtra(EXTRA_DEMO_FILTER, false),
         )
         val frames = RideSourceProvider.create(options)
+
+        val settingsRepository = RideSettingsRepository(
+            SharedPreferencesRideSettingsStore(
+                getSharedPreferences(SharedPreferencesRideSettingsStore.PREFS_NAME, MODE_PRIVATE),
+            ),
+        )
+        val settings: RideSettings = settingsRepository.settings.value
+        val windowPort: RideWindowPort = AndroidRideWindow(window)
+        RideWindowRule.apply(
+            port = windowPort,
+            layoutVisible = true,
+            brightnessPercent = settings.brightnessPercent,
+        )
 
         // Тема всегда тёмная, поэтому и системные иконки всегда светлые: иначе на
         // светлой системной теме иконки статус-бара исчезают на нашем фоне
@@ -57,13 +78,13 @@ class RideActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val ride = RideGraph(
             frames = frames,
             demoCard = options.demoCard,
             demoStrip = options.demoStrip,
             highContrast = options.highContrast,
+            settingsRepository = settingsRepository,
         )
         graph = ride
         ride.start()
@@ -76,6 +97,9 @@ class RideActivity : ComponentActivity() {
         setContent {
             VelocompanionTheme {
                 val state by ride.state.collectAsState()
+                LaunchedEffect(state.brightnessPercent) {
+                    RideWindowRule.applyBrightness(windowPort, state.brightnessPercent)
+                }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = LocalVeloColors.current.background,
@@ -84,7 +108,10 @@ class RideActivity : ComponentActivity() {
                         state = state,
                         actions = ride.actions,
                         cardContent = {
-                            CenterCardStub(lines = if (longCard) LONG_CARD_LINES else 0)
+                            CenterCardStub(
+                                lines = if (longCard) LONG_CARD_LINES else 0,
+                                highContrast = state.highContrast,
+                            )
                         },
                     )
                 }
@@ -124,6 +151,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: `ride_control(end)` на экране. */
         const val EXTRA_DEMO_END: String = "demo_end"
+
+        /** Только debug вместе с `demo_stream`: один `notification` с `verdict = 2`. */
+        const val EXTRA_DEMO_FILTER: String = "demo_filter"
 
         /**
          * Длинный текст в карточке: проверка предела налезания на эмуляторе

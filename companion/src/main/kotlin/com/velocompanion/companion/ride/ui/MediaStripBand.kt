@@ -28,18 +28,22 @@ import com.velocompanion.companion.ui.theme.VeloOpacity
  * проверочный прогон на эмуляторе показывает именно полосу без содержимого, а не
  * выдуманный трек.
  *
- * Материал тот же, что у карточки: `surface-over-map` α 0.92 и волосяная рамка
- * 1dp в `hairline`. Тени нет — она у карточки существует потому, что та налезает
+ * Материал тот же, что у карточки: `surface-over-map` α 0.92 (в высоком
+ * контрасте 0.98, E02-REQ-129) и рамка 1dp (2dp в высоком контрасте) в
+ * `hairline`. Тени нет — она у карточки существует потому, что та налезает
  * на карту и может оказаться над светлой подложкой; полоса живёт в своей осевой
  * линии, над картой не висит и тенью только шумела бы (DESIGN, `media-strip`).
  */
 @Composable
 fun MediaStripBand(
     modifier: Modifier = Modifier,
+    highContrast: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
     val colors = LocalVeloColors.current
     val shape = RoundedCornerShape(VeloDimens.MEDIA_STRIP_CORNER_DP.dp)
+    val scrim = VeloOpacity.cardScrim(highContrast)
+    val borderDp = if (highContrast) VeloDimens.LINE_HIGH_CONTRAST_DP else VeloDimens.CARD_BORDER_DP
 
     Box(
         modifier = modifier.padding(bottom = VeloDimens.MEDIA_STRIP_GAP_DP.dp),
@@ -50,11 +54,11 @@ fun MediaStripBand(
                 .width(VeloDimens.CARD_WIDTH_DP.dp)
                 .fillMaxHeight()
                 .background(
-                    color = colors.surfaceOverMap.copy(alpha = VeloOpacity.CARD_SCRIM),
+                    color = colors.surfaceOverMap.copy(alpha = scrim),
                     shape = shape,
                 )
                 .border(
-                    width = VeloDimens.CARD_BORDER_DP.dp,
+                    width = borderDp.dp,
                     color = colors.hairline,
                     shape = shape,
                 ),

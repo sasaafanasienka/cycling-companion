@@ -2,6 +2,8 @@ package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.NotificationEvent
+import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
@@ -194,6 +196,48 @@ class CompanionRideFeedTest {
         assertEquals(1, ended.size, "start does not emit an end event")
         assertEquals(CompanionSessionState.Live, feed.sessionState.value)
     }
+
+    @Test
+    fun `a notification verdict is captured for the filter row and cleared with the session`() = runTest {
+        val feed = CompanionRideFeed()
+        assertNull(feed.filterVerdict.value, "до первого уведомления значения нет")
+
+        feed.onFrame(notification(seq = 1, verdict = 2))
+        runCurrent()
+        assertEquals(2, feed.filterVerdict.value)
+
+        feed.onFrame(notification(seq = 2, verdict = 3))
+        runCurrent()
+        assertEquals(3, feed.filterVerdict.value, "каждый кадр обновляет последний вердикт")
+
+        feed.onFrame(Frame(seq = 3, payload = RideControlPayload(RideAction.END)))
+        runCurrent()
+        assertNull(feed.filterVerdict.value, "конец поездки закрывает сессию")
+
+        feed.onFrame(notification(seq = 4, verdict = 1))
+        runCurrent()
+        assertNull(feed.filterVerdict.value, "поздний кадр после конца игнорируется")
+
+        feed.onFrame(Frame(seq = 5, payload = RideControlPayload(RideAction.START)))
+        runCurrent()
+        assertNull(feed.filterVerdict.value, "новая сессия начинается без уведомлений")
+        feed.onFrame(notification(seq = 6, verdict = 1))
+        runCurrent()
+        assertEquals(1, feed.filterVerdict.value)
+        assertEquals("Все приложения", RideSettingsCopy.filterLabel(feed.filterVerdict.value))
+    }
+
+    private fun notification(seq: Int, verdict: Int): Frame = Frame(
+        seq = seq,
+        payload = NotificationPayload(
+            event = NotificationEvent.POSTED,
+            verdict = verdict,
+            notifId = seq,
+            iconId = 0,
+            sender = "Отправитель",
+            text = "Текст",
+        ),
+    )
 
     private fun TestScope.collectTelemetry(feed: CompanionRideFeed): MutableList<TelemetryFrame> {
         val received = mutableListOf<TelemetryFrame>()

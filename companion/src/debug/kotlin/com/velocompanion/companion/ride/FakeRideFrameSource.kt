@@ -45,6 +45,11 @@ class FakeRideFrameSource(
     /** Фейк кадров не шлёт `ride_control(end)`: конец проверяется на живом пути. */
     override val rideEnded: Flow<Unit> = emptyFlow()
 
+    private val _filterVerdict = MutableStateFlow<Int?>(null)
+
+    /** Фейк не шлёт `notification`: строку фильтра проверяет живой путь и `demo_filter`. */
+    override val filterVerdict: StateFlow<Int?> = _filterVerdict.asStateFlow()
+
     override val telemetry: Flow<TelemetryFrame> = flow {
         delay(firstFrameDelayMillis)
         var elapsedMillis = START_ELAPSED_MILLIS

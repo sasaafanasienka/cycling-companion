@@ -2,6 +2,7 @@ package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.journal.CompanionJournal
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
@@ -42,6 +43,14 @@ class CompanionRideFeed : RideFrameSource {
     override val telemetry: Flow<TelemetryFrame> = _telemetry
 
     private val _rideEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Байт `verdict` последнего кадра `notification` этой сессии (ADR-009).
+     * Пока уведомления не было или сессия закрыта, строка фильтра в шторке
+     * честно говорит «как на основном телефоне» (E02-REQ-124).
+     */
+    private val _filterVerdict = MutableStateFlow<Int?>(null)
+    override val filterVerdict: StateFlow<Int?> = _filterVerdict.asStateFlow()
 
     /**
      * Событие конца поездки для экрана (E02-REQ-109..111). Один кадр
@@ -110,6 +119,7 @@ class CompanionRideFeed : RideFrameSource {
             is PositionPayload -> onPosition()
             is RideControlPayload -> onRideControl(payload)
             is RideSessionPayload -> onRideSession(payload)
+            is NotificationPayload -> onNotification(payload)
             else -> Unit
         }
     }
@@ -156,6 +166,16 @@ class CompanionRideFeed : RideFrameSource {
         // меняются только по `telemetry` и состоянию линка.
     }
 
+    /**
+     * Единственное, что `companion` берёт из кадра `notification` до `E04`:
+     * байт `verdict` для строки «Фильтр: …» (ADR-009, E02-REQ-124). Содержимое
+     * уведомления, очередь и сцена — `E04`; здесь оно не разбирается.
+     */
+    private fun onNotification(payload: NotificationPayload) {
+        if (ended) return
+        _filterVerdict.value = payload.verdict
+    }
+
     private fun onRideControl(payload: RideControlPayload) {
         when (payload.action) {
             RideAction.END -> {
@@ -170,11 +190,13 @@ class CompanionRideFeed : RideFrameSource {
     private fun closeSession() {
         ended = true
         _sessionState.value = CompanionSessionState.Ended
+        _filterVerdict.value = null
         _rideEnded.tryEmit(Unit)
     }
 
     private fun openSession() {
         ended = false
+        _filterVerdict.value = null
         _sessionState.value = CompanionSessionState.Live
     }
 

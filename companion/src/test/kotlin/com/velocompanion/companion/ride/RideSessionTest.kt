@@ -633,14 +633,208 @@ class RideSessionTest {
         assertNull(state.rail.frameAgeSeconds)
     }
 
+    @Test
+    fun `the clock opens one settings sheet and closing clears it`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        assertFalse(session.state.value.settingsVisible)
+        assertTrue(session.openSettings())
+        runCurrent()
+        assertTrue(session.state.value.settingsVisible)
+        assertTrue(session.openSettings(), "повторный вызов не открывает вторую шторку")
+        assertTrue(session.state.value.settingsVisible)
+
+        session.closeSettings()
+        runCurrent()
+        assertFalse(session.state.value.settingsVisible)
+        session.closeSettings()
+        runCurrent()
+        assertFalse(session.state.value.settingsVisible, "закрытие идемпотентно")
+    }
+
+    @Test
+    fun `a call shown blocks the settings sheet until the call leaves`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Call, source = ResidentSource.CallPipeline),
+            ),
+        )
+        runCurrent()
+        assertFalse(session.openSettings(), "E02-REQ-45: поверх звонка шторка не открывается")
+        assertFalse(session.state.value.settingsVisible)
+
+        assertTrue(session.dismiss(ResidentKind.Call, DismissReason.RemovedBySource))
+        advanceTimeBy(VeloTimings.CARD_EXIT_MS.toLong())
+        runCurrent()
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
+        assertTrue(session.openSettings(), "после ухода звонка шторка снова открывается")
+        runCurrent()
+        assertTrue(session.state.value.settingsVisible)
+    }
+
+    @Test
+    fun `settings changes publish and persist all three through one callback`() = runTest {
+        val frames = TestFrameSource()
+        val saved = mutableListOf<RideSettings>()
+        val session = newSession(frames, onSettingsChanged = { saved += it })
+        session.start(backgroundScope)
+        runCurrent()
+
+        session.setMapTone(MapTone.Light)
+        session.setHighContrast(true)
+        session.setBrightnessPercent(40)
+        runCurrent()
+
+        val state = session.state.value
+        assertEquals(MapTone.Light, state.mapTone)
+        assertTrue(state.highContrast)
+        assertEquals(40, state.brightnessPercent)
+        assertEquals(
+            listOf(
+                RideSettings(mapTone = MapTone.Light, highContrast = false, brightnessPercent = 75),
+                RideSettings(mapTone = MapTone.Light, highContrast = true, brightnessPercent = 75),
+                RideSettings(mapTone = MapTone.Light, highContrast = true, brightnessPercent = 40),
+            ),
+            saved,
+        )
+
+        session.setBrightnessPercent(500)
+        runCurrent()
+        assertEquals(100, session.state.value.brightnessPercent, "яркость клампится в 20–100 %")
+        assertEquals(RideSettings(MapTone.Light, true, 100), saved.last())
+    }
+
+    @Test
+    fun `changing the map tone keeps the center-stage card and bands unchanged`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Notification, source = ResidentSource.NotificationPipeline),
+            ),
+        )
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
+
+        val before = session.state.value
+        assertEquals(SpeedStage.B, before.stage)
+        assertEquals(SizeClass.FullSize, before.painted.resident.sizeClass)
+        val bandsBefore = BandLayout.bands(
+            contentHeightDp = 780,
+            geometry = SpeedGeometry.B,
+            railExpanded = before.rail.expanded,
+            stripVisible = before.stripVisible,
+        )
+
+        session.setMapTone(MapTone.Light)
+        runCurrent()
+        val light = session.state.value
+        assertEquals(MapTone.Light, light.mapTone)
+        assertEquals(before.stage, light.stage, "тональность карты не меняет ступень")
+        assertEquals(before.resident, light.resident, "жилец сцены не меняется")
+        assertTrue(before.painted.resident === light.painted.resident, "карточка не пересоздана")
+        assertEquals(before.phase, light.phase, "фаза перехода та же")
+        assertEquals(before.speed, light.speed)
+        assertEquals(before.metrics, light.metrics)
+        assertEquals(
+            bandsBefore,
+            BandLayout.bands(
+                contentHeightDp = 780,
+                geometry = SpeedGeometry.B,
+                railExpanded = light.rail.expanded,
+                stripVisible = light.stripVisible,
+            ),
+            "полосы не двигаются",
+        )
+
+        session.setMapTone(MapTone.Dark)
+        runCurrent()
+        assertEquals(before.phase, session.state.value.phase)
+        assertEquals(before.mapTone, session.state.value.mapTone)
+    }
+
+    @Test
+    fun `initial settings are published on the first state`() = runTest {
+        val initial = RideSettings(mapTone = MapTone.Light, highContrast = true, brightnessPercent = 20)
+        val session = newSession(TestFrameSource(), initialSettings = initial)
+        assertEquals(MapTone.Light, session.state.value.mapTone)
+        assertTrue(session.state.value.highContrast)
+        assertEquals(20, session.state.value.brightnessPercent)
+        session.start(backgroundScope)
+        runCurrent()
+        assertEquals(initial, RideSettings(
+            mapTone = session.state.value.mapTone,
+            highContrast = session.state.value.highContrast,
+            brightnessPercent = session.state.value.brightnessPercent,
+        ))
+    }
+
+    @Test
+    fun `the filter verdict reaches the sheet state`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+        assertNull(session.state.value.filterVerdict)
+        assertEquals("как на основном телефоне", RideSettingsCopy.filterLabel(session.state.value.filterVerdict))
+
+        frames.setFilterVerdict(2)
+        runCurrent()
+        assertEquals(2, session.state.value.filterVerdict)
+        assertEquals("Только звонки", RideSettingsCopy.filterLabel(session.state.value.filterVerdict))
+
+        frames.setFilterVerdict(null)
+        runCurrent()
+        assertNull(session.state.value.filterVerdict)
+    }
+
+    @Test
+    fun `the settings link row sees frame age before the rail stale threshold`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        assertNull(session.state.value.frameAgeSeconds, "без кадра возраста нет")
+        frames.emit(TelemetryFrame(37, 24_800.0, 4_320_000, 0))
+        runCurrent()
+        assertEquals(0L, session.state.value.frameAgeSeconds)
+
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(1L, session.state.value.frameAgeSeconds)
+        assertNull(session.state.value.rail.frameAgeSeconds, "строка статуса показывает возраст только с 3 с")
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(3L, session.state.value.frameAgeSeconds)
+        assertEquals(3L, session.state.value.rail.frameAgeSeconds)
+    }
+
     private fun TestScope.newSession(
         frames: TestFrameSource,
         clock: MonotonicClock = VirtualClock(testScheduler),
+        initialSettings: RideSettings = RideSettings(),
+        onSettingsChanged: (RideSettings) -> Unit = {},
     ): RideSession =
         RideSession(
             clock = clock,
             frames = frames,
             wallClock = { "14:32" },
+            initialSettings = initialSettings,
+            onSettingsChanged = onSettingsChanged,
         )
 
     private suspend fun TestScope.requestAndFinish(
@@ -693,8 +887,16 @@ class RideSessionTest {
 
         override val rideEnded: Flow<Unit> = _rideEnded
 
+        private val _filterVerdict = MutableStateFlow<Int?>(null)
+
+        override val filterVerdict: StateFlow<Int?> = _filterVerdict
+
         fun emit(frame: TelemetryFrame) {
             _telemetry.tryEmit(frame)
+        }
+
+        fun setFilterVerdict(verdict: Int?) {
+            _filterVerdict.value = verdict
         }
 
         fun endRide() {

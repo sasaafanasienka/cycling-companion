@@ -73,6 +73,7 @@ fun StatusRailBand(
     state: StatusRailState,
     actions: RideActions,
     modifier: Modifier = Modifier,
+    highContrast: Boolean = false,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -84,6 +85,7 @@ fun StatusRailBand(
             actions = actions,
             affordances = affordances,
             rowHeightDp = VeloDimens.STATUS_RAIL_DP,
+            highContrast = highContrast,
         )
         if (state.expanded) {
             Row(
@@ -112,6 +114,7 @@ private fun RailRow(
     actions: RideActions,
     affordances: RailAffordances,
     rowHeightDp: Int,
+    highContrast: Boolean,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -141,7 +144,7 @@ private fun RailRow(
 
         // Чип stale стоит рядом с точкой связи; чип пропущенного звонка живёт
         // только в своём слоте слева от часов (E02-REQ-94).
-        (state.chip as? RailChip.Stale)?.let { StaleChip(it.seconds) }
+        (state.chip as? RailChip.Stale)?.let { StaleChip(it.seconds, highContrast) }
 
         Spacer(Modifier.weight(1f))
 
@@ -241,16 +244,17 @@ private fun LinkDot(link: LinkIndicator) {
 
 /** Чип stale 24dp: рамка stale 45 %, текст 12sp (DESIGN, `stale-chip`). */
 @Composable
-private fun StaleChip(seconds: Long) {
+private fun StaleChip(seconds: Long, highContrast: Boolean) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
     val shape = RoundedCornerShape(VeloDimens.STALE_CHIP_DP.dp)
+    val borderDp = if (highContrast) VeloDimens.LINE_HIGH_CONTRAST_DP else VeloDimens.CARD_BORDER_DP
     Row(
         modifier = Modifier
             .height(VeloDimens.STALE_CHIP_DP.dp)
             .clip(shape)
             .border(
-                width = VeloDimens.CARD_BORDER_DP.dp,
+                width = borderDp.dp,
                 color = colors.stale.copy(alpha = VeloOpacity.CHIP_BORDER),
                 shape = shape,
             )

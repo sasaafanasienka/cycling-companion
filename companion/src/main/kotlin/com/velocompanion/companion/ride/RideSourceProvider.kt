@@ -31,6 +31,12 @@ data class RideSourceOptions(
      * `ride_control(end)` и остановка потока.
      */
     val demoEnd: Boolean = false,
+    /**
+     * Только debug вместе с [demoStream]: один кадр `notification` с
+     * `verdict = 2`, чтобы строка фильтра в шторке показала значение из
+     * `verdict` до `E04` (E02-REQ-124).
+     */
+    val demoFilter: Boolean = false,
 )
 
 /**

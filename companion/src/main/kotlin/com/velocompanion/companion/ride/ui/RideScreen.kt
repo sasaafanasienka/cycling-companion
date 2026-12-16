@@ -58,7 +58,7 @@ fun RideScreen(
     state: RideUiState,
     actions: RideActions,
     modifier: Modifier = Modifier,
-    cardContent: @Composable (Resident) -> Unit = { CenterCardStub() },
+    cardContent: @Composable (Resident) -> Unit = { CenterCardStub(highContrast = state.highContrast) },
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -135,6 +135,7 @@ fun RideScreen(
             StatusRailBand(
                 state = state.rail,
                 actions = actions,
+                highContrast = state.highContrast,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(railHeight),
@@ -172,6 +173,7 @@ fun RideScreen(
             // (E02-REQ-49, 50).
             if (state.stripVisible) {
                 MediaStripBand(
+                    highContrast = state.highContrast,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(stripHeight),
@@ -181,10 +183,15 @@ fun RideScreen(
                 state = state.map,
                 bandHeightDp = bands.mapDp,
                 highContrast = state.highContrast,
+                tone = state.mapTone,
+                reduceMotion = reduceMotion,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(mapHeight),
             )
+        }
+        if (state.settingsVisible) {
+            RideSettingsSheet(state = state, actions = actions)
         }
     }
 }

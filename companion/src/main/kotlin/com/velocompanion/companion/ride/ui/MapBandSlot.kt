@@ -1,5 +1,7 @@
 package com.velocompanion.companion.ride.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velocompanion.companion.ride.MapBand
 import com.velocompanion.companion.ride.MapBandState
+import com.velocompanion.companion.ride.MapStyle
+import com.velocompanion.companion.ride.MapStyles
+import com.velocompanion.companion.ride.MapTone
+import com.velocompanion.companion.ride.MapToneRule
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.LocalVeloTypography
 import com.velocompanion.companion.ui.theme.VeloDimens
@@ -54,6 +60,13 @@ import com.velocompanion.companion.ui.theme.VeloType
  * 24sp и «Тетеринг на основном телефоне» 16sp вторичным (E02-REQ-62, 63).
  * Спиннера нет вовсе: в модели состояния нет «загружается» (E02-REQ-66).
  *
+ * Тональность карты (E02-REQ-114..118) приходит сюда швом [MapStyle]: в `E02`
+ * рендерера нет, поэтому стиль применяется к заглушке — тёмная тональность
+ * оставляет `surface-sunken`, светлая берёт светлую подложку карты и тёмную
+ * подпись. Смена тональности — `Crossfade` ровно на 240ms (0ms при reduce
+ * motion); полоса, раствор, зоны и копия не меняются, карточка не
+ * пересоздаётся. `E03` заменяет ветку заглушки рендерером, получая тот же шов.
+ *
  * Зоны точки положения и атрибуции зарезервированы и посчитаны [MapBand]: текст
  * заглушки заканчивается выше круга радиусом 56dp, атрибуция отсчитывается от
  * верха навигационной полосы (E02-REQ-64, 65). Сами зоны пусты — точку и текст
@@ -68,6 +81,8 @@ fun MapBandSlot(
     state: MapBandState,
     bandHeightDp: Int,
     highContrast: Boolean,
+    tone: MapTone,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalVeloColors.current
@@ -83,19 +98,35 @@ fun MapBandSlot(
         val puck = MapBand.puckZone(bandWidthDp, bandHeightDp)
         val attribution = MapBand.attributionZone(bandWidthDp, bandHeightDp, navBarInset.value)
 
-        // Подложка и штриховка принадлежат заглушке, а не полосе: когда `E03`
-        // принесёт последний кадр, он рисуется вместо них, а не поверх штриховки.
-        if (state.placeholder) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(colors.surfaceSunken),
-            )
-            Hatch(
-                strokeDp = geometry.hatchStrokeDp,
-                stepDp = MapBand.hatchStepDp(geometry.hatchStrokeDp),
-            )
-            PlaceholderCopy(state = state, bandHeightDp = bandHeightDp)
+        // Подложка, штриховка и копия принадлежат заглушке и текущему стилю
+        // карты: `E03` принесёт рендерер в ту же ветку шва. Кроссфейд замечает
+        // только тональность внутри полосы; её высота, зоны и раствор не
+        // пересчитываются (E02-REQ-117, 118).
+        Crossfade(
+            targetState = tone,
+            animationSpec = tween(durationMillis = MapToneRule.crossfadeMillis(reduceMotion)),
+            label = "map-tone",
+            modifier = Modifier.matchParentSize(),
+        ) { currentTone ->
+            if (state.placeholder) {
+                val style = MapStyles.forTone(currentTone)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(style.placeholderFill)),
+                    )
+                    Hatch(
+                        strokeDp = geometry.hatchStrokeDp,
+                        stepDp = MapBand.hatchStepDp(geometry.hatchStrokeDp),
+                    )
+                    PlaceholderCopy(
+                        state = state,
+                        bandHeightDp = bandHeightDp,
+                        style = style,
+                    )
+                }
+            }
         }
 
         // Растворение кверху: красится в цвет фона, поэтому работает и на тёмной,
@@ -143,8 +174,11 @@ fun MapBandSlot(
  * обрезки.
  */
 @Composable
-private fun BoxScope.PlaceholderCopy(state: MapBandState, bandHeightDp: Int) {
-    val colors = LocalVeloColors.current
+private fun BoxScope.PlaceholderCopy(
+    state: MapBandState,
+    bandHeightDp: Int,
+    style: MapStyle,
+) {
     val type = LocalVeloTypography.current
     val fontScale = LocalDensity.current.fontScale
 
@@ -168,14 +202,14 @@ private fun BoxScope.PlaceholderCopy(state: MapBandState, bandHeightDp: Int) {
         Text(
             text = state.title,
             style = scaled(type.mapTitle, scale),
-            color = colors.text,
+            color = Color(style.placeholderTitle),
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(VeloDimens.SPACING_2_DP.dp))
         Text(
             text = state.hint,
             style = scaled(type.mapHint, scale),
-            color = colors.textSecondary,
+            color = Color(style.placeholderHint),
             textAlign = TextAlign.Center,
         )
     }

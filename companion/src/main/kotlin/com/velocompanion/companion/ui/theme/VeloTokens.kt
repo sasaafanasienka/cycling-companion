@@ -221,6 +221,13 @@ object VeloDimens {
 
     const val CLOCK_TARGET_DP = 48
 
+    /** Шторка настроек: строки 56dp и радиус верха 24dp (DESIGN, `settings-sheet`). */
+    const val SETTINGS_ROW_DP = 56
+    const val SETTINGS_SHEET_RADIUS_DP = 24
+
+    /** Линии в высоком контрасте — 2dp (DESIGN, `high-contrast`). */
+    const val LINE_HIGH_CONTRAST_DP = 2
+
     const val MEDIA_STRIP_DP = 56
     const val MEDIA_STRIP_GAP_DP = 12
     const val MEDIA_STRIP_CORNER_DP = 16
@@ -230,9 +237,17 @@ object VeloDimens {
 /** Прозрачности и производные доли из DESIGN.md (`opacity`). */
 object VeloOpacity {
 
+    /** Материал карточки и полоски над картой: 0.92, в высоком контрасте 0.98 (DESIGN). */
     const val CARD_SCRIM = 0.92f
+    const val CARD_SCRIM_HIGH_CONTRAST = 0.98f
     const val PRESSED = 0.12f
     const val CHIP_BORDER = 0.45f
+
+    /** Скрим шторки настроек — 55 % чёрного (DESIGN, `settings-sheet`). */
+    const val SETTINGS_SCRIM_ALPHA = 0.55f
+
+    fun cardScrim(highContrast: Boolean): Float =
+        if (highContrast) CARD_SCRIM_HIGH_CONTRAST else CARD_SCRIM
 
     /** Тень карточки: 45 % чёрного (DESIGN, `Elevation & Depth`). */
     const val CARD_SHADOW_ALPHA = 0.45f
@@ -256,6 +271,9 @@ object VeloTimings {
 
     /** Кроссфейд ступени скорости (E02-REQ-17). */
     const val STAGE_CROSSFADE_MS = 120
+
+    /** Смена тональности карты (E02-REQ-117; DESIGN, `map-tone-swap`). */
+    const val MAP_TONE_SWAP_MS = 240
 
     /** Звонок прерывает текущего жильца за 120ms (E02-REQ-29). */
     const val CALL_PREEMPT_MS = 120

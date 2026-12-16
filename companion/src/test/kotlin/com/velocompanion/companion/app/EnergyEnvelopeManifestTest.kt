@@ -86,6 +86,26 @@ class EnergyEnvelopeManifestTest {
     }
 
     @Test
+    fun `the ride window keeps the screen on by flag and puts brightness on window attributes`() {
+        val window = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/platform/AndroidPlatform.kt",
+        ).readText()
+        assertTrue(window.contains("class AndroidRideWindow"))
+        assertTrue(window.contains("FLAG_KEEP_SCREEN_ON"))
+        assertTrue(window.contains("screenBrightness"))
+        assertTrue(window.contains("window.attributes"))
+        assertTrue(!window.contains("PowerManager"))
+        assertTrue(!window.contains("newWakeLock"))
+
+        val activity = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/ui/RideActivity.kt",
+        ).readText()
+        assertTrue(activity.contains("AndroidRideWindow"))
+        assertTrue(activity.contains("RideWindowRule"))
+        assertTrue(!activity.contains("PowerManager"))
+    }
+
+    @Test
     fun `the battery step promises only the system settings action`() {
         val onboarding = projectFile(
             "companion/src/main/kotlin/com/velocompanion/companion/onboarding/CompanionOnboarding.kt",

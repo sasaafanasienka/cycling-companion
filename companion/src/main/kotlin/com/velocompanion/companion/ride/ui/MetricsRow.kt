@@ -39,6 +39,7 @@ fun MetricsRow(
     columns: MetricColumns,
     stale: Boolean,
     modifier: Modifier = Modifier,
+    highContrast: Boolean = false,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -59,7 +60,7 @@ fun MetricsRow(
             stale = stale,
             modifier = Modifier.weight(1f),
         )
-        MetricDivider()
+        MetricDivider(highContrast)
         MetricCell(
             label = RideCopy.LABEL_DISTANCE,
             value = distance,
@@ -67,7 +68,7 @@ fun MetricsRow(
             modifier = Modifier.weight(1f),
         )
         if (columns == MetricColumns.Three) {
-            MetricDivider()
+            MetricDivider(highContrast)
             MetricCell(
                 label = RideCopy.LABEL_AVERAGE,
                 value = average,
@@ -118,11 +119,16 @@ private fun MetricCell(
 }
 
 @Composable
-private fun MetricDivider() {
+private fun MetricDivider(highContrast: Boolean) {
     val colors = LocalVeloColors.current
+    val widthDp = if (highContrast) {
+        VeloDimens.LINE_HIGH_CONTRAST_DP
+    } else {
+        VeloDimens.METRIC_DIVIDER_DP
+    }
     Box(
         modifier = Modifier
-            .width(VeloDimens.METRIC_DIVIDER_DP.dp)
+            .width(widthDp.dp)
             .height(DIVIDER_HEIGHT_DP.dp)
             .background(colors.hairline),
     )

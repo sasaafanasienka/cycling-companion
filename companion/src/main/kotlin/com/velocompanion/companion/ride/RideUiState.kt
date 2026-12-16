@@ -69,11 +69,21 @@ data class RideUiState(
      */
     val stripVisible: Boolean = false,
     /**
-     * Высокий контраст: раствор карты 24dp вместо 48dp и линии 2dp вместо 1dp
-     * (E02-REQ-60). Настройка райдера приходит в s06, поэтому флаг один на всё
-     * состояние, а не копия в полосе карты.
+     * Высокий контраст: раствор карты 24dp вместо 48dp, линии 2dp вместо 1dp,
+     * α карточки 0.98, без прозрачности под текстом значений (E02-REQ-60, 119,
+     * 127..129). Настройка райдера из s06, поэтому флаг один на всё состояние.
      */
     val highContrast: Boolean = false,
+    /** Тональность карты, независимая от всегда тёмной темы (E02-REQ-114..116). */
+    val mapTone: MapTone = MapTone.Dark,
+    /** Яркость окна 20–100 %, по умолчанию 75 % (E02-REQ-120, 121). */
+    val brightnessPercent: Int = RideSettings.BRIGHTNESS_DEFAULT_PERCENT,
+    /** Открыта ли единственная шторка настроек (E02-REQ-112, 113). */
+    val settingsVisible: Boolean = false,
+    /** Байт `verdict` последнего кадра `notification` в сессии, если он был (ADR-009). */
+    val filterVerdict: Int? = null,
+    /** Возраст последнего применённого кадра в целых секундах для строки «Связь». */
+    val frameAgeSeconds: Long? = null,
 ) {
 
     /**
@@ -89,13 +99,17 @@ data class RideUiState(
  * нажатие на цифру ничего не делает (E02-REQ-11).
  *
  * `null` — намеренное «размещено, не связано»: кнопка не рисуется и её зона не
- * принимает нажатий, поэтому в этой истории нет мёртвых целей. Шторка настроек
- * приходит в s06 (`onClockClick`), резервный приёмник — в s07
- * (`onFallbackClick`), пропущенный звонок и плеер — в s02/s05.
+ * принимает нажатий, поэтому в этой истории нет мёртвых целей. Часы открывают
+ * единственную шторку настроек (s06), её закрытие и изменения трёх настроек идут
+ * теми же действиями, а резервный приёмник — в s07.
  */
 data class RideActions(
     val onClockClick: (() -> Unit)? = null,
     val onPlayerClick: (() -> Unit)? = null,
     val onChipClick: (() -> Unit)? = null,
     val onFallbackClick: (() -> Unit)? = null,
+    val onCloseSettings: (() -> Unit)? = null,
+    val onMapToneSelected: ((MapTone) -> Unit)? = null,
+    val onHighContrastChange: ((Boolean) -> Unit)? = null,
+    val onBrightnessChange: ((Int) -> Unit)? = null,
 )

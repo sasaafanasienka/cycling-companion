@@ -46,4 +46,11 @@ interface RideFrameSource {
      * источника: `CompanionRideFeed` не пускает поздние кадры дальше.
      */
     val rideEnded: Flow<Unit>
+
+    /**
+     * Байт `verdict` последнего дошедшего кадра `notification` в текущей сессии
+     * или `null`, пока такого кадра не было (ADR-009). Это единственный вход
+     * строки «Фильтр: …» на руле; сам фильтр живёт только на `primary`.
+     */
+    val filterVerdict: StateFlow<Int?>
 }
