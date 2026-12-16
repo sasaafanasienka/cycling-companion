@@ -167,6 +167,9 @@ class PrimaryActivity : ComponentActivity() {
                         state = demo?.state ?: pairingScreen(input),
                         startOpen = demo?.openDiagnostics == true,
                         onAction = ::perform,
+                        onExportJournal = {
+                            graph.exportJournal(getString(R.string.journal_export_chooser))
+                        },
                     )
                 }
             }
@@ -292,6 +295,7 @@ private fun PairingScreen(
     state: PairingScreenState,
     startOpen: Boolean = false,
     onAction: (PairingAction) -> Unit,
+    onExportJournal: (() -> Unit)? = null,
 ) {
     val colors = LocalVeloColors.current
 
@@ -340,7 +344,9 @@ private fun PairingScreen(
 
         // The last row and the smallest text on the screen: a fact sheet for the
         // rider, not a second control panel (INV-5).
-        (state as? PairingScreenState.Ready)?.let { DiagnosticsBlock(it.diagnostics, startOpen) }
+        (state as? PairingScreenState.Ready)?.let {
+            DiagnosticsBlock(it.diagnostics, startOpen, onExportJournal)
+        }
     }
 }
 
@@ -387,7 +393,11 @@ private fun NoticeLine(notice: PairingNotice, inProgress: Boolean, searchingSeco
  * instead of explaining the screen.
  */
 @Composable
-private fun DiagnosticsBlock(diagnostics: PairingDiagnostics, startOpen: Boolean = false) {
+private fun DiagnosticsBlock(
+    diagnostics: PairingDiagnostics,
+    startOpen: Boolean = false,
+    onExportJournal: (() -> Unit)? = null,
+) {
     val colors = LocalVeloColors.current
     var open by remember { mutableStateOf(startOpen) }
     var copied by remember { mutableStateOf(false) }
@@ -443,6 +453,19 @@ private fun DiagnosticsBlock(diagnostics: PairingDiagnostics, startOpen: Boolean
                         text = stringResource(
                             if (copied) R.string.action_log_copied else R.string.action_copy_log,
                         ),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            onExportJournal?.let { export ->
+                OutlinedButton(
+                    onClick = export,
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(VeloDimens.CARD_BORDER_DP.dp, colors.hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_export_journal),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }

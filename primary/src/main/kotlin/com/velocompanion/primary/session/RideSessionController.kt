@@ -43,6 +43,10 @@ class RideSessionController(
     private val enqueueAnnouncement: (Frame) -> Boolean,
     private val newSessionId: () -> ULong,
     tickMillis: Long = RideStreamer.TICK_MILLIS,
+    /** Journal hook: one call when a new ride id is created, with its start moment. */
+    private val onSessionStarted: (sessionId: ULong, monoMillis: Long) -> Unit = { _, _ -> },
+    /** Journal hook: one call when the open ride closes with `ride_end`. */
+    private val onSessionEnded: (sessionId: ULong, monoMillis: Long) -> Unit = { _, _ -> },
 ) {
 
     private val streamer = RideStreamer(
@@ -117,7 +121,8 @@ class RideSessionController(
         }
 
         streamedLink = link
-        announcer.startSession()
+        val sessionId = announcer.startSession()
+        onSessionStarted(sessionId, nowMillis)
         if (peerSupportsRideSession) {
             announcer.requestAnnouncement()
             announcer.flush()
@@ -146,9 +151,13 @@ class RideSessionController(
     fun end(notifyPeer: Boolean, nowMillis: Long = clock.nowMillis()) {
         rideEnded = true
         streamedLink = null
+        val closingId = announcer.currentSessionId
         if (streamer.isActive) {
             streamer.end(notifyPeer = notifyPeer, nowMillis = nowMillis)
         }
         announcer.endSession()
+        if (closingId != null) {
+            onSessionEnded(closingId, nowMillis)
+        }
     }
 }

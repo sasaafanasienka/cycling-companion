@@ -47,6 +47,8 @@
     <string name="action_forget_pair">Забыть пару</string>
     <string name="action_copy_log">Скопировать журнал</string>
     <string name="action_log_copied">Журнал скопирован</string>
+    <string name="action_export_journal">Поделиться журналом</string>
+    <string name="journal_export_chooser">Журнал сеанса</string>
     <string name="action_request_permissions">Разрешить</string>
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>

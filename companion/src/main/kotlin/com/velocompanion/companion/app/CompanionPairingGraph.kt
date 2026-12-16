@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import com.velocompanion.companion.ble.LinkLossReason
 import com.velocompanion.companion.ble.LinkState
+import com.velocompanion.companion.journal.CompanionJournal
+import com.velocompanion.companion.journal.JournalDevice
+import com.velocompanion.companion.journal.JournalExport
+import com.velocompanion.companion.journal.SessionJournal
 import com.velocompanion.companion.link.AutoConnectCommand
 import com.velocompanion.companion.link.AutoConnectPhase
 import com.velocompanion.companion.link.AutoConnectSnapshot
@@ -38,6 +43,7 @@ import com.velocompanion.companion.platform.DeviceIdentity
 import com.velocompanion.companion.platform.PlatformCapabilities
 import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.companion.platform.SystemMonotonicClock
+import com.velocompanion.companion.platform.SystemWallClock
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
@@ -53,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Manual container of the `companion` device link (ADR-014).
@@ -90,6 +97,15 @@ class CompanionPairingGraph(context: Context) {
 
     private val localDeviceId: ByteArray = DeviceIdentity(appContext).deviceId()
 
+    /** Local session journal (docs/journal-format-v1.md); never leaves without the tester's share. */
+    private val journal = SessionJournal(
+        directory = File(appContext.filesDir, "journal"),
+        device = JournalDevice.COMPANION,
+        monoClock = clock,
+        wallClock = SystemWallClock,
+    )
+    private val companionJournal = CompanionJournal(journal, clock)
+
     private val linkSlot = LinkSlot<BleCompanionTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
 
@@ -124,6 +140,9 @@ class CompanionPairingGraph(context: Context) {
         localDeviceId = localDeviceId,
         store = store,
         events = events,
+        onTimeSyncSample = { sample ->
+            companionJournal.onTimeSync(sample.offsetMillis, sample.rttMillis)
+        },
     )
 
     /** The pure auto-connect schedule (R51, R52, AD-10). */
@@ -198,6 +217,7 @@ class CompanionPairingGraph(context: Context) {
     fun start() {
         if (started) return
         started = true
+        CompanionRideRuntime.feed.attachJournal(companionJournal)
         startSender()
         refreshNotification(force = true)
         refreshPlatformStatus()
@@ -376,9 +396,14 @@ class CompanionPairingGraph(context: Context) {
     /** The same journal as one text, ready for the clipboard. */
     fun linkEventsText(): String = events.text()
 
+    /** Share this phone's own session journal through the local share sheet (E01-REQ-92). */
+    fun exportJournal(chooserTitle: String): Boolean =
+        JournalExport.exportAndShare(appContext, journal, JournalDevice.COMPANION, SystemWallClock, chooserTitle)
+
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
         started = false
+        CompanionRideRuntime.feed.attachJournal(null)
         CompanionRideRuntime.feed.onLinkDown()
         CompanionLinkService.stop(appContext)
         autoJob?.cancel()
@@ -463,6 +488,7 @@ class CompanionPairingGraph(context: Context) {
                 localDeviceId = localDeviceId,
                 events = events,
                 scanThrottle = scanThrottle,
+                onDrop = { kind -> companionJournal.onDrop(kind) },
             )
             when (val result = start(candidate)) {
                 is LinkStartResult.Refused -> {
@@ -588,6 +614,7 @@ class CompanionPairingGraph(context: Context) {
             launch {
                 link.state.collect { state ->
                     _linkStage.value = state
+                    journalLinkState(state)
                     when (state) {
                         is LinkState.Live -> {
                             sawLive = true
@@ -862,6 +889,25 @@ class CompanionPairingGraph(context: Context) {
     private fun releaseLink(link: BleCompanionTransport) {
         if (!linkSlot.release(link)) return
         scope.launch { link.close() }
+    }
+
+    /** The link state as the journal's metadata vocabulary (`docs/journal-format-v1.md`). */
+    private fun journalLinkState(state: LinkState) {
+        val name = when (state) {
+            LinkState.Idle -> "idle"
+            LinkState.Connecting -> "connecting"
+            is LinkState.Live -> "live"
+            is LinkState.Lost -> "lost"
+            LinkState.Closed -> "closed"
+        }
+        val reason = (state as? LinkState.Lost)?.reason?.let { loss ->
+            when (loss) {
+                LinkLossReason.PEER_CLOSED -> "peer_closed"
+                LinkLossReason.CONNECTION_FAILED -> "connection_failed"
+                LinkLossReason.LINK_ERROR -> "link_error"
+            }
+        }
+        companionJournal.onLinkState(name, reason)
     }
 
     private fun enqueue(frames: List<Frame>) {
