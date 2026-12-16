@@ -32,11 +32,14 @@ class RideSession(
     acceptedKinds: Set<ResidentKind> = ResidentKind.CANONICAL,
     initialSettings: RideSettings = RideSettings(),
     private val onSettingsChanged: (RideSettings) -> Unit = {},
+    private val accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
+    private val awaitingDataDelayMs: Long = VeloTimings.AWAITING_DATA_MS,
 ) {
 
     private val arbiter = CenterStageArbiter(clock, acceptedKinds)
     private var settings: RideSettings = initialSettings
     private var settingsVisible: Boolean = false
+    private var access: RideAccessSnapshot = RideAccessSnapshot()
 
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<RideUiState> = _state.asStateFlow()
@@ -49,7 +52,13 @@ class RideSession(
     private var started: Boolean = false
     private var stripRequested: Boolean = false
 
-    /** Запуск: кадры, состояние связи и единственный 1 Гц тикер возраста кадра. */
+    private var awaitingData: Boolean = false
+    private var awaitingJob: Job? = null
+    private var linkDownSinceMillis: Long? = null
+    private var fallbackOfferJob: Job? = null
+    private var fallbackActive: Boolean = false
+
+    /** Запуск: кадры, состояние связи, доступ и единственный 1 Гц тикер возраста. */
     fun start(scope: CoroutineScope) {
         if (started) return
         started = true
@@ -58,7 +67,7 @@ class RideSession(
             frames.telemetry.collect { frame -> onFrame(frame) }
         }
         scope.launch {
-            frames.link.collect { publish() }
+            frames.link.collect { link -> onLinkChanged(link.hasLink) }
         }
         scope.launch {
             frames.rideEnded.collect { onRideEnded() }
@@ -72,6 +81,9 @@ class RideSession(
                 publish()
             }
         }
+        scheduleAwaitingDeadline()
+        onLinkChanged(frames.link.value.hasLink)
+        refreshAccess()
     }
 
     /**
@@ -110,9 +122,96 @@ class RideSession(
     fun onFrame(frame: TelemetryFrame) {
         latest = frame
         ended = false
+        awaitingData = false
+        awaitingJob?.cancel()
+        awaitingJob = null
         lastFrameAtMillis = clock.nowMillis()
         scheduleStaleDeadline()
         publish()
+    }
+
+    /**
+     * До первого кадра значения — нули (E02-REQ-135). Если за 1 с кадра так и
+     * не пришло, одноразовая задержка включает `awaitingData`, и публикация
+     * рисует «—» вместо нулей (E02-REQ-136). Первый кадр или конец поездки
+     * снимают эту задержку.
+     */
+    private fun scheduleAwaitingDeadline() {
+        awaitingJob?.cancel()
+        val currentScope = scope ?: return
+        awaitingJob = currentScope.launch {
+            delay(awaitingDataDelayMs)
+            if (latest == null && !ended) {
+                awaitingData = true
+                publish()
+            }
+        }
+    }
+
+    /**
+     * Связь пропала или вернулась. Связь только запускает/снимает предложение
+     * резерва (E02-REQ-137, 138): режим она не включает и не выключает
+     * (E02-INV-4, ADR-007).
+     */
+    private fun onLinkChanged(hasLink: Boolean) {
+        if (!hasLink) {
+            if (linkDownSinceMillis == null) {
+                linkDownSinceMillis = clock.nowMillis()
+                scheduleFallbackOfferDeadline()
+            }
+        } else {
+            linkDownSinceMillis = null
+            fallbackOfferJob?.cancel()
+            fallbackOfferJob = null
+        }
+        publish()
+    }
+
+    /**
+     * Кнопка резерва предлагается, когда связи нет дольше 5 с (E02-REQ-138).
+     * Точный срок — одноразовая задержка; она ничего не включает, только
+     * публикует предложение.
+     */
+    private fun scheduleFallbackOfferDeadline() {
+        fallbackOfferJob?.cancel()
+        val currentScope = scope ?: return
+        fallbackOfferJob = currentScope.launch {
+            delay(VeloTimings.FALLBACK_OFFER_AFTER_MS + 1L)
+            publish()
+        }
+    }
+
+    private fun fallbackOffered(): Boolean {
+        if (frames.link.value.hasLink) return false
+        val since = linkDownSinceMillis ?: return false
+        return clock.nowMillis() - since > VeloTimings.FALLBACK_OFFER_AFTER_MS
+    }
+
+    /**
+     * Перечитать доступ у платформенного фасада. Вызывается при старте экрана
+     * и при возврате из системных настроек; запросов разрешений не делает.
+     */
+    fun refreshAccess() {
+        access = accessSource.read()
+        publish()
+    }
+
+    /**
+     * Единственная точка переключения `minimal-fallback` — нажатие райдера на
+     * кнопку в статус-строке (E02-INV-4, E02-REQ-139). Включение возможно
+     * только когда кнопка предложена дольше 5 с и локация выдана; выключение
+     * возможно всегда, пока режим включён, в том числе после возврата связи.
+     */
+    fun toggleFallback(): Boolean {
+        if (fallbackActive) {
+            fallbackActive = false
+            publish()
+            return true
+        }
+        if (!fallbackOffered() || access.location !is RideAccess.Granted) return false
+        fallbackActive = true
+        publish()
+        return true
     }
 
     /**
@@ -143,6 +242,9 @@ class RideSession(
     private fun onRideEnded() {
         ended = true
         latest = null
+        awaitingData = false
+        awaitingJob?.cancel()
+        awaitingJob = null
         lastFrameAtMillis = null
         staleJob?.cancel()
         staleJob = null
@@ -219,43 +321,65 @@ class RideSession(
         val stripVisible = stripRequested && !stageHasCard
         val visible = snapshot.visible
         val link = frames.link.value
-        val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
-        val stale = StatusRailRules.valuesStale(ageMillis)
-        val rawFrameAgeSeconds = ageMillis?.let { (it.coerceAtLeast(0L)) / 1_000L }
-        val indicator = StatusRailRules.linkIndicator(ageMillis, link.hasLink)
-        val ageSeconds = StatusRailRules.frameAgeSeconds(ageMillis)
         val frame = latest
+        val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
+        val awaiting = awaitingData && frame == null && !ended
+        val stale = !ended && frame != null &&
+            (StatusRailRules.valuesStale(ageMillis) || fallbackActive)
+        val rawFrameAgeSeconds = ageMillis?.let { (it.coerceAtLeast(0L)) / 1_000L }
+        val indicator = when {
+            !link.hasLink -> LinkIndicator.NoLink
+            stale -> LinkIndicator.Stale
+            else -> LinkIndicator.Live
+        }
+        val ageSeconds = StatusRailRules.frameAgeSeconds(ageMillis)
+        val linkDownSeconds = linkDownSinceMillis?.let {
+            ((clock.nowMillis() - it).coerceAtLeast(0L)) / 1_000L
+        }
+        val staleSeconds = if (stale) ageSeconds ?: rawFrameAgeSeconds ?: 0L else null
+        val degradation = DegradationRules.notice(access)
+        val fallback = FallbackState(
+            offered = fallbackOffered(),
+            active = fallbackActive,
+            location = access.location,
+        )
 
         val rail = StatusRailState(
             link = indicator,
             frameAgeSeconds = ageSeconds,
+            linkDownSeconds = linkDownSeconds,
             primaryBattery = link.primaryBattery,
             companionBattery = link.companionBattery,
             gps = link.gps,
             clock = wallClock(),
             // Chip is driven by value staleness, independent of the dot: a dropped
             // link still marks stale values with the word after 3 s (E02-REQ-104,
-            // 105); the dot keeps its link precedence (red for no link).
+            // 105); the dot keeps its link precedence (red for no link). When the
+            // fallback mode forces stale, the word still accompanies colour+hatch.
             chip = StatusRailRules.chip(
-                staleSeconds = if (stale) ageSeconds else null,
+                staleSeconds = staleSeconds,
                 missedCallPending = false,
             ),
             playerButtonVisible = false,
             versionIncompatible = link.versionIncompatible,
+            fallback = fallback,
+            degradation = degradation,
         )
 
         _state.value = RideUiState(
             speed = when {
                 frame != null -> SpeedValue.Digits(frame.speedKmh)
                 ended -> SpeedValue.Digits(0)
-                else -> SpeedValue.NoData
+                awaiting -> SpeedValue.NoData
+                else -> SpeedValue.Digits(0)
             },
             stage = SpeedStageRule.stage(visible),
             rail = rail,
             metrics = when {
                 frame != null -> RideMetrics(elapsedMillis = frame.elapsedMillis, distanceMeters = frame.distanceMeters)
                 ended -> RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0)
-                else -> RideMetrics()
+                awaiting -> RideMetrics()
+                else -> RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0)
             },
             stale = stale,
             resident = visible,
@@ -295,14 +419,15 @@ class RideSession(
     }
 
     private fun initialState(): RideUiState = RideUiState(
-        speed = SpeedValue.NoData,
+        speed = SpeedValue.Digits(0),
         stage = SpeedStage.A,
         rail = StatusRailState(
             link = LinkIndicator.NoLink,
             frameAgeSeconds = null,
+            linkDownSeconds = 0L,
             clock = wallClock(),
         ),
-        metrics = RideMetrics(),
+        metrics = RideMetrics(elapsedMillis = 0L, distanceMeters = 0.0),
         resident = Resident.Metrics,
         phase = StagePhase.Steady(Resident.Metrics),
         map = MapBandRule.stateFor(),

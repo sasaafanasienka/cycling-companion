@@ -6,9 +6,9 @@ sealed interface SpeedValue {
     data class Digits(val kmh: Int) : SpeedValue
 
     /**
-     * Прочерк «—» 84sp в `textMuted`, без штриховки и чипа. Переход в него по
-     * таймауту 1 с — история s07; здесь он существует как состояние отрисовки,
-     * чтобы экран не пришлось перестраивать под него позже.
+     * Прочерк «—» 84sp в `textMuted`, без штриховки и чипа. До первого кадра
+     * секунду стоят нули, затем при отсутствии кадра — этот прочерк
+     * (E02-REQ-135, 136, 160); он никогда не становится stale (E02-REQ-159).
      */
     data object NoData : SpeedValue
 }
@@ -108,6 +108,7 @@ data class RideActions(
     val onPlayerClick: (() -> Unit)? = null,
     val onChipClick: (() -> Unit)? = null,
     val onFallbackClick: (() -> Unit)? = null,
+    val onDegradationAction: (() -> Unit)? = null,
     val onCloseSettings: (() -> Unit)? = null,
     val onMapToneSelected: ((MapTone) -> Unit)? = null,
     val onHighContrastChange: ((Boolean) -> Unit)? = null,

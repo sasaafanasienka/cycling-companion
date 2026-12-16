@@ -57,6 +57,7 @@ fun MetricsRow(
         MetricCell(
             label = RideCopy.LABEL_TIME,
             value = time,
+            awaiting = metrics.elapsedMillis == null,
             stale = stale,
             modifier = Modifier.weight(1f),
         )
@@ -64,6 +65,7 @@ fun MetricsRow(
         MetricCell(
             label = RideCopy.LABEL_DISTANCE,
             value = distance,
+            awaiting = metrics.distanceMeters == null,
             stale = stale,
             modifier = Modifier.weight(1f),
         )
@@ -72,6 +74,7 @@ fun MetricsRow(
             MetricCell(
                 label = RideCopy.LABEL_AVERAGE,
                 value = average,
+                awaiting = metrics.averageKmh == null,
                 stale = stale,
                 modifier = Modifier
                     .weight(1f)
@@ -85,13 +88,21 @@ fun MetricsRow(
 private fun MetricCell(
     label: String,
     value: String,
+    awaiting: Boolean,
     stale: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
-    val staleColor = colors.stale
-    val valueColor = if (stale) staleColor else colors.text
+    // Прочерк «—» никогда не получает stale-цвет или штриховку (E02-REQ-159,
+    // 160): даже если сцена помечена stale, ожидающее значение остаётся
+    // приглушённым и без декора. Цвет и штриховка — только у живого значения.
+    val showStale = stale && !awaiting
+    val valueColor = when {
+        awaiting -> colors.textMuted
+        showStale -> colors.stale
+        else -> colors.text
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -104,12 +115,12 @@ private fun MetricCell(
             style = type.metricValue,
             color = valueColor,
             maxLines = 1,
-            modifier = if (stale) {
+            modifier = if (showStale) {
                 // Штриховка — часть строки значения, а не отдельный элемент:
                 // метрики и их размеры не двигаются (E02-REQ-103, 107).
                 Modifier.drawWithContent {
                     drawContent()
-                    drawStaleHatch(staleColor)
+                    drawStaleHatch(colors.stale)
                 }
             } else {
                 Modifier

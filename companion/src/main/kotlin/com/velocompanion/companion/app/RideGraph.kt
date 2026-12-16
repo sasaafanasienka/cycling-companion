@@ -4,6 +4,8 @@ import com.velocompanion.companion.platform.SystemMonotonicClock
 import com.velocompanion.companion.ride.ResidentKind
 import com.velocompanion.companion.ride.ResidentRequest
 import com.velocompanion.companion.ride.ResidentSource
+import com.velocompanion.companion.ride.RideAccessSnapshot
+import com.velocompanion.companion.ride.RideAccessSource
 import com.velocompanion.companion.ride.RideActions
 import com.velocompanion.companion.ride.RideFormat
 import com.velocompanion.companion.ride.RideFrameSource
@@ -11,6 +13,7 @@ import com.velocompanion.companion.ride.RideSession
 import com.velocompanion.companion.ride.RideSettings
 import com.velocompanion.companion.ride.RideSettingsRepository
 import com.velocompanion.companion.ride.RideUiState
+import com.velocompanion.companion.ui.theme.VeloTimings
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +44,12 @@ import kotlinx.coroutines.launch
  *   только на этот запуск.
  * @param settingsRepository единственный владелец трёх настроек райдера;
  *   `null` — умолчания без записи (удобно в тестах и предпросмотре).
+ * @param accessSource чтение отказов и недоступных возможностей у платформенного
+ *   фасада; по умолчанию всё выдано, поэтому JVM-предпросмотр не зависит от ОС.
+ * @param onOpenAppSettings действие строки деградации; `null` оставляет кнопку
+ *   не нарисованной, чтобы на экране не было мёртвой цели (E02-REQ-134).
+ * @param demoHoldZeros только для скриншота эмулятора: держит нули до первого
+ *   кадра дольше 1 с (E02-REQ-135); в продуктовом запуске всегда `false`.
  */
 class RideGraph(
     frames: RideFrameSource,
@@ -48,6 +57,9 @@ class RideGraph(
     private val demoStrip: Boolean = false,
     private val highContrast: Boolean = false,
     private val settingsRepository: RideSettingsRepository? = null,
+    accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
+    private val onOpenAppSettings: (() -> Unit)? = null,
+    private val demoHoldZeros: Boolean = false,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -62,6 +74,8 @@ class RideGraph(
             initialSettings
         },
         onSettingsChanged = { settingsRepository?.apply(it) },
+        accessSource = accessSource,
+        awaitingDataDelayMs = if (demoHoldZeros) Long.MAX_VALUE else VeloTimings.AWAITING_DATA_MS,
     )
 
     private var demoJob: Job? = null
@@ -71,17 +85,25 @@ class RideGraph(
 
     /**
      * Действия райдера. Часы открывают единственную шторку настроек (E02-REQ-112),
-     * её строки меняют три настройки и закрывают шторку; резервный приёмник —
-     * s07, чип и плеер — s02/s05. На экране нет ни одной цели, которая ничего не
-     * делает (E02-REQ-134).
+     * её строки меняют три настройки и закрывают шторку; кнопка резерва — то
+     * единственное нажатие, которое переключает `minimal-fallback` (E02-INV-4,
+     * E02-REQ-139), строка деградации ведёт в настройки приложения. На экране
+     * нет ни одной цели, которая ничего не делает (E02-REQ-134).
      */
     val actions: RideActions = RideActions(
         onClockClick = { session.openSettings() },
+        onFallbackClick = { session.toggleFallback() },
+        onDegradationAction = onOpenAppSettings?.let { open -> { open() } },
         onCloseSettings = { session.closeSettings() },
         onMapToneSelected = { tone -> session.setMapTone(tone) },
         onHighContrastChange = { enabled -> session.setHighContrast(enabled) },
         onBrightnessChange = { percent -> session.setBrightnessPercent(percent) },
     )
+
+    /** Перечитать доступ у фасада при возврате из системных настроек. */
+    fun refreshAccess() {
+        session.refreshAccess()
+    }
 
     fun start() {
         session.start(scope)

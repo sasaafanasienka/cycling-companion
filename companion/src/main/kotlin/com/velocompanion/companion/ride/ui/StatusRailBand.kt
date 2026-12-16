@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -33,10 +35,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.ride.LinkIndicator
 import com.velocompanion.companion.ride.RailAffordances
@@ -55,10 +60,12 @@ import com.velocompanion.companion.ui.theme.VeloOpacity
  * Полоса статуса: связь и возраст кадра, заряды обоих телефонов, GPS, часы и
  * зарезервированные слоты чипов (E02-REQ-86..100).
  *
- * 32dp в обычном состоянии и 72dp при потере связи: верхний ряд всегда 32dp, под
- * ним 40dp под строку «Связи нет · N с» и кнопку «Минимальный + свой GPS» —
- * кнопка 48dp перекрывает ряд на 4dp сверху и снизу, поэтому часы и чипы не
- * сжимаются (E02-REQ-86, 97).
+ * 32dp в обычном состоянии и 72dp при одной строке потери связи: верхний ряд
+ * всегда 32dp, под ним строка «Связи нет · N с» с кнопкой «Минимальный + свой
+ * GPS»; кнопка 48dp перекрывает ряд 40dp на 4dp сверху и снизу, поэтому часы и
+ * чипы не сжимаются (E02-REQ-86, 97). Строка деградации и состояние резерва
+ * при возврате связи занимают по 48dp: кнопки 48dp не перекрываются, а потеря с
+ * причиной помещаются без обрезки (E02-REQ-132..134, 139, 141).
  *
  * Несовместимые версии объясняются словами вместо зарядов и GPS: в этом
  * состоянии цифры недостоверны (E02-REQ-100).
@@ -87,25 +94,102 @@ fun StatusRailBand(
             rowHeightDp = VeloDimens.STATUS_RAIL_DP,
             highContrast = highContrast,
         )
-        if (state.expanded) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(VeloDimens.RAIL_ACTION_ROW_DP.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (state.showsLinkDownRow) {
+            RailNoticeRow(heightDp = state.rowHeightDp) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = RideCopy.linkDown(state.linkDownSeconds ?: 0L),
+                        style = type.status,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    if (state.fallback.active || state.fallback.offered) {
+                        Text(
+                            text = state.fallback.positionLabel,
+                            style = type.chip,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (affordances.fallback) {
+                    RailActionButton(
+                        label = if (state.fallback.active) RideCopy.FALLBACK_STOP else RideCopy.FALLBACK_ACTION,
+                        enabled = state.fallback.enabled,
+                        disabledReason = state.fallback.disabledReason,
+                        onClick = actions.onFallbackClick ?: {},
+                    )
+                }
+            }
+        }
+        if (state.showsActiveFallbackRow && state.fallback.active) {
+            RailNoticeRow(heightDp = state.rowHeightDp) {
                 Text(
-                    text = RideCopy.linkDown(state.frameAgeSeconds ?: 0L),
+                    text = RideCopy.FALLBACK_ACTIVE_LINE,
                     style = type.status,
                     color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
                 )
-                Spacer(Modifier.weight(1f))
                 if (affordances.fallback) {
-                    FallbackAction(onClick = actions.onFallbackClick ?: {})
+                    RailActionButton(
+                        label = RideCopy.FALLBACK_STOP,
+                        enabled = true,
+                        onClick = actions.onFallbackClick ?: {},
+                    )
+                }
+            }
+        }
+        state.degradation?.let { notice ->
+            if (state.showsDegradationRow) {
+                RailNoticeRow(heightDp = state.rowHeightDp) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = notice.line,
+                            style = type.chip,
+                            color = colors.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = notice.reason,
+                            style = type.chip,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (affordances.degradation) {
+                        RailActionButton(
+                            label = notice.actionLabel,
+                            enabled = true,
+                            onClick = actions.onDegradationAction ?: {},
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Строка уведомления под верхним рядом: 40dp для одной строки или 48dp при
+ * двух строках, чтобы кнопки 48dp не перекрывались между собой.
+ */
+@Composable
+private fun RailNoticeRow(
+    heightDp: Int,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -199,33 +283,54 @@ private fun RailRow(
     }
 }
 
-/** Кнопка резерва: 48dp, перекрывает ряд действия на 4dp сверху и снизу. */
+/**
+ * Кнопка строки уведомления: 48dp, перекрывает ряд 40dp на 4dp сверху и снизу,
+ * как и прежняя кнопка резерва. Выключенная кнопка не кликается и показывает
+ * причину через `stateDescription` (E02-REQ-141); сама причина видна и в строке
+ * деградации.
+ */
 @Composable
-private fun FallbackAction(onClick: () -> Unit) {
+private fun RailActionButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    disabledReason: String? = null,
+) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
+    val shape = RoundedCornerShape(VeloDimens.SPACING_4_DP.dp)
     Box(
         modifier = Modifier
             .requiredHeight(VeloDimens.ACTION_DP.dp)
-            .width(FALLBACK_BUTTON_WIDTH_DP.dp)
-            .clip(RoundedCornerShape(VeloDimens.SPACING_4_DP.dp))
+            .widthIn(min = VeloDimens.ACTION_DP.dp)
+            .clip(shape)
             .border(
                 width = VeloDimens.CARD_BORDER_DP.dp,
                 color = colors.hairline,
-                shape = RoundedCornerShape(VeloDimens.SPACING_4_DP.dp),
+                shape = shape,
             )
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = VeloDimens.SPACING_1_DP.dp)
+            .semantics {
+                role = Role.Button
+                if (!enabled) {
+                    disabled()
+                    disabledReason?.let { stateDescription = it }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = RideCopy.FALLBACK_ACTION,
+            text = label,
             style = type.chip,
-            color = colors.textSecondary,
+            color = if (enabled) colors.textSecondary else colors.textMuted,
             textAlign = TextAlign.Center,
+            maxLines = 1,
         )
     }
 }
@@ -337,5 +442,4 @@ private fun PlayerButton(onClick: () -> Unit) {
     }
 }
 
-private const val FALLBACK_BUTTON_WIDTH_DP = 208
 private const val MISSED_CHIP_BORDER_DP = 2

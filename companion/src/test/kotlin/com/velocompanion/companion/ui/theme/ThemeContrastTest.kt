@@ -105,6 +105,17 @@ class ThemeContrastTest {
     }
 
     @Test
+    fun `the awaiting-data dash in the muted token clears seven to one`() {
+        val ratio = Contrast.ratio(theme.textMuted.argb(), theme.background.argb())
+        assertTrue(
+            ratio >= Contrast.RIDE_VALUE_FLOOR,
+            "E02-REQ-160: прочерк «—» в textMuted ${ratio}:1 ниже 7:1",
+        )
+        assertTrue(ratio > 7.0)
+        assertTrue(VeloPalette.TEXT_MUTED == theme.textMuted.argb(), "прочерк рисуется textMuted, не stale")
+    }
+
+    @Test
     fun `the map attribution clears four and a half to one in both map tones`() {
         listOf(MapStyles.Dark, MapStyles.Light).forEach { style ->
             assertTrue(

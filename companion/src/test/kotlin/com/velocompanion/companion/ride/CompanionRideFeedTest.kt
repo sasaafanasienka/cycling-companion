@@ -96,7 +96,7 @@ class CompanionRideFeedTest {
         )
         session.start(backgroundScope)
         runCurrent()
-        assertEquals(SpeedValue.NoData, session.state.value.speed, "без данных — прочерк, а не 0")
+        assertEquals(SpeedValue.Digits(0), session.state.value.speed, "до первого кадра — нули, не прочерк")
 
         feed.onFrame(telemetry(seq = 1, speedCms = 1_028, distance = 1_000, elapsed = 60))
         runCurrent()

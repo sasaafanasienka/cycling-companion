@@ -36,15 +36,54 @@ sealed interface RailChip {
 }
 
 /**
+ * Режим `minimal-fallback`: райдер включает его один раз нажатием на кнопку в
+ * развёрнутой строке, но только после того, как связи нет дольше 5 с и доступ к
+ * локации выдан (E02-REQ-138..142, INV-14, E02-INV-4).
+ *
+ * Состояние режима не зависит от того, есть ли связь сейчас: ссылка только
+ * предлагает кнопку и снимает предложение, а включённый режим остаётся
+ * решением райдера до следующего нажатия. Пока режим включён, значения
+ * держатся stale, а своей позиции `E02` не рисует — только подпись
+ * [positionLabel] (E03 владеет точкой, E02-REQ-68, 142).
+ */
+data class FallbackState(
+    val offered: Boolean = false,
+    val active: Boolean = false,
+    val location: RideAccess = RideAccess.Granted,
+    val positionLabel: String = RideCopy.FALLBACK_POSITION_LABEL,
+) {
+
+    /** Кнопка нажимается, если предложение действительно или режим уже включён. */
+    val enabled: Boolean get() = active || location is RideAccess.Granted
+
+    /** Причина, по которой кнопка выключена (E02-REQ-141). */
+    val disabledReason: String?
+        get() = when {
+            active -> null
+            location is RideAccess.Denied -> location.reason
+            location is RideAccess.Unavailable -> location.reason
+            else -> null
+        }
+}
+
+/**
  * Готовая к отрисовке полоса статуса: связь, возраст кадра, заряды обоих
  * телефонов, GPS, часы и зарезервированные слоты (E02-REQ-86..100).
  *
  * Возраст кадра `null`, пока последнему кадру меньше 3 с: отдельного текста
  * возраста в живом состоянии нет, он живёт в чипе stale и в развёрнутой строке.
+ *
+ * Строки уведомлений: строка потери связи (когда связи нет), строка активного
+ * резерва (когда связь есть, а режим включён), строка деградации (отказ или
+ * недоступная возможность). Каждая строка добавляет 40dp для одной строки
+ * связи или 48dp при деградации/двух строках; сумма задаёт высоту, а карта
+ * остаётся 30% (E02-REQ-98, E02-INV-1).
  */
 data class StatusRailState(
     val link: LinkIndicator = LinkIndicator.NoLink,
     val frameAgeSeconds: Long? = null,
+    /** Целые секунды без связи для строки «Связи нет · N с» (E02-REQ-97). */
+    val linkDownSeconds: Long? = null,
     val primaryBattery: Int? = null,
     val companionBattery: Int? = null,
     val gps: GpsState = GpsState.NoFix,
@@ -52,13 +91,41 @@ data class StatusRailState(
     val chip: RailChip? = null,
     val playerButtonVisible: Boolean = false,
     val versionIncompatible: Boolean = false,
+    val fallback: FallbackState = FallbackState(),
+    val degradation: DegradationNotice? = null,
 ) {
 
-    /** Развёрнутая строка — только на время потери связи (E02-REQ-86, 137). */
-    val expanded: Boolean get() = link == LinkIndicator.NoLink
+    /** Строка потери связи — только пока связи нет (E02-REQ-86, 97, 137). */
+    val showsLinkDownRow: Boolean get() = link == LinkIndicator.NoLink
+
+    /** Отдельная строка состояния резерва нужна, когда связь уже вернулась. */
+    val showsActiveFallbackRow: Boolean get() = fallback.active && !showsLinkDownRow
+
+    /** Строка явной деградации: отказ в доступе или недоступная возможность. */
+    val showsDegradationRow: Boolean get() = degradation != null
+
+    /** Сколько строк действия нарисовано под верхним рядом. */
+    val rowCount: Int
+        get() = listOf(
+            showsLinkDownRow,
+            showsActiveFallbackRow,
+            showsDegradationRow,
+        ).count { it }
+
+    /** Развёрнутая строка — любое состояние, которому нужна своя строка. */
+    val expanded: Boolean get() = rowCount > 0
+
+    /**
+     * Высота одной строки уведомления: 40dp для одной строки связи (72dp
+     * развёрнутой строки), а при строке деградации или двух строках — 48dp,
+     * равные кнопке: две кнопки 48dp не перекрываются, а строка деградации
+     * вмещает потерю и причину без обрезки.
+     */
+    val rowHeightDp: Int
+        get() = if (rowCount > 1 || showsDegradationRow) VeloDimens.ACTION_DP else VeloDimens.RAIL_ACTION_ROW_DP
 
     val heightDp: Int
-        get() = if (expanded) VeloDimens.STATUS_RAIL_EXPANDED_DP else VeloDimens.STATUS_RAIL_DP
+        get() = VeloDimens.STATUS_RAIL_DP + rowCount * rowHeightDp
 
     /**
      * Несовместимые версии объясняются словами вместо кластера зарядов и GPS:
@@ -79,6 +146,7 @@ data class RailAffordances(
     val player: Boolean = false,
     val chip: Boolean = false,
     val fallback: Boolean = false,
+    val degradation: Boolean = false,
 )
 
 /** Что именно нажали в полосе статуса. */
@@ -148,7 +216,9 @@ object StatusRailRules {
         clock = actions.onClockClick != null,
         player = actions.onPlayerClick != null && state.playerButtonVisible,
         chip = actions.onChipClick != null && state.chip is RailChip.MissedCall,
-        fallback = actions.onFallbackClick != null && state.expanded,
+        fallback = actions.onFallbackClick != null &&
+            (state.fallback.active || (state.showsLinkDownRow && state.fallback.offered)),
+        degradation = actions.onDegradationAction != null && state.degradation != null,
     )
 
     /**

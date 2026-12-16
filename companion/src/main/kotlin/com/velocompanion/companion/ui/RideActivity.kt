@@ -1,6 +1,9 @@
 package com.velocompanion.companion.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -12,6 +15,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.velocompanion.companion.app.RideGraph
+import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
+import com.velocompanion.companion.platform.AndroidPermissionGateway
+import com.velocompanion.companion.platform.AndroidPlatformCapabilities
+import com.velocompanion.companion.platform.AndroidRideAccessSource
 import com.velocompanion.companion.platform.AndroidRideWindow
 import com.velocompanion.companion.ride.RideSettings
 import com.velocompanion.companion.ride.RideSettingsRepository
@@ -79,12 +86,21 @@ class RideActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
 
+        val capabilities = AndroidPlatformCapabilities(applicationContext)
+        val accessSource = AndroidRideAccessSource(
+            context = applicationContext,
+            permissions = AndroidPermissionGateway(applicationContext, capabilities),
+            bluetooth = AndroidBluetoothStatusSource(applicationContext),
+        )
         val ride = RideGraph(
             frames = frames,
             demoCard = options.demoCard,
             demoStrip = options.demoStrip,
             highContrast = options.highContrast,
             settingsRepository = settingsRepository,
+            accessSource = accessSource,
+            onOpenAppSettings = ::openAppSettings,
+            demoHoldZeros = intent.getBooleanExtra(EXTRA_DEMO_ZEROS, false),
         )
         graph = ride
         ride.start()
@@ -119,10 +135,26 @@ class RideActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Возврат из системных настроек: перечитать доступ, ничего не запрашивая
+        // (E02-REQ-132, 141; ADR-011).
+        graph?.refreshAccess()
+    }
+
     override fun onDestroy() {
         graph?.stop()
         graph = null
         super.onDestroy()
+    }
+
+    /** Единственное действие деградации: системные настройки приложения, без диалога. */
+    private fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        )
+        startActivity(intent)
     }
 
     companion object {
@@ -154,6 +186,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: один `notification` с `verdict = 2`. */
         const val EXTRA_DEMO_FILTER: String = "demo_filter"
+
+        /** Только debug: держать нули до первого кадра дольше 1 с для скриншота (E02-REQ-135). */
+        const val EXTRA_DEMO_ZEROS: String = "demo_zeros"
 
         /**
          * Длинный текст в карточке: проверка предела налезания на эмуляторе
