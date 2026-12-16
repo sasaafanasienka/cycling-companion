@@ -297,6 +297,8 @@ class CompanionActivity : ComponentActivity() {
 
             SystemScreen.BluetoothSettings -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             SystemScreen.EnableBluetooth -> Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            SystemScreen.BatteryOptimization ->
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         }
         if (screen == SystemScreen.EnableBluetooth) {
             enableBluetoothLauncher.launch(intent)
@@ -372,6 +374,7 @@ private fun OnboardingScreen(
                         state.notice is CompanionNotice.AutoScanning,
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
+                BatteryStep(state.batteryAction, onAction)
             }
         }
 
@@ -645,10 +648,37 @@ private fun ActionButton(button: OnboardingButton, onAction: (CompanionAction) -
     }
 }
 
+/**
+ * The onboarding battery step (E01-REQ-87/89).
+ *
+ * Vendor instructions are text only: the button opens the system battery screen
+ * and the app never changes optimisation settings itself or asks for the
+ * restricted battery permission.
+ */
+@Composable
+private fun BatteryStep(action: CompanionAction, onAction: (CompanionAction) -> Unit) {
+    val colors = LocalVeloColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp)) {
+        Text(
+            text = stringResource(R.string.battery_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Text(
+            text = stringResource(R.string.battery_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        ActionButton(OnboardingButton(action, enabled = true), onAction)
+    }
+}
+
 /** The step's main action is accent, everything else outlined (DESIGN.md). */
 private fun isPrimaryAction(action: CompanionAction): Boolean = when (action) {
     is CompanionAction.RequestPermissions -> true
-    is CompanionAction.OpenSystemScreen -> action.screen != SystemScreen.BluetoothSettings
+    is CompanionAction.OpenSystemScreen -> action.screen != SystemScreen.BluetoothSettings &&
+        action.screen != SystemScreen.BatteryOptimization
+
     CompanionAction.Connect -> true
     CompanionAction.ConnectNow -> false
     CompanionAction.ForgetPair -> true
@@ -754,6 +784,7 @@ private fun actionLabel(action: CompanionAction): Int = when (action) {
         SystemScreen.AppSettings -> R.string.action_open_app_settings
         SystemScreen.BluetoothSettings -> R.string.action_open_bluetooth_settings
         SystemScreen.EnableBluetooth -> R.string.action_enable_bluetooth
+        SystemScreen.BatteryOptimization -> R.string.action_open_battery_settings
     }
 
     CompanionAction.Connect -> R.string.action_connect

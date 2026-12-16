@@ -26,10 +26,12 @@ import com.velocompanion.primary.platform.AndroidLocationSource
 import com.velocompanion.primary.platform.AndroidPairingRecordStore
 import com.velocompanion.primary.platform.AndroidPermissionGateway
 import com.velocompanion.primary.platform.AndroidPlatformCapabilities
+import com.velocompanion.primary.platform.AndroidWakeLockGateway
 import com.velocompanion.primary.platform.BleAccess
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.DeviceIdentity
 import com.velocompanion.primary.platform.PlatformCapabilities
+import com.velocompanion.primary.platform.PrimaryWakeLock
 import com.velocompanion.primary.platform.SystemMonotonicClock
 import com.velocompanion.primary.session.RideMetricsEngine
 import com.velocompanion.primary.session.RideStreamer
@@ -56,7 +58,8 @@ import kotlinx.coroutines.launch
  * It assembles exactly what this flow needs: the pairing machine, the GATT
  * transport in [LinkSlot], the data gate, the one [LinkEventLog] the transport
  * and the model both write to, and the platform implementations. The ride
- * session, the journal and the foreground service arrive in later stories.
+ * session, the bounded wake lock and the single ride foreground service live
+ * beside it (s07/s08).
  *
  * The stream is one-way and serialised: `transport.incoming` → [PairingCoordinator]
  * → answers into one outbound channel → a single sender → `transport.send`.
@@ -84,6 +87,9 @@ class PrimaryPairingGraph(context: Context) {
 
     /** One journal for the whole attempt: the transport and the model both write to it. */
     private val events = LinkEventLog()
+
+    /** Bounded PARTIAL wake lock for the identity exchange only (E01-REQ-85). */
+    private val wakeLock = PrimaryWakeLock(AndroidWakeLockGateway(appContext))
 
     private val localDeviceId: ByteArray = DeviceIdentity(appContext).deviceId()
 
@@ -593,10 +599,12 @@ class PrimaryPairingGraph(context: Context) {
                 address: String,
                 bonded: Boolean,
                 nowMillis: Long,
-            ): IdentityValue = coordinator.onPeerAnnounce(announcement, address, nowMillis, bonded)
+            ): IdentityValue = wakeLock.withTimeout {
+                coordinator.onPeerAnnounce(announcement, address, nowMillis, bonded)
+            }
 
             override fun onBond(bonded: Boolean, nowMillis: Long): IdentityValue =
-                coordinator.onPeerBond(bonded, nowMillis)
+                wakeLock.withTimeout { coordinator.onPeerBond(bonded, nowMillis) }
 
             override fun onServed() = coordinator.onIdentityServed()
         }

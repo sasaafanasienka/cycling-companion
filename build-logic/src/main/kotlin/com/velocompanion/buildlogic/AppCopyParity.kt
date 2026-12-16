@@ -92,6 +92,8 @@ internal object AppCopyParity {
         // Платформенные реализации primary: часы, разрешения, адаптер,
         // идентификатор устройства и запись пары (ключей в ней нет — ADR-006).
         only("primary", "platform/AndroidPlatform.kt"),
+        // Короткий PARTIAL wake lock разрешён только primary (E01-REQ-85/86).
+        only("primary", "platform/PrimaryWakeLock.kt"),
     )
 
     /**
