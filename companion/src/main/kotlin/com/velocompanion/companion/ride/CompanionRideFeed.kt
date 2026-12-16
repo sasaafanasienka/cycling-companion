@@ -1,5 +1,6 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.journal.CompanionJournal
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
@@ -69,6 +70,20 @@ class CompanionRideFeed : RideFrameSource {
 
     private var ended: Boolean = false
 
+    /**
+     * The journal of this device (story 1.9), attached by the graph. It sees
+     * only accepted ride facts: `ride_session` adoption, accepted telemetry for
+     * `first_frame`, and `ride_control(end)`; notification/position payloads
+     * never reach it.
+     */
+    @Volatile
+    private var journal: CompanionJournal? = null
+
+    /** Attach the journal writer; `null` detaches it (tests and graph teardown). */
+    fun attachJournal(journal: CompanionJournal?) {
+        this.journal = journal
+    }
+
     /** Линк жив: подключено — точка в строке статуса зелёная. */
     fun onLinkUp() {
         _link.value = _link.value.copy(hasLink = true)
@@ -102,15 +117,18 @@ class CompanionRideFeed : RideFrameSource {
     /**
      * Adopt the primary's id. The same value repeated is a no-op; a different
      * value replaces the exposed id, which is what a cold-started primary or a
-     * new ride looks like on the wire. No journal session is opened here.
+     * new ride looks like on the wire. The journal closes the old session with
+     * `ride_end` and opens the new one; it never derives an id.
      */
     private fun onRideSession(payload: RideSessionPayload) {
         if (_adoptedSessionId.value == payload.sessionId) return
         _adoptedSessionId.value = payload.sessionId
+        journal?.onRideSession(payload.sessionId)
     }
 
     private fun onTelemetry(payload: TelemetryPayload) {
         if (ended) return
+        journal?.onTelemetry()
         _sessionState.value = CompanionSessionState.Live
         _link.value = _link.value.copy(
             hasLink = true,
@@ -140,7 +158,10 @@ class CompanionRideFeed : RideFrameSource {
 
     private fun onRideControl(payload: RideControlPayload) {
         when (payload.action) {
-            RideAction.END -> closeSession()
+            RideAction.END -> {
+                closeSession()
+                journal?.onRideControlEnd()
+            }
             RideAction.START -> openSession()
             else -> Unit
         }

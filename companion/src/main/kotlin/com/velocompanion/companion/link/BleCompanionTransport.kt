@@ -26,6 +26,8 @@ import com.velocompanion.companion.ble.LinkLossReason
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.ble.TransportError
 import com.velocompanion.companion.ble.TransportResult
+import com.velocompanion.companion.journal.DecodeDropWatcher
+import com.velocompanion.companion.journal.DropKind
 import com.velocompanion.companion.pairing.AnnouncePayload
 import com.velocompanion.companion.pairing.GATT_SUCCESS
 import com.velocompanion.companion.pairing.IDENTITY_SCHEMA_MAJOR
@@ -39,6 +41,7 @@ import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.companion.platform.PlatformCapabilities
 import com.velocompanion.protocol.BulkFragmenter
 import com.velocompanion.protocol.BulkReassembler
+import com.velocompanion.protocol.DecodeCounters
 import com.velocompanion.protocol.DecodeResult
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
@@ -120,11 +123,15 @@ class BleCompanionTransport(
      * the same one to every attempt.
      */
     private val scanThrottle: ScanThrottle = ScanThrottle(),
+    /** Drop counter observer for the session journal (E01-REQ-95). */
+    private val onDrop: (DropKind) -> Unit = {},
 ) : FrameTransport {
 
     private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val reassembler = BulkReassembler()
+    private val counters = DecodeCounters()
+    private val drops = DecodeDropWatcher(counters, onDrop)
+    private val reassembler = BulkReassembler(counters = counters)
 
     private val _state = MutableStateFlow<LinkState>(LinkState.Idle)
     override val state: StateFlow<LinkState> = _state.asStateFlow()
@@ -1113,9 +1120,13 @@ class BleCompanionTransport(
     }
 
     private fun acceptFrameBytes(bytes: ByteArray) {
-        val decoded = FrameCodec.decode(bytes)
-        if (decoded !is DecodeResult.Decoded) return
+        val decoded = FrameCodec.decode(bytes, counters)
+        if (decoded !is DecodeResult.Decoded) {
+            drops.afterDecode()
+            return
+        }
         val acceptance = reassembler.accept(decoded.frame, clock.nowMillis())
+        drops.afterDecode()
         val complete = acceptance.result as? ReassemblyResult.Complete ?: return
         incomingChannel.trySend(complete.frame)
     }

@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import com.velocompanion.primary.journal.JournalDevice
+import com.velocompanion.primary.journal.JournalExport
+import com.velocompanion.primary.journal.PrimaryJournal
+import com.velocompanion.primary.journal.SessionJournal
 import com.velocompanion.primary.ble.LinkState
+import com.velocompanion.primary.ble.LinkLossReason
 import com.velocompanion.primary.link.BlePrimaryTransport
 import com.velocompanion.primary.link.IdentityAuthority
 import com.velocompanion.primary.link.LinkEventLog
@@ -33,6 +38,7 @@ import com.velocompanion.primary.platform.DeviceIdentity
 import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.PrimaryWakeLock
 import com.velocompanion.primary.platform.SystemMonotonicClock
+import com.velocompanion.primary.platform.SystemWallClock
 import com.velocompanion.primary.session.RideMetricsEngine
 import com.velocompanion.primary.session.RideSessionController
 import com.velocompanion.primary.session.RideSessionSync
@@ -52,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.security.SecureRandom
 
 /**
@@ -127,6 +134,15 @@ class PrimaryPairingGraph(context: Context) {
     /** `sessionId` randomness lives in the app, never in `:protocol` (ADR-015). */
     private val secureRandom = SecureRandom()
 
+    /** Local session journal (docs/journal-format-v1.md); never leaves without the tester's share. */
+    private val journal = SessionJournal(
+        directory = File(appContext.filesDir, "journal"),
+        device = JournalDevice.PRIMARY,
+        monoClock = clock,
+        wallClock = SystemWallClock,
+    )
+    private val rideJournal = PrimaryJournal(journal, clock)
+
     /**
      * The only 1 Hz owner of the ride stream and its per-ride id (E01-REQ-108).
      * It starts on a confirmed, negotiated live link, duplicates immediately
@@ -140,6 +156,8 @@ class PrimaryPairingGraph(context: Context) {
         sendStream = ::onStreamFrame,
         enqueueAnnouncement = { frame -> outbound.trySend(frame).isSuccess },
         newSessionId = { secureRandom.nextLong().toULong() },
+        onSessionStarted = { id, monoMillis -> rideJournal.onSessionStarted(id, monoMillis) },
+        onSessionEnded = { id, monoMillis -> rideJournal.onSessionEnded(id, monoMillis) },
     )
 
     private var watchJob: Job? = null
@@ -244,6 +262,7 @@ class PrimaryPairingGraph(context: Context) {
     fun connect(): Boolean {
         refreshPlatformStatus()
         startSender()
+        rideJournal.onManualReconnect(clock.nowMillis())
         val started = coordinator.startSearch(clock.nowMillis())
         if (started) {
             searchOpen = true
@@ -279,6 +298,7 @@ class PrimaryPairingGraph(context: Context) {
     fun retry(): Boolean {
         refreshPlatformStatus()
         startSender()
+        rideJournal.onManualReconnect(clock.nowMillis())
         searchOpen = true
         val link = linkSlot.link
         val live = link != null && link.state.value is LinkState.Live
@@ -348,6 +368,10 @@ class PrimaryPairingGraph(context: Context) {
 
     /** The same journal as one text, ready for the clipboard. */
     fun linkEventsText(): String = events.text()
+
+    /** Share this phone's own session journal through the local share sheet (E01-REQ-92). */
+    fun exportJournal(chooserTitle: String): Boolean =
+        JournalExport.exportAndShare(appContext, journal, JournalDevice.PRIMARY, SystemWallClock, chooserTitle)
 
     /**
      * Every stream frame goes through the same data gate as the link: a stream
@@ -581,6 +605,7 @@ class PrimaryPairingGraph(context: Context) {
                 clock = clock,
                 localDeviceId = localDeviceId,
                 events = events,
+                onDrop = { kind -> rideJournal.onDrop(kind) },
             )
             when (val result = candidate.start()) {
                 is LinkStartResult.Refused -> {
@@ -630,6 +655,7 @@ class PrimaryPairingGraph(context: Context) {
             launch {
                 link.state.collect { state ->
                     _linkStage.value = state
+                    journalLinkState(state)
                     when (state) {
                         is LinkState.Live -> {
                             val now = clock.nowMillis()
@@ -723,6 +749,25 @@ class PrimaryPairingGraph(context: Context) {
     private fun releaseLink(link: BlePrimaryTransport) {
         if (!linkSlot.release(link)) return
         scope.launch { link.close() }
+    }
+
+    /** The link state as the journal's metadata vocabulary (`docs/journal-format-v1.md`). */
+    private fun journalLinkState(state: LinkState) {
+        val name = when (state) {
+            LinkState.Idle -> "idle"
+            LinkState.Connecting -> "connecting"
+            is LinkState.Live -> "live"
+            is LinkState.Lost -> "lost"
+            LinkState.Closed -> "closed"
+        }
+        val reason = (state as? LinkState.Lost)?.reason?.let { loss ->
+            when (loss) {
+                LinkLossReason.PEER_CLOSED -> "peer_closed"
+                LinkLossReason.CONNECTION_FAILED -> "connection_failed"
+                LinkLossReason.LINK_ERROR -> "link_error"
+            }
+        }
+        rideJournal.onLinkState(name, reason)
     }
 
     private fun enqueue(frames: List<Frame>) {

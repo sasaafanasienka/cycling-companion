@@ -121,6 +121,11 @@ object SystemMonotonicClock : MonotonicClock {
     override fun nowMillis(): Long = SystemClock.elapsedRealtime()
 }
 
+/** Wall clock for the human-readable journal field only. */
+object SystemWallClock : WallClock {
+    override fun nowEpochMillis(): Long = System.currentTimeMillis()
+}
+
 /** Состояние адаптера как значение; `BluetoothAdapter.getState` не бросает. */
 class AndroidBluetoothStatusSource(private val context: Context) : BluetoothStatusSource {
 

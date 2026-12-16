@@ -1,0 +1,169 @@
+# Journal format v1 — session journals of `primary` and `companion`
+
+This is the canonical specification of the local session journal written by
+both apps. It lives outside `:protocol` on purpose (`E01-INV-5`): the contract
+module has no format, writer or file access. The same golden line
+(`wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=8f14e45fceea167a|event=first_frame|sinceStart=1840|rtt=42`)
+is asserted byte-for-byte by the tests of both modules, so the two writers
+cannot drift apart without a red test.
+
+The journal records metadata only: event names, identifiers, delays, link
+states, frame types and drop counters. It never records notification text,
+contact names, coordinates, device addresses, PINs, keys, `proof` values,
+tags, player/track metadata or any free text. It is local (INV-6) and is not
+telemetry (INV-7): there is no automatic upload and no network destination;
+the file leaves the phone only through the tester's manual share action.
+
+## 1. Files and rotation
+
+- Directory: app-private `files/journal/` on each phone (no shared storage).
+- File name: `journal-v1-<generation>.log`, `<generation>` is a zero-padded
+  six-digit decimal number starting at `000001`, incrementing by one on every
+  rotation. The format version `v1` is part of the file name.
+- Ring: at most the three newest generation files are kept. Each file is
+  limited to `2 MiB` = `2,097,152` bytes.
+- One line is appended as UTF-8 bytes, terminated by `\n` (LF), no BOM. When
+  the next line would make the current file larger than the limit, a new
+  generation file is started instead; the line goes in full into the new file.
+  When a fourth generation appears, the oldest generation is deleted.
+- A write failure is swallowed: a journal problem must never break the ride.
+- Export (manual, tester action): the app concatenates the existing generation
+  files in ascending generation order (oldest to newest) into one file under
+  the app cache `journal-export/velocompanion-journal-v1-<device>-<UTC>.txt`,
+  then shares that file with `Intent.ACTION_SEND` (`text/plain`,
+  `EXTRA_STREAM` content URI from `FileProvider`) with
+  `FLAG_GRANT_READ_URI_PERMISSION`. No upload target, no `INTERNET` permission,
+  no analytics. The export is ordered and readable after the ring rotated past
+  its third file; it contains the newest three generations.
+
+## 2. Line grammar
+
+```
+wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<event>[|k=v...]
+```
+
+- Fields are separated by `|`, each field is `key=value`, with no spaces.
+- The first five fields are always present in this exact order:
+  `wall`, `mono`, `device`, `session`, `event`. Event metrics follow in the
+  order given by the event's definition; keys never repeat in one line.
+- `wall` is UTC ISO-8601 with milliseconds: `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`.
+  It is for the human reading the file only.
+- `mono` is the device's monotonic clock in milliseconds
+  (`SystemClock.elapsedRealtime()` on Android). It is the only time used for
+  measurement.
+- `device` is `primary` or `companion`.
+- `session` is either:
+  - the `16` lowercase hex digits of the 64-bit `sessionId` announced by
+    `primary` in `ride_session` (zero-padded, high nibble first, e.g.
+    `8f14e45fceea167a`), or
+  - `none`, only for link-level lines outside an open ride. Lines with
+    `session=none` are excluded from the ride merge.
+- `event` and metric values are from the fixed vocabulary below. Values are
+  decimal integers or fixed tokens; no user data, no negative sign except
+  `offset` (time_sync offset may be negative), no whitespace or `|` inside a
+  value. Metric values never contain a newline.
+
+### 2.1 Events and metrics
+
+| `event` | Emitted by | Metrics (in this order) | Meaning |
+|---|---|---|---|
+| `session_start` | primary | — | new ride session and new id; `mono` is the moment the first telemetry's `sampledAt` counts from |
+| `first_frame` | companion | `sinceStart`[, `rtt`] | first `telemetry` of the session on the companion; `sinceStart` = ms since the companion adopted the id; `rtt` = last completed `time_sync` RTT in ms when known |
+| `reconnect` | primary | [`sinceStart`] | one line per manual reconnection in a ride (primary's Connect/Retry action while a session is open); automatic restores write none |
+| `ride_end` | both | [`sinceStart`] | end of the journal session for that id (primary `ride_control(end)` outgoing/incoming or ride action; companion `ride_control(end)` or a different `ride_session`) |
+| `time_sync` | companion | `offset`, `rtt` | one line per completed `time_sync` exchange, plus one carried line per new session when a completed sample from the current link exists before `ride_session`; `offset` = primary clock minus companion clock in ms, `rtt` in ms |
+| `link_state` | both | `state`[, `reason`] | `state` ∈ `idle`, `connecting`, `live`, `lost`, `closed`; `reason` for `lost` ∈ `peer_closed`, `connection_failed`, `link_error` |
+| `unknown_type`, `bad_version`, `oversize`, `fragment_timeout`, `bad_fragment`, `malformed` | both | `count` | one line per drop; `count` is the cumulative number of that drop in the current journal session (reset on `session_start` on the primary, on adopting a new id on the companion) or since process start outside a ride |
+| `frame_gap`, `stale`, `tap`, `applied`, `bond_created`, `identity_mismatch`, `unknown_event`, `filtered` | reserved | as defined by the story that emits them | names reserved by the architecture spine; 1.9 emits no such lines |
+
+`sinceStart` on the primary is `mono - mono(session_start)`; on the companion it
+is `mono - mono(when the id was adopted)`. It is informational; the cross-device
+OKR-4 gap is computed from the two files as described in section 3.
+
+## 3. Session lifecycle and measurement
+
+- `primary` generates a random 64-bit `sessionId` at the start of a ride
+  session (ADR-015), writes `session_start` with that `session` and the same
+  moment as the first `sampledAt`, and announces it in `ride_session` before
+  the first `telemetry` and before every reconnect duplicate. It writes
+  `ride_end` with the same `session` on `ride_control(end)` (incoming or
+  outgoing) and on stopping the ride. A reconnect in the same ride keeps the
+  same `session` and writes no new `session_start`. A new ride, or a
+  cold-started primary, gets a new id.
+- `companion` adopts the id from `ride_session` and never derives it from the
+  pair record, `telemetry`, `time_sync`, clocks or a local counter.
+  - `ride_session` with the current id, or an id already adopted in this
+    process, is a no-op.
+  - `ride_session` with a different new id while a session is open writes
+    `ride_end` for the old `session` and opens the new one.
+  - The first `telemetry` applied for a session writes `first_frame` once per
+    `sessionId` per process. A cold start mid-ride may write a later
+    `first_frame` for the same id in the same file; OKR-4 takes the earliest
+    `first_frame` per session.
+  - When a new id is adopted and the companion already has a completed
+    `time_sync` sample on the current link (the initial exchange can complete
+    before `ride_session` arrives), it writes one `time_sync` line under the
+    new `session` with that latest `offset`/`rtt`; later exchanges write their
+    own lines. This keeps short cold-start rides measurable for OKR-4.
+  - `telemetry` before `ride_session` is displayed and streamed but not
+    journaled; the next telemetry after adopting the id gives `first_frame`.
+  - With a v2.0 primary (no `ride_session`) the companion displays and streams
+    the ride, writes no ride-scoped journal line and invents no id; link-level
+    lines it writes carry `session=none`.
+  - `ride_control(end)` writes `ride_end` with the same `session` and closes
+    the session; later telemetry is ignored. `ride_control(start)` alone opens
+    no journal session; the next new `ride_session` does.
+- A line outside an open ride (for example a link state before the ride or a
+  bond/identity event) carries `session=none` and is not part of the ride
+  merge.
+
+### 3.1 Merge and OKR arithmetic
+
+Merge the two exported files by `session` (ignore `session=none` lines and
+blank lines). A ride is a `session` that has a `primary` `session_start` line.
+Events are ordered after converting `companion` timestamps to the primary
+clock: `primary_time = companion.mono + offset`, where `offset` is taken from
+the companion's `time_sync` line for that session with the **smallest `rtt`**
+(ties: earliest line). `primary` lines already use the primary clock.
+
+- **OKR-1 (rides without a manual reconnect):** a ride counts as having a
+  manual reconnect when the primary file has at least one `reconnect` line
+  with that `session`. `share = ridesWithoutReconnect / rides * 100`.
+  Passable band: at least `80%` when the sample has at least `20` rides.
+- **OKR-4 (cold start to first frame):** for every ride with a primary
+  `session_start` and a companion `first_frame` and a `time_sync` line for
+  that session, use the earliest `first_frame` (smallest companion `mono`):
+  `gap_ms = (first_frame.mono + offset) - session_start.mono`.
+  `p95` is the nearest-rank percentile: sort the `n` gaps ascending and take
+  the value at 1-based rank `ceil(0.95 * n)` (for `n = 20`, the 19th value).
+  Passable band: at least `20` cold starts with `p95 <= 4000 ms` (the Good
+  minimum, which is the story's acceptance bar); report the Passable `8000 ms`
+  band as well. The earliest `first_frame` per session is used after a
+  companion cold start.
+
+The stand sample is the only source of the real bands: 20 rides and 20 cold
+starts on the two-phone stand, exported manually from both apps and merged with
+the procedure in section 4. JVM fixture tests prove the format and arithmetic;
+they are not the stand sample.
+
+## 4. Tester export and measurement procedure
+
+1. On the two-phone stand run the 20-ride / 20-cold-start sample. A manual
+   reconnection counted by OKR-1 is the primary's Connect/Retry action while
+   the ride is active; leave automatic link restores to the companion and do
+   not press primary Retry for them. Keep each ride long enough for at least
+   one `time_sync` exchange to be tagged with the session (30 s cadence; a
+   reconnect forces one), otherwise OKR-4 reports the session as missing an
+   offset.
+2. On each phone open the app's diagnostics block, tap the journal export
+   action and save/share the file with the target of your choice (for example
+   save to the computer; no network upload is built in).
+3. Run:
+
+   ```
+   pwsh scripts/journal-okr.ps1 -PrimaryFile <primary-exported.txt> -CompanionFile <companion-exported.txt>
+   ```
+
+   The script prints the merged session count, the OKR-1 share with its
+   arithmetic, the OKR-4 gaps, the chosen `time_sync` offsets and the nearest-
+   rank p95. File the two exported files per ride and both bands with the PR.

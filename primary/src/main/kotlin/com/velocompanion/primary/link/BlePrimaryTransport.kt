@@ -26,6 +26,8 @@ import com.velocompanion.primary.ble.LinkLossReason
 import com.velocompanion.primary.ble.LinkState
 import com.velocompanion.primary.ble.TransportError
 import com.velocompanion.primary.ble.TransportResult
+import com.velocompanion.primary.journal.DecodeDropWatcher
+import com.velocompanion.primary.journal.DropKind
 import com.velocompanion.primary.pairing.AnnouncePayload
 import com.velocompanion.primary.pairing.IDENTITY_SCHEMA_MAJOR
 import com.velocompanion.primary.pairing.IdentityPayload
@@ -41,6 +43,7 @@ import com.velocompanion.primary.platform.PermissionState
 import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.protocol.BulkFragmenter
 import com.velocompanion.protocol.BulkReassembler
+import com.velocompanion.protocol.DecodeCounters
 import com.velocompanion.protocol.DecodeResult
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
@@ -96,11 +99,15 @@ class BlePrimaryTransport(
     private val localDeviceId: ByteArray,
     /** The link journal: every fact of this connection, for the screen (INV-5). */
     private val events: LinkEventLog = LinkEventLog(),
+    /** Drop counter observer for the session journal (E01-REQ-95). */
+    private val onDrop: (DropKind) -> Unit = {},
 ) : FrameTransport {
 
     private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val reassembler = BulkReassembler()
+    private val counters = DecodeCounters()
+    private val drops = DecodeDropWatcher(counters, onDrop)
+    private val reassembler = BulkReassembler(counters = counters)
 
     private val _state = MutableStateFlow<LinkState>(LinkState.Idle)
     override val state: StateFlow<LinkState> = _state.asStateFlow()
@@ -630,9 +637,13 @@ class BlePrimaryTransport(
     }
 
     private fun acceptFrameBytes(bytes: ByteArray): Int {
-        val decoded = FrameCodec.decode(bytes)
-        if (decoded !is DecodeResult.Decoded) return BluetoothGatt.GATT_FAILURE
+        val decoded = FrameCodec.decode(bytes, counters)
+        if (decoded !is DecodeResult.Decoded) {
+            drops.afterDecode()
+            return BluetoothGatt.GATT_FAILURE
+        }
         val acceptance = reassembler.accept(decoded.frame, clock.nowMillis())
+        drops.afterDecode()
         val complete = acceptance.result as? ReassemblyResult.Complete
             ?: return BluetoothGatt.GATT_SUCCESS
         incomingChannel.trySend(complete.frame)

@@ -91,6 +91,17 @@
             android:name=".app.CompanionLinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Manual journal export only (E01-REQ-92, INV-6): app-private cache, not exported. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.journalfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/journal_file_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -63,6 +63,8 @@ class PairingClient(
     private val hellos: HelloRateLimiter = HelloRateLimiter(),
     /** The link journal the screen lists and copies (INV-5). */
     private val events: LinkEventLog = LinkEventLog(),
+    /** Journal hook: one completed `time_sync` exchange for the OKR-4 offset. */
+    private val onTimeSyncSample: (TimeSyncSample) -> Unit = {},
 ) {
 
     init {
@@ -477,7 +479,8 @@ class PairingClient(
 
     /** The primary's answer: compute RTT/offset; a stale `t0` is ignored. */
     private fun onTimeSync(payload: TimeSyncPayload, nowMillis: Long): List<Frame> {
-        timeSync.onResponse(payload, nowMillis)
+        val sample = timeSync.onResponse(payload, nowMillis)
+        if (sample != null) onTimeSyncSample(sample)
         return emptyList()
     }
 

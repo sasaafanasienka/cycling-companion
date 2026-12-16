@@ -169,6 +169,16 @@ fun interface MonotonicClock {
     fun nowMillis(): Long
 }
 
+/**
+ * Wall clock for the human-readable `wall` field of the session journal.
+ *
+ * Only the journal reads it; measurements use [MonotonicClock]. It is a seam so
+ * the line format stays byte-deterministic in JVM tests.
+ */
+fun interface WallClock {
+    fun nowEpochMillis(): Long
+}
+
 /** Состояние адаптера — значение, без диалогов и исключений (INV-5). */
 enum class BluetoothStatus {
     ON,
