@@ -1,4 +1,4 @@
-# Stories of E01 — Link and session, in build order (ids 1..9 plus the pairing bugs 11 and 12).
+# Stories, bugs and drafts of E01 — Link and session, in build order.
 # One kind of table only: [[entry]]. Status never lives here: it goes to the ticket's plan.
 # Covers are explicit: every E01-REQ-* id is listed, never a range or a block.
 
@@ -168,16 +168,30 @@ risk = "high"
 refine = true
 
 [[entry]]
+id = 14
+type = "story"
+title = "Ride session id frame: schema v2.1 with eleven types"
+description = "Additive protocol change: schema v2.1 adds the CONTROL frame `ride_session` (`0x22`, 12 bytes) that announces a random 64-bit per-ride `sessionId` from `primary` to `companion`; the primary sends it before the first `telemetry` and before the reconnect duplicate, and the companion adopts it while the existing ten v2.0 layouts stay unchanged. `hello` advertises 2.0..2.1, old v2.0 builds drop `0x22` as an unknown type, and the registry grows to eleven types with an 18th golden vector."
+verify = "Gate G2, JVM: an 18th golden vector pins `ride_session` at 0x21 and 12 bytes, the registry holds eleven types, a v2.0 receiver drops 0x22 as unknown_type, `hello` negotiates 2.0..2.1, and a loopback ride sends `ride_session` before the first telemetry and before the reconnect duplicate with the same id across reconnects and cold starts; journal tagging is story 1.9."
+covers = ["E01-REQ-17", "E01-REQ-108"]
+invariants = ["INV-2", "INV-20", "E01-INV-3"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "protocol/SCHEMA-v2.md"]
+after = [8, 10]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
 id = 9
 type = "story"
 title = "Session journals and the OKR-1 and OKR-4 measurement"
 description = "Both phones write their own journal in one line format keyed by `sessionId`, the rider exports each file by hand, and the tester reads `OKR-1` and `OKR-4` off one sample of 20 rides and 20 cold starts. A person merges the two files by `sessionId` and records the bands."
 verify = "Gate OKR-1, both: one golden line is byte-identical in both modules and no line carries PIN, key, coordinates or notification text; the stand exports two files per ride, and 20 rides show at least 80% without a manual reconnect while 20 cold starts show p95 from `session_start` to `first_frame` at 4 s or less."
-covers = ["E01-REQ-90", "E01-REQ-91", "E01-REQ-92", "E01-REQ-93", "E01-REQ-94", "E01-REQ-95", "E01-REQ-96", "E01-REQ-97", "E01-REQ-102", "E01-REQ-103", "E01-REQ-104"]
+covers = ["E01-REQ-90", "E01-REQ-91", "E01-REQ-92", "E01-REQ-93", "E01-REQ-94", "E01-REQ-95", "E01-REQ-96", "E01-REQ-97", "E01-REQ-102", "E01-REQ-103", "E01-REQ-104", "E01-REQ-109"]
 okrs = ["OKR-1", "OKR-4"]
 invariants = ["INV-7", "INV-6", "E01-INV-5"]
-context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md"]
-after = [7, 8]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md"]
+after = [7, 8, 14]
 hitl = true
 risk = "medium"
 refine = true
