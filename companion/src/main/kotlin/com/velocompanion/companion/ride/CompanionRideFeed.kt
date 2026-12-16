@@ -4,6 +4,7 @@ import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
+import com.velocompanion.protocol.payload.RideSessionPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,6 +54,19 @@ class CompanionRideFeed : RideFrameSource {
     /** Наблюдаемое состояние сессии: `Ended` выставляется по `ride_control(end)`. */
     val sessionState: StateFlow<CompanionSessionState> = _sessionState.asStateFlow()
 
+    private val _adoptedSessionId = MutableStateFlow<ULong?>(null)
+
+    /**
+     * The 64-bit `sessionId` adopted from the primary's `ride_session` frame
+     * (E01-REQ-108, ADR-015), or `null` while none has arrived.
+     *
+     * This is the companion's adoption point for story 1.9: the journal uses
+     * this value and never derives one from telemetry, clocks or the pair
+     * record. The feed never invents a value: a v2.0 primary sends no frame, so
+     * the stream and screen keep working with `null` here.
+     */
+    val adoptedSessionId: StateFlow<ULong?> = _adoptedSessionId.asStateFlow()
+
     private var ended: Boolean = false
 
     /** Линк жив: подключено — точка в строке статуса зелёная. */
@@ -80,8 +94,19 @@ class CompanionRideFeed : RideFrameSource {
             is TelemetryPayload -> onTelemetry(payload)
             is PositionPayload -> onPosition()
             is RideControlPayload -> onRideControl(payload)
+            is RideSessionPayload -> onRideSession(payload)
             else -> Unit
         }
+    }
+
+    /**
+     * Adopt the primary's id. The same value repeated is a no-op; a different
+     * value replaces the exposed id, which is what a cold-started primary or a
+     * new ride looks like on the wire. No journal session is opened here.
+     */
+    private fun onRideSession(payload: RideSessionPayload) {
+        if (_adoptedSessionId.value == payload.sessionId) return
+        _adoptedSessionId.value = payload.sessionId
     }
 
     private fun onTelemetry(payload: TelemetryPayload) {

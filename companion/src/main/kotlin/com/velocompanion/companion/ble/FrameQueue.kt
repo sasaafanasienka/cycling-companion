@@ -9,8 +9,8 @@ import com.velocompanion.protocol.payload.FragmentPayload
  *
  * Классы и состав кадров заданы хребтом и не расширяются: четвёртый класс
  * потребовал бы нового ADR, потому что меняет правила эфира. Каноническая
- * таблица классификации всех десяти типов схемы v2 — в ADR-004, раздел
- * «Приоритеты» (5 CONTROL + 3 EVENT + 2 STREAM); здесь только сами классы.
+ * таблица классификации всех одиннадцати типов схемы v2.1 — в ADR-004, раздел
+ * «Приоритеты» (6 CONTROL + 3 EVENT + 2 STREAM); здесь только сами классы.
  */
 enum class FramePriority {
 
@@ -32,6 +32,7 @@ val FrameType.priority: FramePriority
         FrameType.ACK,
         FrameType.MEDIA_COMMAND,
         FrameType.RIDE_CONTROL,
+        FrameType.RIDE_SESSION,
         -> FramePriority.CONTROL
 
         FrameType.NOTIFICATION,

@@ -26,5 +26,9 @@ internal fun ByteBuffer.putU32(value: Long): ByteBuffer = putInt(value.toInt())
 
 internal fun ByteBuffer.getU32(): Long = int.toLong() and 0xFFFF_FFFFL
 
+internal fun ByteBuffer.putU64(value: ULong): ByteBuffer = putLong(value.toLong())
+
+internal fun ByteBuffer.getU64(): ULong = long.toULong()
+
 internal fun payloadOutOfRange(field: String, value: Long, min: Long, max: Long): Nothing =
     throw IllegalArgumentException("$field вне раскладки: $value (ожидалось $min..$max)")

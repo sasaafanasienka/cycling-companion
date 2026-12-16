@@ -1,6 +1,6 @@
 # Protocol schema v2 — BLE frame registry
 
-**Schema version:** major 2, minor 0 (`version` = `0x20`). V1 (`0x1x`) is not supported: on 2026-12-14 the pairing frames `pair_request`/`pair_reply`/`pair_proof` were removed, which is a breaking change. Removing a type is not additive, so the major was raised instead of the minor (ADR-005).
+**Schema version:** major 2, minor 1 (`version` = `0x21` for `ride_session`; the ten v2.0 frames keep `0x20`). v2.1 is additive inside major 2: the eleventh type `ride_session` (`0x22`, 12 bytes) was added, and the ten v2.0 layouts, lengths and semantics did not change (ADR-005, ADR-015). V1 (`0x1x`) is not supported: on 2026-12-14 the pairing frames `pair_request`/`pair_reply`/`pair_proof` were removed, which is a breaking change. Removing a type is not additive, so the major was raised instead of the minor (ADR-005).
 
 **Authentication:** the Android system bond (LE Secure Connections); the frame characteristics are declared `*_ENCRYPTED_MITM`. There is no in-app key, no PIN, no pairing window and no `pair_proof` (ADR-006, OQ-14, INV-20).
 
@@ -10,14 +10,14 @@
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `version` | u8 | high nibble major, low nibble minor; v2.0 = `0x20` |
+| 0 | `version` | u8 | high nibble major, low nibble minor; v2.0 = `0x20`, v2.1 = `0x21` (`ride_session` carries `0x21`; the ten v2.0 frames stay `0x20`) |
 | 1 | `type` | u8 | frame type from the registry |
 | 2 | `seq` | u8 | sender counter, +1 per frame, wraps |
 | 3 | `flags` | u8 | b0 `FRAGMENT_START` (frame is a fragment of a series), b1 `FRAGMENT_MORE` (more data follows), b2 `ACK_REQUESTED`, b3 `RESPONSE`, b4 `TRUNCATED` (a string field was cut at its cap), b5..b7 reserved (read as 0, write 0) |
 
 Multi-byte fields are little-endian. Strings are UTF-8, cut on a code point boundary; lengths are byte counts.
 
-## Registry (10 types)
+## Registry (11 types)
 
 | Type | Name | Direction | Size | Frequency |
 |---|---|---|---|---|
@@ -31,8 +31,9 @@ Multi-byte fields are little-endian. Strings are UTF-8, cut on a code point boun
 | `0x12` | `media_metadata` | primary → companion | bulk ≤ 180 | on change |
 | `0x20` | `media_command` | companion → primary | 6 | per tap |
 | `0x21` | `ride_control` | both | 5 | per action |
+| `0x22` | `ride_session` | primary → companion | exactly 12 | start of a ride and every new Live (v2.1, ADR-015) |
 
-Type bytes `0x30..0x32` are retired with v1 and are never reused. There is no pairing frame: pairing is the Android system bond and happens outside `:protocol`.
+The ten v2.0 types keep their version byte `0x20`; `ride_session` is the only v2.1 frame and carries `0x21`. Type bytes `0x30..0x32` are retired with v1 and are never reused. There is no pairing frame: pairing is the Android system bond and happens outside `:protocol`.
 
 ## Payloads
 
@@ -105,6 +106,10 @@ Payload (2 bytes): `[command:u8][commandId:u8]`; `command` 1 play, 2 pause, 3 ne
 
 Payload (1 byte): `[action:u8]`; 1 start, 2 pause, 3 resume, 4 end. Direction is both: `companion` sends 1–4 from the ride screen, `primary` sends 4 from the foreground-service action "End ride".
 
+### `ride_session` (0x22) — 12 bytes
+
+Payload (8 bytes): `[sessionId:u64]`, little-endian. Version byte is `0x21`. Direction is `primary → companion` only; the queue class is CONTROL and the frame needs no `ack`. `sessionId` is a random unsigned 64-bit value generated once by `primary` at ride-session start (`SecureRandom` in app code, never in `:protocol`); it is not derived from the pair record, telemetry, `time_sync`, a clock or a local counter, and it is not a security token (authentication stays the system bond). It is sent after identity is confirmed and the link is `Live`, before the first `telemetry` of a ride and before the reconnect duplicate `telemetry`/`position` on every new live link. A repeat with the same value is a no-op; a refused CONTROL enqueue stays pending at the producer and is retried. A v2.0 receiver drops `0x22` as an unknown type with `unknown_type`; a v2.1 primary sends it only when the negotiated range includes 2.1. `hello` advertises `2.0..2.1` so v2.0 peers negotiate effective 2.0 and receive no `ride_session`.
+
 ## Sizes and fragmentation
 
 Bulk frames and their maximums: `media_metadata` payload 132 / frame 136 / 10 fragments at MTU 23; `notification` payload 123 / frame 127 / 9 fragments; `icon` payload 36 / frame 40 / 3 fragments. No frame exceeds 180 bytes.
@@ -116,7 +121,8 @@ Fragment routing on receive: `(START=0, MORE=0)` is a whole frame, decode it; `(
 ## Versions and unknown frames
 
 - `version` is in every frame; a frame whose first byte is not `0x2x` is dropped as `bad_version`/`UnsupportedVersion`.
-- Within major 2, new types, new values of enumerable fields and new `flags` bits are additive. A new `event` value reads as `posted`; whether the reader journals that is app-side, the codec defines no counter for it.
+- Within major 2, new types, new values of enumerable fields and new `flags` bits are additive. v2.1 is such an addition: it adds `ride_session` (`0x22`) and leaves the ten v2.0 frames at `0x20`. A new `event` value reads as `posted`; whether the reader journals that is app-side, the codec defines no counter for it.
+- A v2.0 receiver accepts major 2 and drops `ride_session` as an unknown type (`unknown_type`); a v2.1 receiver decodes both v2.0 (`0x20`) and v2.1 (`0x21`) frames. New builds advertise `2.0..2.1` in `hello`; with a v2.0 peer (`2.0..2.0`) the effective version is 2.0 and no `ride_session` is sent.
 - An unknown type is dropped and counted as `unknown_type`; an unknown major triggers at most one `hello` per peer per 5 s (the limiter) and then the explicit "versions incompatible" state.
 - A removed type is a breaking change: bump the major, keep the type byte retired.
 

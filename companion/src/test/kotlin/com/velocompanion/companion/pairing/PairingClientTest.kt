@@ -424,9 +424,48 @@ class PairingClientTest {
 
         assertEquals(19, FrameCodec.encode(frame).size)
         assertEquals(Version.V2_0, hello.protoMin)
+        assertEquals(Version.V2_1, hello.protoMax)
         assertEquals(Role.COMPANION, hello.role)
         assertContentEquals(fixture.primary.companionId, hello.deviceId)
         assertTrue(fixture.live().isEmpty(), "второй hello на том же линке не нужен")
+    }
+
+    @Test
+    fun `a primary hello range decides the effective version and ride_session support`() {
+        val fixture = PairingClientFixture().bondAndConnect()
+        assertNull(fixture.client.negotiatedVersion, "no primary hello yet")
+
+        fixture.client.onFrame(
+            fixture.primary.hello(protoMin = Version.V2_0, protoMax = Version.V2_0),
+            nowMillis = 30,
+        )
+        assertEquals(Version.V2_0, fixture.client.negotiatedVersion)
+        assertFalse(
+            fixture.client.peerSupportsRideSession,
+            "a v2.0 primary never sends ride_session",
+        )
+
+        fixture.client.onFrame(
+            fixture.primary.hello(protoMin = Version.V2_0, protoMax = Version.V2_1),
+            nowMillis = 40,
+        )
+        assertEquals(Version.V2_1, fixture.client.negotiatedVersion)
+        assertTrue(fixture.client.peerSupportsRideSession)
+    }
+
+    @Test
+    fun `a reconnect inside the hello window sends hello again`() {
+        val fixture = PairingClientFixture().bondAndConnect(nowMillis = 0)
+        assertTrue(fixture.live(nowMillis = 10).isNotEmpty())
+        fixture.client.onLinkLost()
+
+        fixture.found(bonded = true, nowMillis = 100)
+        fixture.answerIdentity(nowMillis = 110)
+        val hello = fixture.live(nowMillis = 120)
+
+        assertEquals(1, hello.size, "a new link gets its hello inside five seconds")
+        assertIs<HelloPayload>(hello.single().payload)
+        assertNull(fixture.client.negotiatedVersion, "the new link still negotiates")
     }
 
     @Test

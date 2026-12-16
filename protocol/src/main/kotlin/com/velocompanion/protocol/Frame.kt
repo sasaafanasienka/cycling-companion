@@ -1,6 +1,7 @@
 package com.velocompanion.protocol
 
 import com.velocompanion.protocol.payload.FramePayload
+import com.velocompanion.protocol.payload.RideSessionPayload
 
 /**
  * Schema v2 frame: a four-byte header `version|type|seq|flags` and a payload
@@ -25,6 +26,11 @@ data class Frame(
             "this build knows only major ${Version.CURRENT_MAJOR}: $version"
         }
         require(seq in 0..0xFF) { "seq is outside a byte: $seq" }
+        // v2.1 introduced the type; a ride_session frame must at least carry
+        // that minor. The ten v2.0 frames keep 0x20 (ADR-015).
+        require(payload !is RideSessionPayload || version.minor >= 1) {
+            "ride_session requires schema 2.1: $version"
+        }
     }
 
     val type: FrameType get() = payload.frameType

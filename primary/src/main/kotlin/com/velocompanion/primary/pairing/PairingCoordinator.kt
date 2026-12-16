@@ -86,6 +86,9 @@ class PairingCoordinator(
     /** `true` while the peer's frame subscription is in place: frames can travel. */
     private var linkLive: Boolean = false
 
+    /** Effective schema version negotiated from the peer's `hello`, or `null` before it. */
+    private var peerNegotiated: Version? = null
+
     /** `true` once the peer's `CCCD` write was accepted. */
     private var subscribed: Boolean = false
 
@@ -132,6 +135,16 @@ class PairingCoordinator(
 
     /** `true` once the peer's `CCCD` write was accepted. */
     val isSubscribed: Boolean get() = subscribed
+
+    /**
+     * Effective schema version negotiated with the peer's `hello` (ADR-005,
+     * ADR-015); `null` until a compatible companion `hello` arrived on this link.
+     */
+    val negotiatedVersion: Version? get() = peerNegotiated
+
+    /** `true` when the negotiated range includes 2.1, so `ride_session` may be sent. */
+    val peerSupportsRideSession: Boolean
+        get() = peerNegotiated?.let { it.major == Version.CURRENT_MAJOR && it.minor >= 1 } == true
 
     /** The verdict this side serves, for the diagnostics row. */
     val verdict: IdentityVerdict
@@ -447,12 +460,17 @@ class PairingCoordinator(
      */
     fun nextSeq(): Int = seq.next()
 
-    /** `hello` of `primary`: role, schema version and `deviceId` (ADR-005). */
+    /**
+     * `hello` of `primary`: role, schema range and `deviceId` (ADR-005).
+     *
+     * New builds advertise `2.0..2.1`, never `2.1..2.1`: a v2.0 peer must still
+     * find a common major and negotiate effective 2.0 (ADR-015).
+     */
     fun helloFrame(): Frame = Frame(
         seq = seq.next(),
         payload = HelloPayload(
             protoMin = Version.V2_0,
-            protoMax = Version.V2_0,
+            protoMax = Version.V2_1,
             role = Role.PRIMARY,
             caps = CAPABILITIES,
             deviceId = localDeviceId.copyOf(),
@@ -515,12 +533,14 @@ class PairingCoordinator(
      * May this frame go out (the data gate of ADR-006)?
      *
      * Before identity is confirmed nothing that carries data leaves the app:
-     * `telemetry`, `position`, `notification`, `icon`, `media_metadata`. Control
-     * frames — `hello`, `ack`, `time_sync`, `ride_control`, `media_command` —
-     * always pass, otherwise the gate could never be opened.
+     * `telemetry`, `position`, `notification`, `icon`, `media_metadata`.
+     * `ride_session` is CONTROL too but carries the ride key, so it waits for
+     * the verdict like a data frame. The other control frames — `hello`, `ack`,
+     * `time_sync`, `ride_control`, `media_command` — always pass, otherwise the
+     * gate could never be opened.
      */
     fun allowsOutbound(frame: Frame): Boolean =
-        !frame.type.carriesData() || identityConfirmed
+        !frame.type.requiresConfirmedIdentity() || identityConfirmed
 
     /**
      * Forget the pair so the next phone may be recorded instead (ADR-006). The
@@ -623,6 +643,8 @@ class PairingCoordinator(
         identityCompletedAtMillis = null
         identityExpired = false
         helloSentForLink = false
+        peerNegotiated = null
+        hellos.reset()
         identityReads = 0
     }
 
@@ -640,13 +662,16 @@ class PairingCoordinator(
         if (peer == null) return emptyList()
         // The schema range decides before identity does: a build that cannot be
         // understood must not become a pair (ADR-005).
-        if (!speaksOurSchema(payload)) {
+        val negotiated = negotiate(payload)
+        if (negotiated == null) {
+            peerNegotiated = null
             if (!identityConfirmed) {
                 identityStatus = IdentityStatus.VERSION_MISMATCH
                 peer?.let { _state.value = PairingState.VersionMismatch(it) }
             }
             return listOf(ack(frame, AckStatus.VERSION_MISMATCH))
         }
+        peerNegotiated = negotiated
         // A `hello` is answered every time it is valid, including a repeat after
         // the peer's «Повторить» on an already open link: silence here would look
         // like a dead peer even though the write path works (R43).
@@ -661,12 +686,12 @@ class PairingCoordinator(
         else -> AckStatus.NOT_READY
     }
 
-    /** Is the companion's `hello` range inside schema major 2 (ADR-005)? */
-    private fun speaksOurSchema(payload: HelloPayload): Boolean {
-        if (payload.protoMin.major != payload.protoMax.major) return false
-        if (payload.protoMin.minor > payload.protoMax.minor) return false
+    /** The effective version with the companion's range, or `null` if incompatible (ADR-005). */
+    private fun negotiate(payload: HelloPayload): Version? {
+        if (payload.protoMin.major != payload.protoMax.major) return null
+        if (payload.protoMin.minor > payload.protoMax.minor) return null
         val remote = VersionRange(payload.protoMin, payload.protoMax)
-        return VersionNegotiation.negotiate(LOCAL_RANGE, remote) is NegotiationResult.Compatible
+        return (VersionNegotiation.negotiate(LOCAL_RANGE, remote) as? NegotiationResult.Compatible)?.effective
     }
 
     private fun ack(hello: Frame, status: Int): Frame = Frame(
@@ -681,8 +706,8 @@ class PairingCoordinator(
         /** Application version for `hello`; catalog versions do not belong here. */
         const val APP_VERSION: Int = 1
 
-        /** The only schema this build speaks: major 2, minor 0. */
-        val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_0)
+        /** Schema this build speaks: major 2, minors 0..1 (ADR-015). */
+        val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_1)
 
         /** `t0`/`t1` are 32-bit wire milliseconds. */
         const val WIRE_TIME_MASK: Long = 0xFFFF_FFFFL
@@ -697,12 +722,13 @@ class PairingCoordinator(
  * notification: it reveals which app spoke and what is happening on the phone.
  * Everything else is control and must pass, or the gate could never be opened.
  */
-private fun FrameType.carriesData(): Boolean = when (this) {
+private fun FrameType.requiresConfirmedIdentity(): Boolean = when (this) {
     FrameType.TELEMETRY,
     FrameType.POSITION,
     FrameType.NOTIFICATION,
     FrameType.ICON,
     FrameType.MEDIA_METADATA,
+    FrameType.RIDE_SESSION,
     -> true
 
     FrameType.ACK,

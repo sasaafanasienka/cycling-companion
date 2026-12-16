@@ -11,6 +11,9 @@ package com.velocompanion.protocol
  * (`0x32`) together with the in-app PIN ceremony: pairing is the Android system
  * bond, and the app only checks identity by the BLE address and `hello.deviceId`
  * (ADR-006, OQ-14, INV-20). Those type bytes stay retired and are never reused.
+ *
+ * v2.1 is additive inside major 2: `ride_session` (`0x22`, exactly 12 bytes)
+ * carries the per-ride `sessionId` (ADR-015). The ten v2.0 layouts did not move.
  */
 enum class FrameType(
     val code: Int,
@@ -29,6 +32,7 @@ enum class FrameType(
     MEDIA_METADATA(0x12, "media_metadata", 180, null, true),
     MEDIA_COMMAND(0x20, "media_command", 6, 6, false),
     RIDE_CONTROL(0x21, "ride_control", 5, 5, false),
+    RIDE_SESSION(0x22, "ride_session", 12, 12, false),
     ;
 
     /** Maximum payload: frame length minus the four-byte header. */

@@ -2,8 +2,8 @@ package com.velocompanion.protocol
 
 /**
  * Schema version of a frame (AD-5, ADR-005): high nibble is major, low nibble is
- * minor. v2.0 is the byte `0x20`; minor grows only by adding types, values and
- * flag bits, never by changing an existing layout.
+ * minor. v2.0 is the byte `0x20`, v2.1 is `0x21`; minor grows only by adding
+ * types, values and flag bits, never by changing an existing layout.
  *
  * Major 1 is not supported by this build: schema v2 removed the three pairing
  * frames, which is a breaking change, so a `0x1x` frame decodes to
@@ -28,8 +28,11 @@ data class Version(val major: Int, val minor: Int) {
         /** The only major this build understands. */
         const val CURRENT_MAJOR: Int = 2
 
-        /** Current schema version, the value every frame carries. */
+        /** The ten v2.0 frame layouts carry this version. */
         val V2_0: Version = Version(2, 0)
+
+        /** Additive schema v2.1: the `ride_session` frame carries this version. */
+        val V2_1: Version = Version(2, 1)
 
         /**
          * Retired major 1. No layout of v1 is supported any more; the constant

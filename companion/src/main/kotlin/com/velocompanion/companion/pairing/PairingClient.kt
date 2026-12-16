@@ -101,6 +101,9 @@ class PairingClient(
     /** `true` while the frame subscription is in place: only then can data flow. */
     private var linkLive: Boolean = false
 
+    /** Effective schema version negotiated from the primary's `hello`, or `null` before it. */
+    private var peerNegotiated: Version? = null
+
     /** `true` once the OS accepted the frame `CCCD`: data frames can travel. */
     private var subscribed: Boolean = false
 
@@ -136,6 +139,16 @@ class PairingClient(
 
     /** `true` once the OS accepted the frame `CCCD`. */
     val isSubscribed: Boolean get() = subscribed
+
+    /**
+     * Effective schema version negotiated with the primary's `hello` (ADR-005,
+     * ADR-015); `null` until a compatible primary `hello` arrived on this link.
+     */
+    val negotiatedVersion: Version? get() = peerNegotiated
+
+    /** `true` when the negotiated range includes 2.1, so `ride_session` may arrive. */
+    val peerSupportsRideSession: Boolean
+        get() = peerNegotiated?.let { it.major == Version.CURRENT_MAJOR && it.minor >= 1 } == true
 
     /** Offset adopted from the lowest-RTT `time_sync` exchange, or `null` before four. */
     val adoptedOffsetMillis: Long? get() = timeSync.adoptedOffsetMillis
@@ -349,12 +362,17 @@ class PairingClient(
         _state.value = CompanionPairingState.VersionMismatch
     }
 
-    /** `hello` of `companion`: role, schema version and `deviceId` (ADR-005). */
+    /**
+     * `hello` of `companion`: role, schema range and `deviceId` (ADR-005).
+     *
+     * New builds advertise `2.0..2.1`, never `2.1..2.1`, so a v2.0 primary
+     * still finds a common major and negotiates effective 2.0 (ADR-015).
+     */
     fun helloFrame(): Frame = Frame(
         seq = seq.next(),
         payload = HelloPayload(
             protoMin = Version.V2_0,
-            protoMax = Version.V2_0,
+            protoMax = Version.V2_1,
             role = Role.COMPANION,
             caps = CAPABILITIES,
             deviceId = localDeviceId.copyOf(),
@@ -471,7 +489,7 @@ class PairingClient(
      * passed. Control frames pass, or the exchange could never finish.
      */
     fun allowsOutbound(frame: Frame): Boolean =
-        !frame.type.carriesData() || identityConfirmed
+        !frame.type.requiresConfirmedIdentity() || identityConfirmed
 
     /**
      * The link dropped: the answers we were waiting for are gone (story 5 reconnects).
@@ -523,6 +541,8 @@ class PairingClient(
         subscribed = false
         subscriptionFailure = null
         helloSentForLink = false
+        peerNegotiated = null
+        hellos.reset()
         lastVerdict = null
     }
 
@@ -613,10 +633,13 @@ class PairingClient(
     private fun onPeerHello(frame: Frame, payload: HelloPayload): List<Frame> {
         if (payload.role != Role.PRIMARY) return emptyList()
         if (peer == null) return emptyList()
-        if (!speaksOurSchema(payload)) {
+        val negotiated = negotiate(payload)
+        if (negotiated == null) {
+            peerNegotiated = null
             if (!identityConfirmed) _state.value = CompanionPairingState.VersionMismatch
             return listOf(ack(frame, AckStatus.VERSION_MISMATCH))
         }
+        peerNegotiated = negotiated
         return listOf(ack(frame, identityAckStatus()))
     }
 
@@ -628,12 +651,12 @@ class PairingClient(
         IdentityVerdict.Pending, null -> AckStatus.NOT_READY
     }
 
-    /** Is the primary's `hello` range inside schema major 2 (ADR-005)? */
-    private fun speaksOurSchema(payload: HelloPayload): Boolean {
-        if (payload.protoMin.major != payload.protoMax.major) return false
-        if (payload.protoMin.minor > payload.protoMax.minor) return false
+    /** The effective version with the primary's range, or `null` if incompatible (ADR-005). */
+    private fun negotiate(payload: HelloPayload): Version? {
+        if (payload.protoMin.major != payload.protoMax.major) return null
+        if (payload.protoMin.minor > payload.protoMax.minor) return null
         val remote = VersionRange(payload.protoMin, payload.protoMax)
-        return VersionNegotiation.negotiate(LOCAL_RANGE, remote) is NegotiationResult.Compatible
+        return (VersionNegotiation.negotiate(LOCAL_RANGE, remote) as? NegotiationResult.Compatible)?.effective
     }
 
     private fun ack(hello: Frame, status: Int): Frame = Frame(
@@ -648,8 +671,8 @@ class PairingClient(
         /** Application version for `hello`; catalog versions do not belong here. */
         const val APP_VERSION: Int = 1
 
-        /** The only schema this build speaks: major 2, minor 0. */
-        val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_0)
+        /** Schema this build speaks: major 2, minors 0..1 (ADR-015). */
+        val LOCAL_RANGE: VersionRange = VersionRange(Version.V2_0, Version.V2_1)
     }
 }
 
@@ -659,12 +682,13 @@ class PairingClient(
  * The list is the one ADR-006 gives: `telemetry`, `position`, `notification`,
  * `icon`, `media_metadata`. Everything else is control and must pass.
  */
-private fun FrameType.carriesData(): Boolean = when (this) {
+private fun FrameType.requiresConfirmedIdentity(): Boolean = when (this) {
     FrameType.TELEMETRY,
     FrameType.POSITION,
     FrameType.NOTIFICATION,
     FrameType.ICON,
     FrameType.MEDIA_METADATA,
+    FrameType.RIDE_SESSION,
     -> true
 
     FrameType.ACK,
