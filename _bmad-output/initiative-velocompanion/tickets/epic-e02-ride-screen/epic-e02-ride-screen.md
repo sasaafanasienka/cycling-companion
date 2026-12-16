@@ -8,7 +8,7 @@ okrs: ["OKR-2", "OKR-3", "OKR-4"]
 invariants: ["INV-4", "INV-5", "INV-8", "INV-9", "INV-10", "INV-13", "INV-14", "INV-18", "INV-19", "E02-INV-1", "E02-INV-2", "E02-INV-3", "E02-INV-4", "E02-INV-5"]
 sources: ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "AGENTS.md"]
 companions: ["_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md", "_bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md"]
-after: ["epic-e01-link-and-session"]
+after: []
 refined: true
 risk: medium
 ---
@@ -353,3 +353,4 @@ risk: medium
 - Open questions закрыты: три решения владельца внесены в контракт, раздел открытых вопросов больше не содержит вопросов.
 - Assumption: E02-AS-5 — физического стенда нет, поэтому `G4`, `G5`, `G10` и `OKR-2` остаются открытыми, а истории проверяются на JVM и эмуляторе.
 - Decision: 2026-12-16 (исправлено) — владелец уточнил, что просил E02, будучи уверен в завершённости E01; на деле в E01 остались 1.10 (схема v2), 1.7 (энергия) и 1.9 (журналы, после 1.7). Поэтому эпик-гейт `epic-e01-link-and-session` восстановлен: сначала добираем E01 (1.10 → 1.7 → 1.9), затем оставшиеся s06–s08 E02. Уже начатая s05 доведена и влита (PR #34) как исключение; s08 после снятия гейта снова ждёт журнал E01 story 9 через гейт эпика.
+- Decision: 2026-12-16 (E01 собран) — все исходные истории E01 собраны и влиты в `main` (1.1–1.8, 1.10, 1.14 — протокол v2.1 с `ride_session`, 1.7 — энергоконверт, 1.9 — журналы и замеры); эпик-гейт E02 снят, потому что код-зависимости E02 готовы. Открытые стендовые проверки E01 (`dumpsys` в 1.7, выборка 20 поездок/20 холодных стартов и полосы OKR в 1.9) остаются открытыми и E02 не блокируют. Следующие: s06 → s07 → s08.
