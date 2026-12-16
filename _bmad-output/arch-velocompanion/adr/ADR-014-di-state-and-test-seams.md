@@ -27,7 +27,7 @@ INV-7 запрещает телеметрию, аналитику и crash repor
 Формат строки `v1` (спецификация — `docs/journal-format-v1.md`, одна на оба модуля):
 
 ```text
-wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first_frame|sinceStart=1840|rtt=42
+wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=8f14e45fceea167a|event=first_frame|sinceStart=1840|rtt=42
 ```
 
 | Поле | Общее для обоих | Смысл |
@@ -35,13 +35,13 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 | `wall` | да | ISO-8601 UTC, только для человека, который открывает файл |
 | `mono` | да | мс монотонных часов устройства; единственное время, по которому что-то измеряется |
 | `device` | да | `primary` или `companion` |
-| `session` | да | `sessionId` сессии поездки — **ключ свода** двух файлов |
+| `session` | да | `sessionId` сессии поездки — **ключ свода** двух файлов; 16 строчных hex-цифр случайного 64-битного значения, которое `primary` выдаёт при старте сессии и объявляет кадром `ride_session` (ADR-015); `session=none` только для строк линка вне поездки |
 | `event` | да | `first_frame`, `frame_gap`, `stale`, `reconnect`, `tap`, `applied`, `ride_end`, `time_sync`, `bond_created`, `identity_mismatch`, `unknown_type`, `unknown_event`, `oversize`, `bad_fragment`, `filtered` |
 | `k=v…` | да | метрики события: `sinceStart`, `rtt`, `offset`, `cmdId`, `gapMs`, `count` |
 
 Правила свода и почему это важно:
 
-- **Ключ — `session`.** За одну поездку у обоих файлов одинаковый `sessionId`; всё остальное группируется по нему.
+- **Ключ — `session`.** За одну поездку у обоих файлов одинаковый `sessionId`; всё остальное группируется по нему. Значение не выводится из записи пары, `telemetry`, `time_sync` или локального счётчика: `primary` генерирует его случайным 64-битным при старте сессии, пишет `session_start` и шлёт `ride_session` до первого `telemetry` на каждом живом линке (ADR-015). Реконнект и холодный старт `companion` в середине поездки сохраняют тот же `sessionId`; новая поездка и холодный старт `primary` дают новый. Строки поездки без полученного `ride_session` (старый `primary` v2.0) `companion` не пишет — ключ не выдумывается.
 - **Часы.** `mono` у двух устройств разные; `companion` пишет `time_sync` с `offset` и `rtt`, пересчёт `companion.mono + offset` даёт время в базе `primary`. Берётся `offset` с минимальным `rtt`.
 - **OKR-4** читается по `first_frame.sinceStart` из файла `companion`: метка «первый кадр отрисован» существует только там.
 - **OKR-5** читается как пара `tap` (файл `companion`) и `applied` (файл `primary`, тот же `cmdId`) после пересчёта по `offset`.
@@ -74,7 +74,8 @@ wall=2026-12-10T09:14:02.418Z|mono=813442|device=companion|session=7|event=first
 ## Verification
 
 - `gradlew.bat test` покрывает stale (3 с), приоритеты очереди (CONTROL обгоняет STREAM), отброс дублей/устаревших кадров, деградации.
-- Golden-line тест в обоих модулях: одна и та же строка `v1` собирается из одних и тех же входов в `primary` и `companion` и совпадает побайтно.
+- Golden-line тест в обоих модулях: одна и та же строка `v1` собирается из одних и тех же входов в `primary` и `companion` и совпадает побайтно; `session` — 16 hex-цифр, одинаковых для `session_start` и `first_frame`.
+- Тест ключа сессии на loopback (ADR-015): реконнект и холодный старт `companion` в середине поездки дают тот же `sessionId`; холодный старт `primary` и новая поездка на том же линке — новый; без `ride_session` (`primary` v2.0) строк поездки в журнале `companion` нет.
 - Тест свода: два файла с разными `mono` и общим `session` дают корректный порядок событий после пересчёта по `offset`.
 - Тест «журнал не содержит PII»: прогон сценария с уведомлением и проверка, что текст сообщения не встречается в файле.
 - `grep` по зависимостям: нет `dagger`, `hilt`, `koin`.
