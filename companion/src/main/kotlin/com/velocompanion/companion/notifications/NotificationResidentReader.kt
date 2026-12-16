@@ -64,7 +64,7 @@ class NotificationResidentReader(
 
     companion object {
 
-        /** Все значения реестра v1.0: 1 posted, 2 updated, 3 removed, 4 missed_call, 5 call. */
+        /** Все значения реестра v2.0: 1 posted, 2 updated, 3 removed, 4 missed_call, 5 call. */
         val DEFAULT_KNOWN: Set<Int> = setOf(
             NotificationEvent.POSTED,
             NotificationEvent.UPDATED,

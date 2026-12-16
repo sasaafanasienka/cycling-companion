@@ -125,13 +125,14 @@ class NotificationResidentReaderTest {
         const val EVENT_PLACEHOLDER = "ee"
 
         /**
-         * `version 20` (schema v2.0), `type 10` (`notification`), `seq 17`,
+         * `version 20` (schema v2.0), `type 10` (`notification`), `seq 06`,
          * `flags 00`, затем payload: `event`, `verdict 02`, `notifId 3412`,
          * `iconId 07`, `senderLen 06` «Аня», `textLen 0c` «Привет». Кадр
-         * совпадает с golden-вектором `V23` `:protocol` посимвольно, кроме
-         * байта `event`; эталоны переведены на v2 вместе со схемой (ADR-005).
+         * совпадает с golden-вектором `V06` `:protocol` при `event = posted (1)`
+         * и с `V11` при `event = call (5)` посимвольно; в этой копии меняется
+         * только байт `event`.
          */
         const val HEADER_AND_BODY =
-            "20101700ee0234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
+            "20100600ee0234120706d090d0bdd18f0cd09fd180d0b8d0b2d0b5d182"
     }
 }
