@@ -334,7 +334,7 @@ class FrameQueueTest {
     }
 
     /**
-     * Явная таблица канона ADR-004 (5 CONTROL + 3 EVENT + 2 STREAM): тест ловит
+     * Явная таблица канона ADR-004 (6 CONTROL + 3 EVENT + 2 STREAM): тест ловит
      * переклассификацию любого типа, а не только перечисленных в нём.
      */
     @Test
@@ -345,6 +345,7 @@ class FrameQueueTest {
             FrameType.ACK to FramePriority.CONTROL,
             FrameType.MEDIA_COMMAND to FramePriority.CONTROL,
             FrameType.RIDE_CONTROL to FramePriority.CONTROL,
+            FrameType.RIDE_SESSION to FramePriority.CONTROL,
             FrameType.NOTIFICATION to FramePriority.EVENT,
             FrameType.ICON to FramePriority.EVENT,
             FrameType.MEDIA_METADATA to FramePriority.EVENT,
@@ -353,6 +354,24 @@ class FrameQueueTest {
         )
 
         assertEquals(canonical, FrameType.entries.associateWith { it.priority })
+    }
+
+    /** `ride_session` is CONTROL and is not displaced by queued STREAM/EVENT. */
+    @Test
+    fun rideSessionIsControlAndIsNotDisplacedByLowerClasses() {
+        val queue = FrameQueue()
+        val stream = TestFrames.telemetry(seq = 1)
+        val event = TestFrames.notification(seq = 2)
+        val session = TestFrames.rideSession(seq = 3)
+
+        assertEquals(EnqueueResult.Queued, queue.enqueue(stream, nowMillis = 0))
+        assertEquals(EnqueueResult.Queued, queue.enqueue(event, nowMillis = 0))
+        assertEquals(EnqueueResult.Queued, queue.enqueue(session, nowMillis = 0))
+
+        assertEquals(session, queue.poll(nowMillis = 0).frame, "ride_session leaves first")
+        assertEquals(event, queue.poll(nowMillis = 0).frame, "EVENT follows CONTROL")
+        assertEquals(stream, queue.poll(nowMillis = 0).frame, "STREAM is last")
+        assertTrue(queue.isEmpty)
     }
 
     /** Класс CONTROL уходит на первом опросе, пока EVENT ждёт свой слот. */

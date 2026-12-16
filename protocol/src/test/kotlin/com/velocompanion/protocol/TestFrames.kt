@@ -8,6 +8,7 @@ import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideControlPayload
+import com.velocompanion.protocol.payload.RideSessionPayload
 import com.velocompanion.protocol.payload.Role
 import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
@@ -133,6 +134,19 @@ internal object TestFrames {
         payload = RideControlPayload(action = 1),
     )
 
+    /**
+     * The v2.1 vector frame: `ride_session`, version `0x21`, seq 11, and a
+     * fixed id whose little-endian bytes are `ef cd ab 89 67 45 23 01`.
+     */
+    fun rideSession(
+        seq: Int = 11,
+        sessionId: ULong = 0x0123_4567_89AB_CDEFuL,
+    ): Frame = Frame(
+        version = Version.V2_1,
+        seq = seq,
+        payload = RideSessionPayload(sessionId = sessionId),
+    )
+
     fun all(): List<Frame> = listOf(
         telemetry(),
         position(),
@@ -144,6 +158,7 @@ internal object TestFrames {
         mediaMetadata(),
         mediaCommand(),
         rideControl(),
+        rideSession(),
     )
 }
 

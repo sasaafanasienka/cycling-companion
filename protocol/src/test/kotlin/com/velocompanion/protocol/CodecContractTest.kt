@@ -37,6 +37,7 @@ class CodecContractTest {
             FrameType.ICON to 40,
             FrameType.MEDIA_COMMAND to 6,
             FrameType.RIDE_CONTROL to 5,
+            FrameType.RIDE_SESSION to 12,
         )
         TestFrames.all().forEach { frame ->
             val length = expected[frame.type] ?: return@forEach
@@ -48,10 +49,10 @@ class CodecContractTest {
     }
 
     @Test
-    fun `the registry has exactly ten types and retires the pairing codes`() {
-        assertEquals(10, FrameType.entries.size, "v2 registry")
+    fun `the registry has exactly eleven types and retires the pairing codes`() {
+        assertEquals(11, FrameType.entries.size, "v2.1 registry")
         assertEquals(
-            listOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11, 0x12, 0x20, 0x21),
+            listOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11, 0x12, 0x20, 0x21, 0x22),
             FrameType.entries.map { it.code },
             "type numbers from SCHEMA-v2.md",
         )
@@ -68,6 +69,7 @@ class CodecContractTest {
             FrameType.TIME_SYNC,
             FrameType.MEDIA_COMMAND,
             FrameType.RIDE_CONTROL,
+            FrameType.RIDE_SESSION,
         )
         TestFrames.all().filter { it.type in small }.forEach { frame ->
             assertTrue(FrameCodec.encode(frame).size <= 20, "${frame.type} is longer than 20 bytes")
@@ -82,12 +84,13 @@ class CodecContractTest {
     }
 
     @Test
-    fun `every frame carries schema version 2 0 in its first byte`() {
+    fun `every v2 0 frame keeps its version byte and ride_session carries 0x21`() {
         TestFrames.all().forEach { frame ->
             val bytes = FrameCodec.encode(frame)
-            assertEquals(0x20, bytes[0].toInt() and 0xFF, "первый байт ${frame.type}")
+            val expectedVersion = if (frame.type == FrameType.RIDE_SESSION) Version.V2_1 else Version.V2_0
+            assertEquals(expectedVersion.wireByte, bytes[0].toInt() and 0xFF, "первый байт ${frame.type}")
             val decoded = assertIs<DecodeResult.Decoded>(FrameCodec.decode(bytes))
-            assertEquals(Version.V2_0, decoded.frame.version)
+            assertEquals(expectedVersion, decoded.frame.version)
         }
     }
 
@@ -364,9 +367,12 @@ class CodecContractTest {
     }
 
     @Test
-    fun `hello at most once per five seconds`() {
+    fun `hello at most once per five seconds and a new link resets the window`() {
         val limiter = HelloRateLimiter()
         assertEquals(listOf(true, false, true), listOf(limiter.allow(0), limiter.allow(4_999), limiter.allow(5_000)))
+        assertEquals(false, limiter.allow(5_001))
+        limiter.reset()
+        assertEquals(true, limiter.allow(5_001), "a new link may send hello again")
     }
 
     private fun longMediaMetadata(seq: Int = 1): Frame = Frame(

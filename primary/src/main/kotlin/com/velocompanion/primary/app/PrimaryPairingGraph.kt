@@ -34,7 +34,8 @@ import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.PrimaryWakeLock
 import com.velocompanion.primary.platform.SystemMonotonicClock
 import com.velocompanion.primary.session.RideMetricsEngine
-import com.velocompanion.primary.session.RideStreamer
+import com.velocompanion.primary.session.RideSessionController
+import com.velocompanion.primary.session.RideSessionSync
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameType
 import com.velocompanion.protocol.payload.RideAction
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 
 /**
  * Manual container of the `primary` device link (ADR-014).
@@ -122,23 +124,23 @@ class PrimaryPairingGraph(context: Context) {
     private val batterySource = AndroidBatterySource(appContext)
     private val metrics = RideMetricsEngine(clock, locationSource, batterySource)
 
+    /** `sessionId` randomness lives in the app, never in `:protocol` (ADR-015). */
+    private val secureRandom = SecureRandom()
+
     /**
-     * The only 1 Hz owner of the ride stream. It starts on a confirmed live
-     * link, duplicates immediately after a reconnect and stops on End ride.
+     * The only 1 Hz owner of the ride stream and its per-ride id (E01-REQ-108).
+     * It starts on a confirmed, negotiated live link, duplicates immediately
+     * after a reconnect and stops on End ride.
      */
-    private val streamer = RideStreamer(
+    private val rideSession = RideSessionController(
         scope = scope,
         clock = clock,
         metrics = metrics,
         nextSeq = { coordinator.nextSeq() },
-        send = ::onStreamFrame,
+        sendStream = ::onStreamFrame,
+        enqueueAnnouncement = { frame -> outbound.trySend(frame).isSuccess },
+        newSessionId = { secureRandom.nextLong().toULong() },
     )
-
-    /** `true` after this side received or issued `ride_control(end)`. */
-    private var rideEnded: Boolean = false
-
-    /** The link the current session already streamed on; a new one needs a duplicate. */
-    private var streamedLink: BlePrimaryTransport? = null
 
     private var watchJob: Job? = null
     private var rideWatchJob: Job? = null
@@ -311,7 +313,7 @@ class PrimaryPairingGraph(context: Context) {
     fun forgetPair() {
         refreshPlatformStatus()
         stopRide(notifyPeer = false)
-        rideEnded = false
+        rideSession.onStartRequested()
         coordinator.forgetPair()
         searchOpen = false
         autoAdvertise = false
@@ -361,31 +363,38 @@ class PrimaryPairingGraph(context: Context) {
         val link = linkSlot.link ?: return
         if (link.state.value !is LinkState.Live) return
         if (!coordinator.isIdentityConfirmed || !coordinator.isLinkLive) return
+        // An ordinary tick must not overtake the announcement/duplicate on a
+        // link that has not yet been synced after the peer's hello.
+        if (!rideSession.isStreamingOn(link)) return
         enqueue(listOf(frame))
     }
 
     /**
-     * Starts the ride session on the first confirmed live link, or sends the
-     * immediate duplicate when the session already streams over a new link
-     * (E01-REQ-63..65). A ride ended by `ride_control(end)` never restarts by
-     * itself; a fresh `ride_control(start)` or a new process opens a new one.
+     * Starts the ride session on the first confirmed live link whose peer has
+     * negotiated a compatible schema, or sends the immediate duplicate when the
+     * session already streams over a new link (E01-REQ-63..65, E01-REQ-108).
+     *
+     * The peer's `hello` must have arrived so the effective version is known:
+     * a v2.0 peer gets the stream but no `ride_session`, while v2.1 builds
+     * queue the announcement before the first telemetry or the duplicate. A
+     * ride ended by `ride_control(end)` never restarts by itself; a fresh
+     * `ride_control(start)` or a new process opens a new one.
      */
     @Synchronized
     private fun syncRideSession(nowMillis: Long) {
         val link = linkSlot.link ?: return
         if (link.state.value !is LinkState.Live) return
         if (!coordinator.isIdentityConfirmed || !coordinator.isLinkLive) return
-        if (rideEnded) return
-        if (streamer.isActive) {
-            if (streamedLink !== link) {
-                streamedLink = link
-                streamer.duplicateNow(nowMillis, gapBefore = true)
-            }
-            return
+        if (coordinator.negotiatedVersion == null) return
+        val result = rideSession.sync(
+            nowMillis = nowMillis,
+            link = link,
+            ready = true,
+            peerSupportsRideSession = coordinator.peerSupportsRideSession,
+        )
+        if (result == RideSessionSync.Started) {
+            RideSessionService.start(appContext)
         }
-        streamedLink = link
-        streamer.start(nowMillis)
-        RideSessionService.start(appContext)
     }
 
     /** A frame from the peer that changes the ride lifecycle. */
@@ -394,7 +403,7 @@ class PrimaryPairingGraph(context: Context) {
         when (control.action) {
             RideAction.END -> endRide(notifyPeer = false)
             RideAction.START -> {
-                rideEnded = false
+                rideSession.onStartRequested()
                 syncRideSession(clock.nowMillis())
             }
             // Pause/resume do not stop the stream: the primary remains the
@@ -411,14 +420,12 @@ class PrimaryPairingGraph(context: Context) {
      */
     @Synchronized
     private fun endRide(notifyPeer: Boolean) {
-        rideEnded = true
         stopRide(notifyPeer)
     }
 
     @Synchronized
     private fun stopRide(notifyPeer: Boolean) {
-        streamedLink = null
-        streamer.end(notifyPeer = notifyPeer, nowMillis = clock.nowMillis())
+        rideSession.end(notifyPeer = notifyPeer, nowMillis = clock.nowMillis())
         RideSessionService.stop(appContext)
     }
 
@@ -632,8 +639,8 @@ class PrimaryPairingGraph(context: Context) {
                         is LinkState.Lost -> {
                             // The session stays alive while the link is gone;
                             // a restored link is a new stream target and gets
-                            // the immediate duplicate.
-                            streamedLink = null
+                            // the immediate duplicate with the same id.
+                            rideSession.onLinkLost()
                             coordinator.onPeerDisconnected(clock.nowMillis())
                             // A refused advertise counts as an attempt, or
                             // `maybeOpenLink` would retry it at once in a loop and
@@ -654,6 +661,10 @@ class PrimaryPairingGraph(context: Context) {
                 link.incoming.collect { frame ->
                     handleRideControl(frame)
                     enqueue(coordinator.onFrame(frame, clock.nowMillis()))
+                    // A compatible companion hello decides whether the
+                    // session may announce itself; act on it without waiting
+                    // for the next identity tick.
+                    syncRideSession(clock.nowMillis())
                 }
             }
             launch {

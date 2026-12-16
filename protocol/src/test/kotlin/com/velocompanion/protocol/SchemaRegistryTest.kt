@@ -23,11 +23,11 @@ class SchemaRegistryTest {
     private val maxSectionBytes = Regex("""bulk\s*≤\s*(\d+)\s+bytes""")
 
     @Test
-    fun `schema lists exactly ten types with registry codes and sizes`() {
+    fun `schema lists exactly eleven types with registry codes and sizes`() {
         val rows = registryRows()
-        assertEquals(10, rows.size, "SCHEMA-v2.md must list exactly ten types")
-        assertEquals(10, rows.map { it.code }.distinct().size, "type codes are unique")
-        assertEquals(10, rows.map { it.name }.distinct().size, "type names are unique")
+        assertEquals(11, rows.size, "SCHEMA-v2.md must list exactly eleven types")
+        assertEquals(11, rows.map { it.code }.distinct().size, "type codes are unique")
+        assertEquals(11, rows.map { it.name }.distinct().size, "type names are unique")
 
         rows.forEach { row ->
             val type = assertNotNull(FrameType.fromCode(row.code), "code ${row.code} is in the codec")
@@ -54,7 +54,7 @@ class SchemaRegistryTest {
                 )
             }
         }
-        assertEquals(10, sections.size, "every type has its own section with a size")
+        assertEquals(11, sections.size, "every type has its own section with a size")
 
         sections.forEach { section ->
             val type = assertNotNull(FrameType.fromCode(section.code), "code ${section.code}")
@@ -84,7 +84,10 @@ class SchemaRegistryTest {
         }
         val text = readText()
         assertTrue(text.contains("0x30..0x32"), "the document names the retired type bytes")
-        assertTrue(text.contains("0x20"), "the document names the v2 wire byte")
+        assertTrue(text.contains("0x20"), "the document names the v2.0 wire byte")
+        assertTrue(text.contains("0x21"), "the document names the v2.1 wire byte")
+        assertTrue(text.contains("Registry (11 types)"), "the document names the eleven-type registry")
+        assertTrue(text.contains("ride_session"), "the document names the v2.1 frame")
     }
 
     @Test

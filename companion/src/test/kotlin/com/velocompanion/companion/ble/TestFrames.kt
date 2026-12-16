@@ -1,6 +1,7 @@
 package com.velocompanion.companion.ble
 
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.Version
 import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.MediaMetadataPayload
@@ -10,6 +11,7 @@ import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
+import com.velocompanion.protocol.payload.RideSessionPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
 
@@ -72,6 +74,13 @@ internal object TestFrames {
     fun timeSync(seq: Int = 8): Frame = Frame(
         seq = seq,
         payload = TimeSyncPayload(t0Millis = 0x01020304, t1Millis = 0x05060708),
+    )
+
+    /** v2.1 CONTROL frame: the per-ride session announcement (ADR-015). */
+    fun rideSession(seq: Int = 7, sessionId: ULong = 0x0123_4567_89AB_CDEFuL): Frame = Frame(
+        version = Version.V2_1,
+        seq = seq,
+        payload = RideSessionPayload(sessionId = sessionId),
     )
 
     fun mediaCommand(seq: Int = 9): Frame = Frame(

@@ -10,6 +10,7 @@ import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideControlPayload
+import com.velocompanion.protocol.payload.RideSessionPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
 import com.velocompanion.protocol.payload.TimeSyncPayload
 
@@ -181,6 +182,13 @@ object FrameCodec {
         val flags = FrameFlags(bytes[3].toInt() and 0xFF)
         val payloadBytes = bytes.copyOfRange(FrameType.FRAME_HEADER_BYTES, bytes.size)
 
+        // v2.1 introduced ride_session; a 0x22 frame marked 0x20 is inconsistent.
+        // Reject it as a value instead of letting Frame's invariant throw.
+        if (type == FrameType.RIDE_SESSION && version.minor < 1) {
+            counters.recordMalformed()
+            return DecodeResult.Malformed
+        }
+
         if (flags.isFragmented) {
             if (!type.isBulk || payloadBytes.size < FrameType.FRAGMENT_HEADER_BYTES + 1) {
                 counters.recordMalformed()
@@ -233,5 +241,6 @@ object FrameCodec {
         FrameType.MEDIA_METADATA -> MediaMetadataPayload.fromBytes(bytes)
         FrameType.MEDIA_COMMAND -> MediaCommandPayload.fromBytes(bytes)
         FrameType.RIDE_CONTROL -> RideControlPayload.fromBytes(bytes)
+        FrameType.RIDE_SESSION -> RideSessionPayload.fromBytes(bytes)
     }
 }

@@ -482,7 +482,7 @@ class PairingCoordinatorTest {
     }
 
     @Test
-    fun `hello is nineteen bytes and declares v2 with the primary role`() {
+    fun `hello is nineteen bytes and declares the 2 0 to 2 1 range with the primary role`() {
         val fixture = PairingFixture()
 
         val hello = fixture.coordinator.helloFrame()
@@ -492,8 +492,72 @@ class PairingCoordinatorTest {
         assertEquals(0x20, FrameCodec.encode(hello)[0].toInt() and 0xFF)
         assertEquals(Role.PRIMARY, payload.role)
         assertEquals(Version.V2_0, payload.protoMin)
-        assertEquals(Version.V2_0, payload.protoMax)
+        assertEquals(Version.V2_1, payload.protoMax)
         assertContentEquals(fixture.primaryId, payload.deviceId)
+    }
+
+    @Test
+    fun `the companion hello range decides whether ride_session may be sent`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+        assertNull(fixture.coordinator.negotiatedVersion, "no hello yet, no negotiated version")
+        assertFalse(fixture.coordinator.peerSupportsRideSession)
+
+        val oldAnswers = fixture.coordinator.onFrame(
+            fixture.companionHello(protoMin = Version.V2_0, protoMax = Version.V2_0),
+            nowMillis = 1_100,
+        )
+        assertIs<AckPayload>(oldAnswers.single().payload)
+        assertEquals(Version.V2_0, fixture.coordinator.negotiatedVersion)
+        assertFalse(fixture.coordinator.peerSupportsRideSession, "v2.0 peer gets no ride_session")
+
+        val newAnswers = fixture.coordinator.onFrame(
+            fixture.companionHello(protoMin = Version.V2_0, protoMax = Version.V2_1),
+            nowMillis = 1_200,
+        )
+        assertIs<AckPayload>(newAnswers.single().payload)
+        assertEquals(Version.V2_1, fixture.coordinator.negotiatedVersion)
+        assertTrue(fixture.coordinator.peerSupportsRideSession, "v2.1 peer gets ride_session")
+    }
+
+    @Test
+    fun `ride_session waits for the identity verdict like a data frame`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.rideSession()))
+
+        fixture.announce(nowMillis = 0)
+        assertTrue(fixture.coordinator.allowsOutbound(TestFrames.rideSession()))
+
+        fixture.coordinator.onPeerDisconnected(nowMillis = 10_000)
+        assertFalse(fixture.coordinator.allowsOutbound(TestFrames.rideSession()))
+    }
+
+    @Test
+    fun `a reconnect inside the hello window sends hello again and clears the negotiation`() {
+        val fixture = PairingFixture()
+        fixture.connect(bonded = true)
+        fixture.announce(nowMillis = 1_000)
+        assertTrue(fixture.coordinator.onLinkLive(nowMillis = 1_100).isNotEmpty())
+        assertEquals(1, fixture.coordinator.helloSendCount)
+
+        fixture.coordinator.onFrame(
+            fixture.companionHello(protoMin = Version.V2_0, protoMax = Version.V2_1),
+            nowMillis = 1_200,
+        )
+        assertTrue(fixture.coordinator.peerSupportsRideSession)
+
+        fixture.coordinator.onPeerDisconnected(nowMillis = 1_300)
+        assertNull(fixture.coordinator.negotiatedVersion, "a new link negotiates anew")
+        assertFalse(fixture.coordinator.peerSupportsRideSession)
+        fixture.connect(bonded = true, nowMillis = 1_400)
+        fixture.announce(nowMillis = 1_500)
+
+        val hello = fixture.coordinator.onLinkLive(nowMillis = 1_600)
+
+        assertEquals(1, hello.size, "a reconnect inside five seconds still sends hello")
+        assertEquals(2, fixture.coordinator.helloSendCount)
     }
 
     // --- link loss and forgetting ----------------------------------------
@@ -664,6 +728,7 @@ class PairingCoordinatorTest {
             FrameType.NOTIFICATION,
             FrameType.ICON,
             FrameType.MEDIA_METADATA,
+            FrameType.RIDE_SESSION,
         )
         FrameType.entries.forEach { type ->
             val frame = when (type) {
@@ -686,6 +751,7 @@ class PairingCoordinatorTest {
                 FrameType.MEDIA_METADATA -> TestFrames.maximalMediaMetadata()
                 FrameType.MEDIA_COMMAND -> TestFrames.mediaCommand()
                 FrameType.RIDE_CONTROL -> TestFrames.rideControlEnd()
+                FrameType.RIDE_SESSION -> TestFrames.rideSession()
             }
             assertEquals(type, frame.type)
             if (type in gatedTypes) {

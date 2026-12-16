@@ -7,10 +7,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * G2: the seventeen mandatory golden vectors of schema v2. Every case is a fixed
- * input and a fixed expected value; the expected values are not computed by the
- * code under test. The parameterized runner prints all seventeen cases in the
- * `:protocol:test` report.
+ * G2: the eighteen mandatory golden vectors of schema v2 (17 v2.0 + the v2.1
+ * `ride_session`). Every case is a fixed input and a fixed expected value; the
+ * expected values are not computed by the code under test. The parameterized
+ * runner prints all eighteen cases in the `:protocol:test` report.
  */
 @RunWith(Parameterized::class)
 class GoldenVectorTest(private val vector: GoldenVector) {
@@ -28,11 +28,11 @@ class GoldenVectorTest(private val vector: GoldenVector) {
     }
 }
 
-/** The set of exactly seventeen vectors is itself the G2 completeness check. */
+/** The set of exactly eighteen vectors is itself the G2 completeness check. */
 class GoldenVectorSetTest {
 
     @Test
-    fun `exactly seventeen mandatory vectors are declared`() {
+    fun `exactly eighteen mandatory vectors are declared`() {
         val vectors = GoldenVectors.all()
         assertEquals(GoldenVectors.EXPECTED_COUNT, vectors.size, "number of G2 golden vectors")
         assertEquals(

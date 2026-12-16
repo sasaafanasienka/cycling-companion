@@ -16,17 +16,19 @@ data class GoldenVector(
 }
 
 /**
- * The seventeen mandatory contract vectors of schema v2 (G2).
+ * The eighteen mandatory contract vectors of schema v2 (G2): the 17 v2.0
+ * vectors stay valid and v2.1 adds the eighteenth `ride_session` vector.
  *
- * Ten of them are one frame per registry type; the rest pin the additive
+ * Ten of them are one frame per v2.0 registry type; the rest pin the additive
  * `event = call`, fragmentation at MTU 23, an unknown type, a v1 frame, a frame
- * without a version, an oversize frame and UTF-8 truncation.
+ * without a version, an oversize frame and UTF-8 truncation. V18 pins the
+ * additive v2.1 frame and its version byte `0x21`.
  */
 object GoldenVectors {
 
-    const val EXPECTED_COUNT: Int = 17
+    const val EXPECTED_COUNT: Int = 18
 
-    // Every frame below is v2.0: the first byte is `0x20`, not `0x10`.
+    // V01–V17 are v2.0: the first byte is `0x20`, not `0x10`.
     private const val TELEMETRY_HEX = "20010100d20431d40000100e000015cd5b07570a"
     private const val POSITION_HEX = "20020200e07236034ba2a4015203230a16cd5b07"
     private const val ACK_HEX = "200303002a0000"
@@ -47,6 +49,12 @@ object GoldenVectors {
     private const val MEDIA_METADATA_HEX = "20120800010753706f7469667905547261636b06417274697374"
     private const val MEDIA_COMMAND_HEX = "202009000142"
     private const val RIDE_CONTROL_HEX = "20210a0001"
+
+    /**
+     * V18: `ride_session` v2.1 — header `21 22 0b 00`, payload is the id
+     * `0x0123456789ABCDEF` little-endian, so the frame is exactly 12 bytes.
+     */
+    private const val RIDE_SESSION_HEX = "21220b00efcdab8967452301"
 
     /** One byte of the maximal `media_metadata` payload, repeated to its limit. */
     private const val PLAYER_BYTE = "70"
@@ -155,6 +163,7 @@ object GoldenVectors {
                 emoji.toByteArray(Charsets.UTF_8).size == 4
             "$cyrillic|$emoji|validUtf8=$valid"
         },
+        frameVector("V18", "ride_session v2.1 (0x22, version 0x21, 12 bytes)", RIDE_SESSION_HEX, TestFrames.rideSession()),
     )
 
     private fun frameVector(id: String, name: String, expected: String, frame: Frame): GoldenVector =
