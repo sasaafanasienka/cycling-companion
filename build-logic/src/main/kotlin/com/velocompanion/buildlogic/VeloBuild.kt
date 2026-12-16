@@ -26,6 +26,6 @@ internal object VeloBuild {
      * отличить новую сборку от старой — ни в «О приложении», ни в отказе
      * установщика. Патч-часть минора меняем, когда меняется только текст.
      */
-    const val VERSION_CODE: Int = 14
-    const val VERSION_NAME: String = "0.4.1"
+    const val VERSION_CODE: Int = 15
+    const val VERSION_NAME: String = "0.5.0"
 }
