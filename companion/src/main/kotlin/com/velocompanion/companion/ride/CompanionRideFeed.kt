@@ -88,6 +88,29 @@ class CompanionRideFeed : RideFrameSource {
     @Volatile
     private var journal: CompanionJournal? = null
 
+    /**
+     * The measurement sink of the live source: forwards draw/stage/settings/
+     * overlap facts to the attached local journal. Journal rules (adopted
+     * `ride_session`, `time_sync` offset, ride scoping) stay in the journal.
+     */
+    override val eventSink: RideEventSink = object : RideEventSink {
+        override fun onDraw(frame: TelemetryFrame, appliedAtMillis: Long, drawAtMillis: Long) {
+            journal?.onDraw(frame.sampledAtMillis, drawAtMillis)
+        }
+
+        override fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind) {
+            journal?.onStage(from.name, to.name, resident.id)
+        }
+
+        override fun onSettings(key: String, value: String) {
+            journal?.onSettings(key, value)
+        }
+
+        override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
+            journal?.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
+        }
+    }
+
     /** Attach the journal writer; `null` detaches it (tests and graph teardown). */
     fun attachJournal(journal: CompanionJournal?) {
         this.journal = journal

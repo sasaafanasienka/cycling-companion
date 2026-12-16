@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.ride.FakeRideFrameSource
 import com.velocompanion.companion.ride.RideSourceProvider
@@ -28,7 +29,9 @@ import com.velocompanion.protocol.payload.TelemetryPayload
 class DebugRideInitializer : ContentProvider() {
 
     override fun onCreate(): Boolean {
+        val app = context?.applicationContext
         RideSourceProvider.register { options ->
+            if (options.demoStream && app != null) DebugRideJournal.attach(app)
             when {
                 options.demoStream && options.demoStale -> {
                     DebugStationaryPrimary.start(DebugRideScenario.Stale)
@@ -164,6 +167,7 @@ private object DebugStationaryPrimary {
         running = true
         scenario = requested
         ticks = 0
+        DebugRideJournal.startRide()
         handler.post(tick)
     }
 
@@ -189,7 +193,7 @@ private object DebugStationaryPrimary {
         feed.onLinkUp()
         when (scenario) {
             DebugRideScenario.Stationary -> {
-                val sampledAt = elapsedSeconds * 1_000L
+                val sampledAt = SystemClock.elapsedRealtime() and 0xFFFF_FFFFL
                 feed.onFrame(
                     Frame(
                         seq = seq++,
@@ -224,7 +228,7 @@ private object DebugStationaryPrimary {
             }
 
             DebugRideScenario.Stale, DebugRideScenario.End -> {
-                val sampledAt = DEMO_ELAPSED_SECONDS * 1_000L
+                val sampledAt = SystemClock.elapsedRealtime() and 0xFFFF_FFFFL
                 feed.onFrame(
                     Frame(
                         seq = seq++,

@@ -128,6 +128,78 @@ class JournalMeasureTest {
     }
 
     @Test
+    fun `okr2 p95 uses nearest rank on draw latencies and the 2000 ms limit`() {
+        val session = 1uL
+        val latencies = (1..20).map { it * 100L } // 100..2000; rank 19 is 1900
+        val companion = lineText(
+            latencies.map { latency ->
+                companionLine(
+                    1_000,
+                    session,
+                    JournalEvent.DRAW,
+                    listOf(
+                        JournalMetric("sampleAt", "1000"),
+                        JournalMetric("drawAt", (1_000 + latency).toString()),
+                        JournalMetric("latencyMs", latency.toString()),
+                    ),
+                )
+            },
+        )
+        val pass = JournalMeasure.measure("", companion)
+        assertEquals(20, pass.okr2.samples)
+        assertEquals(1_900L, pass.okr2.p95Millis)
+        assertTrue(pass.okr2.passable)
+
+        val over = JournalMeasure.measure(
+            "",
+            lineText(
+                listOf(
+                    companionLine(
+                        1_000,
+                        session,
+                        JournalEvent.DRAW,
+                        listOf(
+                            JournalMetric("sampleAt", "1000"),
+                            JournalMetric("drawAt", "3001"),
+                            JournalMetric("latencyMs", "2001"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(2_001L, over.okr2.p95Millis)
+        assertFalse(over.okr2.passable)
+        assertFalse(JournalMeasure.measure("", "").okr2.passable)
+    }
+
+    @Test
+    fun `first draw budget passes at exactly 8000 ms and fails above`() {
+        val session = 1uL
+        fun text(sinceStart: Long): String = lineText(
+            listOf(
+                companionLine(
+                    1_000,
+                    session,
+                    JournalEvent.FIRST_DRAW,
+                    listOf(
+                        JournalMetric("sinceStart", sinceStart.toString()),
+                        JournalMetric("latencyMs", "16"),
+                    ),
+                ),
+            ),
+        )
+
+        val atBudget = JournalMeasure.measure("", text(8_000L))
+        assertEquals(listOf(8_000L), atBudget.firstDraw.sinceStartMillis)
+        assertTrue(atBudget.firstDraw.passable)
+
+        val above = JournalMeasure.measure("", text(8_001L))
+        assertEquals(listOf(8_001L), above.firstDraw.sinceStartMillis)
+        assertFalse(above.firstDraw.passable)
+        assertFalse(JournalMeasure.measure("", "").firstDraw.passable)
+    }
+
+    @Test
     fun `okr4 uses the earliest first_frame after a cold start and reports missing data`() {
         val good = 1uL
         val missingFirst = 2uL

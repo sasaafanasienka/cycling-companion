@@ -50,6 +50,24 @@ data class JournalMeasurement(
     val merged: MergedJournal,
     val okr1: Okr1Result,
     val okr4: Okr4Result,
+    val okr2: Okr2Result = Okr2Result(0, null, false, JournalMeasure.OKR2_LIMIT_MILLIS),
+    val firstDraw: FirstDrawBudgetResult = FirstDrawBudgetResult(0, emptyList(), false, JournalMeasure.FIRST_DRAW_LIMIT_MILLIS),
+)
+
+/** OKR-2: p95 of companion `draw.latencyMs` values (sample to draw). */
+data class Okr2Result(
+    val samples: Int,
+    val p95Millis: Long?,
+    val passable: Boolean,
+    val passableLimitMillis: Long,
+)
+
+/** `first_draw.sinceStart` budget: every first drawn value within 8 s. */
+data class FirstDrawBudgetResult(
+    val samples: Int,
+    val sinceStartMillis: List<Long>,
+    val passable: Boolean,
+    val passableLimitMillis: Long,
 )
 
 /**
@@ -67,6 +85,8 @@ object JournalMeasure {
     const val REQUIRED_SAMPLES: Int = 20
     const val GOOD_LIMIT_MILLIS: Long = 4_000L
     const val PASSABLE_LIMIT_MILLIS: Long = 8_000L
+    const val OKR2_LIMIT_MILLIS: Long = 2_000L
+    const val FIRST_DRAW_LIMIT_MILLIS: Long = 8_000L
 
     fun measure(primaryText: String, companionText: String): JournalMeasurement {
         val merged = merge(primaryText, companionText)
@@ -74,6 +94,8 @@ object JournalMeasure {
             merged = merged,
             okr1 = okr1(merged),
             okr4 = okr4(merged),
+            okr2 = okr2(merged),
+            firstDraw = firstDrawBudget(merged),
         )
     }
 
@@ -189,6 +211,53 @@ object JournalMeasure {
             goodLimitMillis = GOOD_LIMIT_MILLIS,
             passableLimitMillis = PASSABLE_LIMIT_MILLIS,
         )
+    }
+
+    /**
+     * OKR-2: nearest-rank p95 of `draw.latencyMs` on the companion clock.
+     * Presented as 20 minutes of injected frames, not a stand sample.
+     */
+    fun okr2(merged: MergedJournal): Okr2Result {
+        val latencies = mutableListOf<Long>()
+        merged.sessions.values.forEach { session ->
+            session.events.forEach { event ->
+                if (event.device != JournalDevice.COMPANION.wire) return@forEach
+                if (event.event != JournalEvent.DRAW.wire) return@forEach
+                event.metrics["latencyMs"]?.toLongOrNull()?.let { latencies += it }
+            }
+        }
+        val sorted = latencies.sorted()
+        val p95 = nearestRankP95(sorted)
+        return Okr2Result(
+            samples = sorted.size,
+            p95Millis = p95,
+            passable = sorted.isNotEmpty() && p95 != null && p95 <= OKR2_LIMIT_MILLIS,
+            passableLimitMillis = OKR2_LIMIT_MILLIS,
+        )
+    }
+
+    /** Every companion `first_draw.sinceStart` must stay within the 8 s budget. */
+    fun firstDrawBudget(merged: MergedJournal): FirstDrawBudgetResult {
+        val sinceStarts = mutableListOf<Long>()
+        merged.sessions.values.forEach { session ->
+            session.events.forEach { event ->
+                if (event.device != JournalDevice.COMPANION.wire) return@forEach
+                if (event.event != JournalEvent.FIRST_DRAW.wire) return@forEach
+                event.metrics["sinceStart"]?.toLongOrNull()?.let { sinceStarts += it }
+            }
+        }
+        return FirstDrawBudgetResult(
+            samples = sinceStarts.size,
+            sinceStartMillis = sinceStarts,
+            passable = sinceStarts.isNotEmpty() && sinceStarts.all { it <= FIRST_DRAW_LIMIT_MILLIS },
+            passableLimitMillis = FIRST_DRAW_LIMIT_MILLIS,
+        )
+    }
+
+    private fun nearestRankP95(sorted: List<Long>): Long? {
+        if (sorted.isEmpty()) return null
+        val rank = (95 * sorted.size + 99) / 100 // nearest-rank ceil(0.95 * n), 1-based
+        return sorted[rank - 1]
     }
 
     private fun rideSessions(merged: MergedJournal): List<String> =

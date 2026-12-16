@@ -34,6 +34,7 @@ class RideSession(
     private val onSettingsChanged: (RideSettings) -> Unit = {},
     private val accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
     private val awaitingDataDelayMs: Long = VeloTimings.AWAITING_DATA_MS,
+    private val events: RideEventSink = frames.eventSink,
 ) {
 
     private val arbiter = CenterStageArbiter(clock, acceptedKinds)
@@ -51,6 +52,21 @@ class RideSession(
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
     private var stripRequested: Boolean = false
+
+    /** Screen/host visibility: while off no ride state is published or drawn. */
+    private var screenOn: Boolean = true
+    private var frameSerial: Long = 0L
+    private var latestFrameSerial: Long = 0L
+    private var lastDrawnFrameSerial: Long = 0L
+    private val pendingDraws: ArrayDeque<PendingDraw> = ArrayDeque()
+    private var lastPublishedStage: SpeedStage = SpeedStage.A
+    private var lastOverlap: Triple<Int, Int, Int>? = null
+
+    private data class PendingDraw(
+        val serial: Long,
+        val frame: TelemetryFrame,
+        val appliedAtMillis: Long,
+    )
 
     private var awaitingData: Boolean = false
     private var awaitingJob: Job? = null
@@ -121,13 +137,72 @@ class RideSession(
     /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
     fun onFrame(frame: TelemetryFrame) {
         latest = frame
+        frameSerial += 1L
+        latestFrameSerial = frameSerial
         ended = false
         awaitingData = false
         awaitingJob?.cancel()
         awaitingJob = null
-        lastFrameAtMillis = clock.nowMillis()
+        val now = clock.nowMillis()
+        lastFrameAtMillis = now
         scheduleStaleDeadline()
+        if (screenOn) {
+            pendingDraws.addLast(PendingDraw(serial = frameSerial, frame = frame, appliedAtMillis = now))
+            publish()
+        }
+    }
+
+    /**
+     * The running screen finished drawing the applied state (E02-REQ-145..149).
+     * Every frame applied since the previous draw gets exactly one `draw` fact;
+     * the first such fact of a session also becomes `first_draw` in the journal.
+     */
+    fun onDrawn() {
+        if (!screenOn || pendingDraws.isEmpty()) return
+        val now = clock.nowMillis()
+        while (pendingDraws.isNotEmpty()) {
+            val pending = pendingDraws.removeFirst()
+            if (pending.serial > lastDrawnFrameSerial) lastDrawnFrameSerial = pending.serial
+            events.onDraw(pending.frame, pending.appliedAtMillis, now)
+        }
+    }
+
+    /**
+     * Host visibility/screen state (E02-REQ-144). While off, `publish()` is a
+     * no-op, so no state is emitted and the map band cannot be redrawn; pending
+     * draws are dropped and the latest received frame is queued once on resume.
+     */
+    fun setScreenOn(on: Boolean) {
+        if (on == screenOn) return
+        screenOn = on
+        if (!on) {
+            pendingDraws.clear()
+            return
+        }
         publish()
+        val frame = latest
+        if (frame != null && latestFrameSerial > lastDrawnFrameSerial) {
+            pendingDraws.addLast(
+                PendingDraw(
+                    serial = latestFrameSerial,
+                    frame = frame,
+                    appliedAtMillis = clock.nowMillis(),
+                ),
+            )
+        }
+    }
+
+    /**
+     * Resting card placement reported by the layout (E02-REQ-151, INV-19).
+     * Only a changed geometry is journaled; no journal line is written without
+     * an adopted ride session.
+     */
+    fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
+        if (!screenOn || bandHeightDp <= 0) return
+        val measurement = Triple(cardBottomDp, navTopDp, bandHeightDp)
+        if (measurement == lastOverlap) return
+        lastOverlap = measurement
+        events.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
     }
 
     /**
@@ -242,6 +317,7 @@ class RideSession(
     private fun onRideEnded() {
         ended = true
         latest = null
+        pendingDraws.clear()
         awaitingData = false
         awaitingJob?.cancel()
         awaitingJob = null
@@ -303,12 +379,23 @@ class RideSession(
      */
     private fun updateSettings(next: RideSettings) {
         if (next == settings) return
+        val previous = settings
         settings = next
+        if (previous.mapTone != next.mapTone) {
+            events.onSettings("mapTone", if (next.mapTone == MapTone.Light) "light" else "dark")
+        }
+        if (previous.highContrast != next.highContrast) {
+            events.onSettings("highContrast", if (next.highContrast) "on" else "off")
+        }
+        if (previous.brightnessPercent != next.brightnessPercent) {
+            events.onSettings("brightness", next.brightnessPercent.toString())
+        }
         onSettingsChanged(next)
         publish()
     }
 
     private fun publish() {
+        if (!screenOn) return
         arbiter.advance()
         val snapshot = arbiter.snapshot
         // Видимость полоски выводится из намерения и сцены: полноразмерный
@@ -320,6 +407,12 @@ class RideSession(
             paintedResident.sizeClass == SizeClass.FullSize
         val stripVisible = stripRequested && !stageHasCard
         val visible = snapshot.visible
+        val stage = SpeedStageRule.stage(visible)
+        if (stage != lastPublishedStage) {
+            events.onStage(lastPublishedStage, stage, visible.kind)
+            lastPublishedStage = stage
+            lastOverlap = null
+        }
         val link = frames.link.value
         val frame = latest
         val ageMillis = lastFrameAtMillis?.let { clock.nowMillis() - it }
@@ -373,7 +466,7 @@ class RideSession(
                 awaiting -> SpeedValue.NoData
                 else -> SpeedValue.Digits(0)
             },
-            stage = SpeedStageRule.stage(visible),
+            stage = stage,
             rail = rail,
             metrics = when {
                 frame != null -> RideMetrics(elapsedMillis = frame.elapsedMillis, distanceMeters = frame.distanceMeters)

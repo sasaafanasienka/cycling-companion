@@ -71,6 +71,7 @@ fun CenterStageSlot(
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
     cardContent: @Composable (Resident) -> Unit = { CenterCardStub(highContrast = state.highContrast) },
+    onCardPlaced: ((topDp: Float, heightDp: Float, riseDp: Float) -> Unit)? = null,
 ) {
     val phase = state.phase
     val progress = remember { Animatable(1f) }
@@ -124,6 +125,7 @@ fun CenterStageSlot(
             StageContent.Card -> ClampedCard(
                 budget = cardBudget,
                 riseDp = painted.riseDp,
+                onPlaced = onCardPlaced,
             ) {
                 cardContent(painted.resident)
             }
@@ -165,6 +167,7 @@ fun CenterStageSlot(
 private fun ClampedCard(
     budget: CardOverlap.CardBudget,
     riseDp: Float,
+    onPlaced: ((topDp: Float, heightDp: Float, riseDp: Float) -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     Layout(
@@ -201,6 +204,7 @@ private fun ClampedCard(
         // арифметика одного правила, а не совпадение.
         val cardHeightDp = card.height / density
         val topDp = CardOverlap.drawnTopDp(budget, cardHeightDp, riseDp)
+        onPlaced?.invoke(topDp, cardHeightDp, riseDp)
         val yPx = floor(topDp * density).toInt()
         layout(constraints.maxWidth, constraints.maxHeight) {
             card.place(
