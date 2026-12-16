@@ -51,6 +51,34 @@ class FragmentationTest {
     }
 
     @Test
+    fun `a whole frame bypasses the reassembler and comes out complete`() {
+        val reassembler = BulkReassembler()
+        val frame = TestFrames.mediaMetadata()
+
+        assertEquals(
+            ReassemblyResult.Complete(frame),
+            reassembleOrComplete(frame, reassembler, nowMillis = 0),
+        )
+        assertEquals(0, reassembler.pendingCount)
+    }
+
+    @Test
+    fun `a fragment still goes through the reassembler`() {
+        val reassembler = BulkReassembler()
+        val fragments = BulkFragmenter.fragment(maximalMediaMetadata(), attPayload = 20, messageId = 7)
+
+        assertEquals(
+            ReassemblyResult.Incomplete,
+            reassembleOrComplete(fragments.first(), reassembler, nowMillis = 0),
+        )
+        val last = fragments.drop(1).map {
+            reassembleOrComplete(it, reassembler, nowMillis = 0)
+        }.last()
+        assertEquals(ReassemblyResult.Complete(maximalMediaMetadata()), last)
+        assertEquals(0, reassembler.pendingCount)
+    }
+
+    @Test
     fun `message that fits attPayload is not fragmented`() {
         val frame = TestFrames.mediaMetadata()
         val fragments = BulkFragmenter.fragment(frame, attPayload = 32, messageId = 9)

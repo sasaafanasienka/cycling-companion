@@ -839,6 +839,9 @@ class CompanionPairingGraph(context: Context) {
                 // state as the fallback before the identity clock runs.
                 linkSlot.link?.refreshBond()
                 perform(client.onTick(now))
+                // The link can be live before the verdict; the identity clock
+                // is the second place the session hello becomes due.
+                enqueue(client.sessionHello(now))
                 driveSubscriptionRetry(now)
             }
         }

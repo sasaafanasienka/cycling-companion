@@ -479,11 +479,19 @@ class PairingCoordinator(
     )
 
     /**
+     * The session `hello` due once the identity verdict and a live link have
+     * both happened, in either order. The identity clock calls this so a link
+     * that went live before the verdict still sends its one hello.
+     */
+    fun sessionHello(nowMillis: Long): List<Frame> = helloIfDue(nowMillis)
+
+    /**
      * The peer subscribed to the frame characteristic: the link is encrypted.
      *
      * It is deliberately not a trigger of anything identity-related — identity was
-     * decided by the write — and the session `hello` leaves here only after the
-     * check passed, so it can never be a gate.
+     * decided by the write. The session `hello` leaves here when the verdict is
+     * already known; when the link went live first, [sessionHello] sends it on
+     * the identity clock as soon as the verdict is in.
      */
     fun onLinkLive(nowMillis: Long): List<Frame> {
         linkLive = true
