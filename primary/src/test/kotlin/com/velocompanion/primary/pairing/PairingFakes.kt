@@ -68,6 +68,7 @@ internal class PairingFixture(
     val peerAddress: String = "AA:BB:CC:DD:EE:01",
     val peerName: String = "Pixel на руле",
     hellos: HelloRateLimiter = HelloRateLimiter(),
+    resolveIdentityAddress: (String) -> String? = { null },
 ) {
 
     val store = FakePairingRecordStore()
@@ -77,6 +78,7 @@ internal class PairingFixture(
         store = store,
         limits = limits,
         hellos = hellos,
+        resolveIdentityAddress = resolveIdentityAddress,
     )
 
     fun peer(address: String = peerAddress, name: String = peerName): PairingPeer =

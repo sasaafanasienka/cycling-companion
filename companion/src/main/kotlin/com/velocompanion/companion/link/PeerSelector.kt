@@ -5,9 +5,14 @@ package com.velocompanion.companion.link
  *
  * Поиск идёт **по service UUID и никогда по адресу**. `setDeviceAddress` в
  * фильтре — ловушка: приватный адрес пира меняется, а запись пары могла
- * остаться от прошлого телефона, и тогда скан, который «пининт» адрес, не
+ * остаться от прошлого телефона, и тогда скан, который «пининит» адрес, не
  * находит никого — райдер видит вечное «Ищем…» вместо отказа. Адрес остаётся
  * проверкой идентичности (INV-20), и проверяется на каждом результате.
+ *
+ * Запись пары может знать два адреса одного пира (bug 16): LE-адрес с момента
+ * пары ([expectedAddress]) и стабильный публичный identity-адрес из системной
+ * пары ([expectedIdentityAddress]). Оба — факты записи; чужой адрес не
+ * совпадает ни с одним.
  *
  * Чужой адрес не отбрасывается навсегда: он запоминается и, если за
  * [addressGraceMillis] ни один результат не совпал с записью, предлагается как
@@ -21,6 +26,14 @@ package com.velocompanion.companion.link
 class PeerSelector(
     private val expectedAddress: String?,
     private val addressGraceMillis: Long = ADDRESS_GRACE_MILLIS,
+    /** Второй адрес той же записи пары: стабильный identity-адрес (bug 16), `null` — нет. */
+    private val expectedIdentityAddress: String? = null,
+    /**
+     * Maps a scanned address to the peer's stable identity from the system bond
+     * list (bug 16), or `null` when no bond fact exists. The scan itself still
+     * stays unpinned; this only lets a rotated RPA resolve to the recorded peer.
+     */
+    private val resolveAddress: (String) -> String? = { null },
 ) {
 
     /**
@@ -33,6 +46,7 @@ class PeerSelector(
 
     private var startedAtMillis: Long? = null
     private var foreignCandidate: String? = null
+    private val identityCache: MutableMap<String, String?> = HashMap()
 
     /** Скан запущен в [nowMillis]: с этого момента считается [addressGraceMillis]. */
     fun onScanStarted(nowMillis: Long) {
@@ -45,11 +59,28 @@ class PeerSelector(
      *
      * Сравнение без учёта регистра: Android отдаёт адрес в верхнем регистре, а
      * запись могла сохранить его в любом. Записи нет — годится любой адрес.
+     * Запись с двумя адресами (LE RPA и стабильный identity) принимает любой из
+     * них: RPA мог смениться, а identity остаётся. Новый RPA, который системная
+     * пара (bond) резолвит в записанный identity, тоже совпадает с записью.
      */
     fun accepts(address: String?): Boolean {
         val expected = expectedAddress ?: return true
         if (address == null) return false
-        return expected.equals(address, ignoreCase = true)
+        if (matches(address)) return true
+        val resolved = mappedIdentity(address) ?: return false
+        return matches(resolved)
+    }
+
+    private fun matches(candidate: String): Boolean =
+        expectedAddress?.equals(candidate, ignoreCase = true) == true ||
+            expectedIdentityAddress?.equals(candidate, ignoreCase = true) == true
+
+    private fun mappedIdentity(address: String): String? {
+        val key = address.lowercase()
+        if (identityCache.containsKey(key)) return identityCache[key]
+        val resolved = runCatching { resolveAddress(address) }.getOrNull()
+        identityCache[key] = resolved
+        return resolved
     }
 
     /**

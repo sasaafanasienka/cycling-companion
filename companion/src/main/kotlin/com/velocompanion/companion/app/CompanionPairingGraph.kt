@@ -35,6 +35,7 @@ import com.velocompanion.companion.pairing.retryAction
 import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPairingRecordStore
+import com.velocompanion.companion.platform.AndroidPeerIdentityResolver
 import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.BleAccess
@@ -90,6 +91,7 @@ class CompanionPairingGraph(context: Context) {
     private val permissions = AndroidPermissionGateway(appContext, capabilities)
     private val bluetooth = AndroidBluetoothStatusSource(appContext)
     private val store = AndroidPairingRecordStore(appContext)
+    private val identityResolver = AndroidPeerIdentityResolver(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** One journal for the whole attempt: the transport and the model both write to it. */
@@ -143,6 +145,7 @@ class CompanionPairingGraph(context: Context) {
         onTimeSyncSample = { sample ->
             companionJournal.onTimeSync(sample.offsetMillis, sample.rttMillis)
         },
+        resolveIdentityAddress = { address -> identityResolver.resolve(address) },
     )
 
     /** The pure auto-connect schedule (R51, R52, AD-10). */
@@ -172,6 +175,18 @@ class CompanionPairingGraph(context: Context) {
     private var identityTickerJob: Job? = null
     private var autoJob: Job? = null
 
+    /** One legacy-identity migration attempt per link/confirmation (bug 16). */
+    private var wasIdentityConfirmed: Boolean = false
+
+    /** Stable identity address of the linked peer, persisted once known (bug 16). */
+    private fun migratePeerIdentity() {
+        val record = store.load() ?: return
+        if (record.peerIdentityAddress != null) return
+        val identity = identityResolver.resolve(record.peerAddress) ?: return
+        if (identity.equals(record.peerAddress, ignoreCase = true)) return
+        store.save(record.withIdentityAddress(identity))
+    }
+
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
@@ -199,7 +214,7 @@ class CompanionPairingGraph(context: Context) {
      * Read from the record, not from the link: the rider's question is «какой
      * адрес приложение ищет», and it has an answer even while nothing is found.
      */
-    fun recordedAddress(): String? = store.load()?.peerAddress
+    fun recordedAddress(): String? = store.load()?.autoConnectAddress
 
     /** Monotonic milliseconds, the only clock this flow uses. */
     fun nowMillis(): Long = clock.nowMillis()
@@ -224,12 +239,14 @@ class CompanionPairingGraph(context: Context) {
         registerBluetoothReceiver()
         observeForeground()
         startAutoTicker()
+        migratePeerIdentity()
         tickAuto(clock.nowMillis())
     }
 
     /** Re-read the platform after returning from a system screen. */
     fun refresh() {
         refreshPlatformStatus()
+        migratePeerIdentity()
         linkSlot.link?.let { link -> _linkStage.value = link.state.value }
         refreshNotification(force = true)
         tickAuto(clock.nowMillis())
@@ -477,6 +494,7 @@ class CompanionPairingGraph(context: Context) {
     private fun openLinkWith(start: (BleCompanionTransport) -> LinkStartResult): LinkStartResult {
         watchJob?.cancel()
         watchJob = null
+        wasIdentityConfirmed = false
         var refused: LinkStartResult.Refused? = null
         val link = linkSlot.open {
             val candidate = BleCompanionTransport(
@@ -485,6 +503,8 @@ class CompanionPairingGraph(context: Context) {
                 permissions = permissions,
                 clock = clock,
                 expectedPeerAddress = { store.load()?.peerAddress },
+                expectedPeerIdentityAddress = { store.load()?.peerIdentityAddress },
+                resolvePeerIdentity = { address -> identityResolver.resolve(address) },
                 localDeviceId = localDeviceId,
                 events = events,
                 scanThrottle = scanThrottle,
@@ -625,6 +645,7 @@ class CompanionPairingGraph(context: Context) {
                             enqueue(client.onLinkLive(now))
                             if (store.load() != null) {
                                 synchronized(autoLock) {
+                                    migratePeerIdentity()
                                     dispatchAutoLocked(auto.onLinkUp(now))
                                     _auto.value = auto.snapshot
                                 }
@@ -634,6 +655,7 @@ class CompanionPairingGraph(context: Context) {
                         is LinkState.Lost -> {
                             val wasLive = sawLive
                             sawLive = false
+                            wasIdentityConfirmed = false
                             CompanionRideRuntime.feed.onLinkDown()
                             refreshNotification(force = true)
                             subscriptionRetry.onLinkLost()
@@ -684,7 +706,7 @@ class CompanionPairingGraph(context: Context) {
                         is IdentityOpResult.AnnounceWritten ->
                             perform(client.onAnnounceWritten(result.status, clock.nowMillis()))
 
-                        is IdentityOpResult.IdentityRead ->
+                        is IdentityOpResult.IdentityRead -> {
                             perform(
                                 client.onIdentityRead(
                                     value = result.value,
@@ -692,6 +714,11 @@ class CompanionPairingGraph(context: Context) {
                                     nowMillis = clock.nowMillis(),
                                 ),
                             )
+                            if (client.isIdentityConfirmed && !wasIdentityConfirmed) {
+                                wasIdentityConfirmed = true
+                                migratePeerIdentity()
+                            }
+                        }
 
                         IdentityOpResult.Unsupported -> client.onIdentityUnsupported()
                     }
@@ -797,7 +824,7 @@ class CompanionPairingGraph(context: Context) {
     private fun tickAutoLocked(nowMillis: Long) {
         enqueue(client.timeSyncTick(nowMillis))
         val record = store.load()
-        val address = record?.peerAddress
+        val address = record?.autoConnectAddress
         val live = linkSlot.link?.state?.value is LinkState.Live
         if (address != null && live && auto.snapshot.phase !is AutoConnectPhase.Connected) {
             dispatchAutoLocked(auto.onLinkUp(nowMillis))
@@ -809,7 +836,7 @@ class CompanionPairingGraph(context: Context) {
 
     private fun syncAutoInputsLocked(nowMillis: Long): List<AutoConnectCommand> {
         val record = store.load()
-        val address = record?.peerAddress
+        val address = record?.autoConnectAddress
         val bonded = address != null && bluetooth.bondState(address) == PeerBond.BONDED
         val commands = auto.update(
             nowMillis = nowMillis,

@@ -91,10 +91,17 @@ data class PairingLimits(
 /**
  * The pair record: facts only, no secrets (ADR-006).
  *
- * Both `deviceId`s, the peer's BLE address, the time of pairing and the schema
- * version of the record itself. There is no `sessionId`, no wrapped key and no
- * proof material — the bond owns the keys, and this record only answers "is this
- * the phone the rider paired".
+ * Both `deviceId`s, the peer's BLE addresses, the time of pairing and the
+ * schema version of the record itself. There is no `sessionId`, no wrapped key
+ * and no proof material — the bond owns the keys, and this record only answers
+ * "is this the phone the rider paired".
+ *
+ * [peerAddress] is the LE address the link reported when the pair was made; on
+ * phones using LE privacy that is a resolvable private address (RPA) which
+ * rotates. [peerIdentityAddress] is the peer's stable public identity address
+ * resolved from the system bond (the Classic/public dual-mode identity of the
+ * same phone, bug 16). Both are recorded facts of the same peer; a connection
+ * from either is the recorded peer, and anything else is foreign (INV-20).
  */
 class PairingRecord(
     val deviceIdPrimary: ByteArray,
@@ -102,16 +109,47 @@ class PairingRecord(
     val peerAddress: String,
     val pairedAtMillis: Long,
     val schemaVersion: Int = SCHEMA_VERSION,
+    val peerIdentityAddress: String? = null,
 ) {
 
     init {
         require(deviceIdPrimary.size == DEVICE_ID_BYTES) { "deviceIdPrimary must be $DEVICE_ID_BYTES bytes" }
         require(deviceIdCompanion.size == DEVICE_ID_BYTES) { "deviceIdCompanion must be $DEVICE_ID_BYTES bytes" }
         require(peerAddress.isNotBlank()) { "peerAddress cannot be blank" }
+        require(peerIdentityAddress == null || peerIdentityAddress.isNotBlank()) {
+            "peerIdentityAddress cannot be blank"
+        }
     }
 
-    /** `true` when [address] is the recorded peer; comparison ignores case. */
-    fun matchesAddress(address: String): Boolean = peerAddress.equals(address, ignoreCase = true)
+    /**
+     * The address auto-connect should ask the OS for first: the stable public
+     * identity when the system bond exposed one, otherwise the recorded LE
+     * address (legacy records and peers without a dual-mode bond).
+     */
+    val autoConnectAddress: String get() = peerIdentityAddress ?: peerAddress
+
+    /** Every address fact recorded for this peer, in stable order. */
+    fun knownAddresses(): List<String> =
+        listOfNotNull(peerAddress, peerIdentityAddress).distinctBy { it.lowercase() }
+
+    /**
+     * `true` when [address] is the recorded peer: the LE address seen at pairing
+     * or the stable identity address resolved from the system bond; comparison
+     * ignores case.
+     */
+    fun matchesAddress(address: String): Boolean =
+        peerAddress.equals(address, ignoreCase = true) ||
+            peerIdentityAddress?.equals(address, ignoreCase = true) == true
+
+    /** The same record with [address] as its resolved stable identity. */
+    fun withIdentityAddress(address: String?): PairingRecord = PairingRecord(
+        deviceIdPrimary = deviceIdPrimary.copyOf(),
+        deviceIdCompanion = deviceIdCompanion.copyOf(),
+        peerAddress = peerAddress,
+        pairedAtMillis = pairedAtMillis,
+        schemaVersion = SCHEMA_VERSION,
+        peerIdentityAddress = address,
+    )
 
     /** `true` when the announced `deviceId` is the recorded companion. */
     fun matchesCompanionDeviceId(deviceId: ByteArray): Boolean = deviceIdCompanion.contentEquals(deviceId)
@@ -121,7 +159,8 @@ class PairingRecord(
         if (other !is PairingRecord) return false
         return pairedAtMillis == other.pairedAtMillis &&
             schemaVersion == other.schemaVersion &&
-            matchesAddress(other.peerAddress) &&
+            peerAddress.equals(other.peerAddress, ignoreCase = true) &&
+            peerIdentityAddress.equals(other.peerIdentityAddress, ignoreCase = true) &&
             deviceIdPrimary.contentEquals(other.deviceIdPrimary) &&
             deviceIdCompanion.contentEquals(other.deviceIdCompanion)
     }
@@ -130,6 +169,7 @@ class PairingRecord(
         var result = deviceIdPrimary.contentHashCode()
         result = 31 * result + deviceIdCompanion.contentHashCode()
         result = 31 * result + peerAddress.lowercase().hashCode()
+        result = 31 * result + (peerIdentityAddress?.lowercase()?.hashCode() ?: 0)
         result = 31 * result + pairedAtMillis.hashCode()
         result = 31 * result + schemaVersion
         return result
@@ -137,7 +177,8 @@ class PairingRecord(
 
     /** Identifiers are not a secret, but they are useless outside identity checks. */
     override fun toString(): String =
-        "PairingRecord(schema=$schemaVersion, pairedAt=$pairedAtMillis, address=$peerAddress)"
+        "PairingRecord(schema=$schemaVersion, pairedAt=$pairedAtMillis, address=$peerAddress" +
+            (peerIdentityAddress?.let { ", identity=$it" } ?: "") + ")"
 
     companion object {
         /** `deviceId` is 8 bytes, as in `hello` (ADR-005). */
@@ -145,11 +186,83 @@ class PairingRecord(
 
         /**
          * Version of the stored record. Raised to 2 when the pairing model moved
-         * to the system bond: the old record carried a session counter and an
-         * optional address, this one always carries the address and no counters.
+         * to the system bond; raised to 3 when the optional stable identity
+         * address was added beside the LE address (bug 16). Schema 2 records
+         * still load and migrate in memory.
          */
-        const val SCHEMA_VERSION: Int = 2
+        const val SCHEMA_VERSION: Int = 3
+
+        /** Oldest stored layout still readable by this build (schema 2, 0.6.0). */
+        const val OLDEST_READABLE_SCHEMA: Int = 2
     }
+}
+
+/** Transport type of a system-bonded device, as the OS lists it. */
+enum class BondedTransport {
+    /** LE-only bond record (usually the RPA used at pairing). */
+    LE,
+
+    /** Classic / public identity record of a dual-mode phone. */
+    BR_EDR,
+
+    /** Device known on both transports under one address. */
+    DUAL,
+
+    /** The platform did not name a transport. */
+    UNKNOWN,
+}
+
+/**
+ * One system-bonded device as the OS reports it, for [identityAddressFor].
+ *
+ * [name] is the system Bluetooth name (display/correlation material only, never
+ * identity); [transport] is the OS transport type, not a guessed bit pattern.
+ */
+data class BondedPeer(
+    val address: String,
+    val name: String = "",
+    val transport: BondedTransport = BondedTransport.UNKNOWN,
+)
+
+/**
+ * Resolve the peer's stable public identity address from the system bond list.
+ *
+ * On a dual-mode phone paired over LE with privacy, the OS bond list carries the
+ * LE RPA record used at pairing and the phone's public identity record (same
+ * system device name, distinct address). That public address is the identity the
+ * controller keeps across RPA rotation; the RPA is only the transient address
+ * [linkAddress]. Classic ([BondedTransport.BR_EDR]) records are preferred;
+ * [BondedTransport.DUAL] records are accepted only when no Classic record
+ * matched. The function returns the unique such identity address, or `null`
+ * when the facts are missing or ambiguous — the caller then keeps the recorded
+ * LE address (fail closed, no guessed identity and no name-only trust: the
+ * identity address still has to match the pair record on every connection).
+ *
+ * When [linkAddress] itself is already a bonded Classic identity, it is
+ * returned unchanged.
+ */
+fun identityAddressFor(
+    linkAddress: String,
+    linkName: String?,
+    bonded: List<BondedPeer>,
+): String? {
+    if (linkAddress.isBlank()) return null
+    if (bonded.any { it.address.equals(linkAddress, ignoreCase = true) && it.transport == BondedTransport.BR_EDR }) {
+        return linkAddress
+    }
+    val name = linkName?.trim().orEmpty()
+    if (name.isEmpty()) return null
+    fun candidates(transport: BondedTransport): List<String> = bonded
+        .filter { peer ->
+            peer.transport == transport &&
+                !peer.address.equals(linkAddress, ignoreCase = true) &&
+                peer.name.trim().equals(name, ignoreCase = true)
+        }
+        .map { it.address }
+        .distinctBy { it.lowercase() }
+    val classic = candidates(BondedTransport.BR_EDR)
+    if (classic.isNotEmpty()) return classic.singleOrNull()
+    return candidates(BondedTransport.DUAL).singleOrNull()
 }
 
 /**

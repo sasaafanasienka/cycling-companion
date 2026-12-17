@@ -83,6 +83,105 @@ class AndroidPairingRecordStoreTest {
     }
 
     @Test
+    fun `a saved stable identity address loads back and resolves the rotated RPA to the same peer`() {
+        val rpa = "54:77:E2:22:B6:21"
+        val identity = "E4:84:D3:F2:A6:35"
+        store.save(
+            PairingRecord(
+                deviceIdPrimary = primary,
+                deviceIdCompanion = companion,
+                peerAddress = rpa,
+                pairedAtMillis = 42L,
+                peerIdentityAddress = identity,
+            ),
+        )
+
+        assertEquals(identity, prefs.values["peer_identity_address"])
+        assertEquals(PairingRecord.SCHEMA_VERSION, prefs.values["schema_version"])
+        val record = requireNotNull(store.load())
+        assertEquals(rpa, record.peerAddress)
+        assertEquals(identity, record.peerIdentityAddress)
+        assertEquals(identity, record.autoConnectAddress)
+        assertTrue(record.matchesAddress(rpa))
+        assertTrue(record.matchesAddress(identity.lowercase()), "смена RPA разрешается в тот же адрес записи")
+        assertTrue(record.matchesAddress("e4:84:d3:f2:a6:35"))
+        assertEquals(false, record.matchesAddress("AA:BB:CC:DD:EE:99"), "чужой адрес не совпадает")
+    }
+
+    @Test
+    fun `saving a record without an identity removes the stale identity key`() {
+        store.save(
+            PairingRecord(
+                deviceIdPrimary = primary,
+                deviceIdCompanion = companion,
+                peerAddress = "54:77:E2:22:B6:21",
+                pairedAtMillis = 42L,
+                peerIdentityAddress = "E4:84:D3:F2:A6:35",
+            ),
+        )
+        store.save(
+            PairingRecord(
+                deviceIdPrimary = primary,
+                deviceIdCompanion = companion,
+                peerAddress = "54:77:E2:22:B6:21",
+                pairedAtMillis = 42L,
+            ),
+        )
+
+        assertEquals(false, prefs.values.containsKey("peer_identity_address"))
+        assertNull(requireNotNull(store.load()).peerIdentityAddress)
+    }
+
+    @Test
+    fun `a schema 2 record from 0_6_0 still loads and keeps its recorded LE address`() {
+        prefs.values["schema_version"] = 2
+        prefs.values["device_id_primary"] = java.util.Base64.getEncoder().encodeToString(primary)
+        prefs.values["device_id_companion"] = java.util.Base64.getEncoder().encodeToString(companion)
+        prefs.values["peer_address"] = "54:77:E2:22:B6:21"
+        prefs.values["paired_at"] = 42L
+
+        val record = requireNotNull(store.load())
+        assertEquals(PairingRecord.SCHEMA_VERSION, record.schemaVersion)
+        assertEquals("54:77:E2:22:B6:21", record.peerAddress)
+        assertNull(record.peerIdentityAddress)
+        assertEquals("54:77:E2:22:B6:21", record.autoConnectAddress)
+        assertTrue(record.matchesAddress("54:77:E2:22:B6:21"))
+    }
+
+    @Test
+    fun `a stored identity key resolves the RPA even on a schema 2 record`() {
+        prefs.values["schema_version"] = 2
+        prefs.values["device_id_primary"] = java.util.Base64.getEncoder().encodeToString(primary)
+        prefs.values["device_id_companion"] = java.util.Base64.getEncoder().encodeToString(companion)
+        prefs.values["peer_address"] = "54:77:E2:22:B6:21"
+        prefs.values["peer_identity_address"] = "E4:84:D3:F2:A6:35"
+        prefs.values["paired_at"] = 42L
+
+        val record = requireNotNull(store.load())
+        assertEquals("E4:84:D3:F2:A6:35", record.peerIdentityAddress)
+        assertTrue(record.matchesAddress("E4:84:D3:F2:A6:35"))
+        assertTrue(record.matchesAddress("54:77:E2:22:B6:21"))
+        assertTrue(record.matchesAddress("e4:84:d3:f2:a6:35"))
+        assertEquals("E4:84:D3:F2:A6:35", record.autoConnectAddress)
+    }
+
+    @Test
+    fun `a schema 3 record with an identity loads and resolves both recorded addresses`() {
+        prefs.values["schema_version"] = 3
+        prefs.values["device_id_primary"] = java.util.Base64.getEncoder().encodeToString(primary)
+        prefs.values["device_id_companion"] = java.util.Base64.getEncoder().encodeToString(companion)
+        prefs.values["peer_address"] = "54:77:E2:22:B6:21"
+        prefs.values["peer_identity_address"] = "E4:84:D3:F2:A6:35"
+        prefs.values["paired_at"] = 42L
+
+        val record = requireNotNull(store.load())
+        assertEquals(PairingRecord.SCHEMA_VERSION, record.schemaVersion)
+        assertTrue(record.matchesAddress("E4:84:D3:F2:A6:35"))
+        assertTrue(record.matchesAddress("54:77:E2:22:B6:21"))
+        assertEquals("E4:84:D3:F2:A6:35", record.autoConnectAddress)
+    }
+
+    @Test
     fun `forgetting the pair removes every entry`() {
         store.save(
             PairingRecord(
