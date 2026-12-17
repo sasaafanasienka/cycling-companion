@@ -28,7 +28,9 @@ import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.companion.ride.RideWindowPort
 import com.velocompanion.companion.ride.RideWindowRule
 import com.velocompanion.companion.ride.SharedPreferencesRideSettingsStore
+import com.velocompanion.companion.ride.ui.CallCard
 import com.velocompanion.companion.ride.ui.CenterCardStub
+import com.velocompanion.companion.ride.ui.MissedCallCard
 import com.velocompanion.companion.ride.ui.NotificationCard
 import com.velocompanion.companion.ride.ui.RideScreen
 import com.velocompanion.companion.ui.theme.LocalVeloColors
@@ -130,14 +132,23 @@ class RideActivity : ComponentActivity() {
                         onOverlap = ride::onOverlap,
                         cardContent = { resident ->
                             val notification = state.notification
-                            if (resident.kind == ResidentKind.Notification && notification != null) {
-                                NotificationCard(
-                                    card = notification,
-                                    highContrast = state.highContrast,
-                                    onSwipeDismiss = ride::dismissNotificationBySwipe,
-                                )
-                            } else {
-                                CenterCardStub(
+                            val call = state.call
+                            val missed = state.missedCall
+                            when {
+                                resident.kind == ResidentKind.Notification && notification != null ->
+                                    NotificationCard(
+                                        card = notification,
+                                        highContrast = state.highContrast,
+                                        onSwipeDismiss = ride::dismissNotificationBySwipe,
+                                    )
+
+                                resident.kind == ResidentKind.Call && call != null ->
+                                    CallCard(card = call, highContrast = state.highContrast)
+
+                                resident.kind == ResidentKind.MissedCall && missed != null ->
+                                    MissedCallCard(card = missed, highContrast = state.highContrast)
+
+                                else -> CenterCardStub(
                                     lines = if (longCard) LONG_CARD_LINES else 0,
                                     highContrast = state.highContrast,
                                 )

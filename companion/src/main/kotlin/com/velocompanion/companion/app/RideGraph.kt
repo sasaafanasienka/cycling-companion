@@ -92,6 +92,10 @@ class RideGraph(
      */
     val actions: RideActions = RideActions(
         onClockClick = { session.openSettings() },
+        // E04-REQ-113: the missed-call chip reopens the last missed card for 8s
+        // through the same missed path the frame uses. The E02 rail only makes
+        // the chip a target while it is actually the missed chip.
+        onChipClick = { session.openLastMissedCall() },
         onFallbackClick = { session.toggleFallback() },
         onDegradationAction = onOpenAppSettings?.let { open -> { open() } },
         onCloseSettings = { session.closeSettings() },

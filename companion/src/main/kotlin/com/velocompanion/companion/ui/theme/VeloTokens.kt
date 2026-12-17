@@ -84,6 +84,15 @@ object VeloType {
     const val CARD_GLYPH_SP = 24f
     const val CARD_GLYPH_LINE_SP = 36f
 
+    /** Call card (DESIGN.md, typography caller): 32/38, weight 700. */
+    const val CALLER_SP = 32f
+    const val CALLER_LINE_SP = 38f
+    const val CALLER_TRACKING_SP = -0.5f
+
+    /** Call card subline «на основном телефоне» (DESIGN.md, call-card): 20/26. */
+    const val CALL_SUBLINE_SP = 20f
+    const val CALL_SUBLINE_LINE_SP = 26f
+
     const val STATUS_SP = 14f
     const val STATUS_LINE_SP = 18f
     const val STATUS_TRACKING_SP = 0.4f
@@ -163,6 +172,10 @@ object VeloDimens {
 
     /** Высота полноразмерной карточки (DESIGN, `media-card`): 196dp. */
     const val CARD_STUB_HEIGHT_DP = 196
+
+    /** Call and missed-call card (DESIGN, `call-card`): 328×196dp, 2dp danger border. */
+    const val CALL_CARD_HEIGHT_DP = 196
+    const val CALL_CARD_BORDER_DP = 2
 
     /** Тень карточки `0 8dp 24dp rgba(0,0,0,0.45)`: единственная тень экрана. */
     const val CARD_SHADOW_ELEVATION_DP = 8

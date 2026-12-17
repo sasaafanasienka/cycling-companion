@@ -65,6 +65,11 @@ object RideCopy {
     /** Озвучка чипа пропущенного звонка: он открывает последний пропущенный. */
     const val TALKBACK_MISSED_CALL = "Открыть пропущенный звонок"
 
+    /** Подписи карточек звонка и пропущенного (E04-REQ-101, 102, DESIGN.md). */
+    const val CALL_LABEL = "ЗВОНОК"
+    const val CALL_ON_PRIMARY = "на основном телефоне"
+    const val MISSED_CALL_LABEL = "ПРОПУЩЕННЫЙ ЗВОНОК"
+
     /** Озвучка кнопки плеера: она переключает форму карточки. */
     const val TALKBACK_PLAYER = "Плеер"
 

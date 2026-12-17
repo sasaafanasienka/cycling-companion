@@ -40,6 +40,9 @@ class PrimaryNotificationPipeline(
     /** OS notification key -> stable local id for the posted/updated/removed trio. */
     private val keys: MutableMap<String, Int> = mutableMapOf()
 
+    /** OS keys currently in the confirmed ringing state (E04-REQ-97, 98). */
+    private val ringingKeys: MutableSet<String> = mutableSetOf()
+
     /** Package name -> its one icon assignment; a present entry means the icon frame was sent. */
     private val icons: MutableMap<String, IconEntry> = mutableMapOf()
 
@@ -48,7 +51,12 @@ class PrimaryNotificationPipeline(
 
     /**
      * A notification listener callback for a new or changed notification. The
-     * same OS key becomes `updated` after its first `posted` (E04-REQ-46, 48).
+     * public call facts are classified by [CallSignalClassifier] before the
+     * usual key/id rules: a confirmed call sends `call` (its updates stay
+     * `call` while the key rings), a missed category sends `missed_call`, a
+     * ringing call that ends sends `removed`, and everything else keeps the
+     * same OS key becoming `updated` after its first `posted` (E04-REQ-46, 48,
+     * 94..99).
      */
     @Synchronized
     fun onPosted(
@@ -57,9 +65,32 @@ class PrimaryNotificationPipeline(
         sender: String,
         text: String,
         icon: () -> ByteArray?,
+        call: CallSignalFacts = CallSignalFacts(),
     ) {
-        val event = if (keys.containsKey(key)) NotificationEvent.UPDATED else NotificationEvent.POSTED
-        handle(key, packageName, event, sender, text, icon)
+        if (isOwnPackage(packageName)) return
+        val wasRinging = key in ringingKeys
+        when (CallSignalClassifier.classify(call, wasRinging)) {
+            CallSignalDecision.Ringing -> {
+                ringingKeys.add(key)
+                handle(key, packageName, NotificationEvent.CALL, sender, text, icon)
+            }
+
+            CallSignalDecision.Missed -> {
+                ringingKeys.remove(key)
+                handle(key, packageName, NotificationEvent.MISSED_CALL, sender, text, icon)
+            }
+
+            CallSignalDecision.Ended -> {
+                ringingKeys.remove(key)
+                onRemoved(key, packageName)
+            }
+
+            CallSignalDecision.Ordinary -> {
+                val event =
+                    if (keys.containsKey(key)) NotificationEvent.UPDATED else NotificationEvent.POSTED
+                handle(key, packageName, event, sender, text, icon)
+            }
+        }
     }
 
     /**
@@ -80,6 +111,10 @@ class PrimaryNotificationPipeline(
             onRemoved(key, packageName)
             return
         }
+        when (event) {
+            NotificationEvent.CALL -> ringingKeys.add(key)
+            NotificationEvent.MISSED_CALL -> ringingKeys.remove(key)
+        }
         handle(key, packageName, event, sender, text, icon)
     }
 
@@ -92,6 +127,7 @@ class PrimaryNotificationPipeline(
     @Synchronized
     fun onRemoved(key: String, packageName: String = "") {
         if (isOwnPackage(packageName)) return
+        ringingKeys.remove(key)
         val notifId = keys.remove(key) ?: allocateNotifId()
         val result = filter(NotificationEvent.REMOVED, notifId, "")
         if (result is NotificationFilterResult.Send) {

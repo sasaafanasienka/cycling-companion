@@ -1,6 +1,8 @@
 package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.notifications.CachedNotificationIcon
+import com.velocompanion.companion.notifications.CallCardUi
+import com.velocompanion.companion.notifications.MissedCallCardUi
 import com.velocompanion.companion.notifications.NotificationCard
 import com.velocompanion.companion.notifications.NotificationCardUi
 import com.velocompanion.companion.notifications.NotificationIconCache
@@ -70,10 +72,36 @@ class RideSession(
 
     /**
      * A call/missed-call card owns the stage: the notification queue waits for
-     * the arbiter's exit and return deadline before requesting anything, so s02
-     * never cuts the s03 card or the 600ms return of the interrupted card.
+     * the arbiter's exit and return deadline before requesting anything, so the
+     * notification queue never cuts a call card, a missed card or the 600ms
+     * return of the interrupted card.
      */
     private var notificationPausedByHigherCard: Boolean = false
+
+    /** Ringing call facts: active while the call card is held (E04-REQ-104..108). */
+    private var activeCall: CallCardUi? = null
+
+    /** What the stage paints while a call is visible, including its exit. */
+    private var displayedCall: CallCardUi? = null
+
+    /** Only the latest missed call is kept; there is no counter (E04-REQ-115). */
+    private var lastMissed: MissedCallCardUi? = null
+
+    /** What the stage paints while a missed card is visible, including its exit. */
+    private var displayedMissed: MissedCallCardUi? = null
+
+    /**
+     * The missed call is in the chip state (E04-REQ-110, 111). A stale value
+     * temporarily hides the chip through [StatusRailRules.chip]; this flag is
+     * never cleared by staleness.
+     */
+    private var missedChipPending: Boolean = false
+
+    /** A missed frame arrived while a call was still ringing (E04-REQ-99, 109). */
+    private var missedAwaitingCallEnd: Boolean = false
+
+    private var missedTimerJob: Job? = null
+    private var missedTimerCard: MissedCallCardUi? = null
 
     /** Screen/host visibility: while off no ride state is published or drawn. */
     private var screenOn: Boolean = true
@@ -206,22 +234,17 @@ class RideSession(
     }
 
     private fun onNotificationEvent(signal: NotificationSignal.Event) {
+        when (signal.kind) {
+            NotificationSignalKind.Call -> onCall(signal)
+            NotificationSignalKind.MissedCall -> onMissedCall(signal)
+            NotificationSignalKind.Removed -> onNotificationRemoved(signal)
+            NotificationSignalKind.Posted, NotificationSignalKind.Updated -> onNotificationCard(signal)
+        }
+    }
+
+    private fun onNotificationCard(signal: NotificationSignal.Event) {
         val resident = signal.resident
-        if (resident == null || signal.kind == NotificationSignalKind.Removed) {
-            val wasVisible = notificationQueue.visible?.notifId == signal.notifId
-            notificationQueue.remove(signal.notifId)
-            if (wasVisible) {
-                // The stage owns the 180ms exit; the queue advances after it.
-                // The arbiter also drops a displaced copy when a call is on top.
-                arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
-            }
-            publish()
-            return
-        }
-        if (resident.kind != ResidentKind.Notification) {
-            // call / missed_call are values here; their card, chip and timings are s03.
-            return
-        }
+        if (resident == null || resident.kind != ResidentKind.Notification) return
         val card = NotificationCard(
             notifId = signal.notifId,
             iconId = signal.iconId,
@@ -244,6 +267,142 @@ class RideSession(
             }
         }
         publish()
+    }
+
+    private fun onNotificationRemoved(signal: NotificationSignal.Event) {
+        if (activeCall?.notifId == signal.notifId) {
+            activeCall = null
+            arbiter.dismiss(ResidentKind.Call, DismissReason.RemovedBySource)
+            if (missedAwaitingCallEnd) {
+                missedAwaitingCallEnd = false
+                // A miss that followed the ring takes the stage before the
+                // interrupted notification comes back through the arbiter.
+                lastMissed?.let { showMissedCard(it) }
+            }
+            publish()
+            return
+        }
+        if (lastMissed?.notifId == signal.notifId) {
+            // The missed card/chip is companion-local until a tap or a new call
+            // (E04-REQ-114); a primary removal does not clear it.
+            publish()
+            return
+        }
+        val wasVisible = notificationQueue.visible?.notifId == signal.notifId
+        notificationQueue.remove(signal.notifId)
+        if (wasVisible) {
+            // The stage owns the 180ms exit; the queue advances after it.
+            // The arbiter also drops a displaced copy when a call is on top.
+            clearNotificationTimer()
+            arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
+        }
+        publish()
+    }
+
+    /**
+     * A `call` frame: the same signal the E02 reader maps to the 900 resident.
+     * It preempts the current card within 120ms, cancels the queue timer and
+     * stays until the primary sends `removed` (E04-REQ-104..108, 116).
+     */
+    private fun onCall(signal: NotificationSignal.Event) {
+        val call = CallCardUi(notifId = signal.notifId, sender = signal.sender)
+        val current = activeCall
+        if (current != null && current.notifId == call.notifId) {
+            // Updates of the ringing notifId stay `call`; refresh the caller.
+            activeCall = call
+            displayedCall = call
+            publish()
+            return
+        }
+        // A new call hides the chip and supersedes an earlier missed call.
+        clearMissedState()
+        activeCall = call
+        displayedCall = call
+        if (arbiter.holder.kind != ResidentKind.Call) {
+            arbiter.request(
+                ResidentRequest(kind = ResidentKind.Call, source = ResidentSource.CallPipeline),
+            )
+        }
+        // Purge a displaced missed card (if the missed card was on stage, the
+        // call request just displaced it) so it cannot return after the call.
+        arbiter.dismiss(ResidentKind.MissedCall, DismissReason.Preempted(ResidentKind.Call))
+        publish()
+    }
+
+    /**
+     * A `missed_call` frame. The latest missed call is stored; the card is
+     * requested at 800 and timed 8s from full opacity (E04-REQ-109..110). If
+     * the same `notifId` was ringing, the dialer transformed it in place: the
+     * call ends and the missed card takes over. A missed frame for another id
+     * waits for the ringing call's removal so the 900 card is never cut.
+     */
+    private fun onMissedCall(signal: NotificationSignal.Event) {
+        val card = MissedCallCardUi(notifId = signal.notifId, sender = signal.sender)
+        lastMissed = card
+        missedChipPending = false
+        val currentCall = activeCall
+        if (currentCall != null && currentCall.notifId == signal.notifId) {
+            activeCall = null
+            arbiter.dismiss(ResidentKind.Call, DismissReason.RemovedBySource)
+            missedAwaitingCallEnd = false
+            showMissedCard(card)
+        } else if (currentCall != null) {
+            missedAwaitingCallEnd = true
+        } else {
+            showMissedCard(card)
+        }
+        publish()
+    }
+
+    /**
+     * Put the missed card on the center stage. E02 rejects an equal-priority
+     * request, so a visible notification at 800 is released first and stays
+     * at the head of its queue until the missed card has gone to the chip.
+     */
+    private fun showMissedCard(card: MissedCallCardUi) {
+        if (activeCall != null) {
+            missedAwaitingCallEnd = true
+            return
+        }
+        if (arbiter.holder.kind == ResidentKind.Notification ||
+            arbiter.visible.kind == ResidentKind.Notification
+        ) {
+            arbiter.dismiss(
+                ResidentKind.Notification,
+                DismissReason.Preempted(ResidentKind.MissedCall),
+            )
+        }
+        displayedMissed = card
+        clearMissedTimer()
+        if (arbiter.holder.kind != ResidentKind.MissedCall) {
+            arbiter.request(
+                ResidentRequest(
+                    kind = ResidentKind.MissedCall,
+                    source = ResidentSource.NotificationPipeline,
+                ),
+            )
+        }
+    }
+
+    private fun clearMissedState() {
+        lastMissed = null
+        missedChipPending = false
+        missedAwaitingCallEnd = false
+        clearMissedTimer()
+    }
+
+    /**
+     * Chip tap (E04-REQ-113): hide the chip and reopen the last missed card for
+     * a fresh 8 s; when it hides again the chip returns (E04-REQ-110, 114).
+     * Only a chip that is actually pending can be opened.
+     */
+    fun openLastMissedCall(): Boolean {
+        val card = lastMissed ?: return false
+        if (activeCall != null || !missedChipPending) return false
+        missedChipPending = false
+        showMissedCard(card)
+        publish()
+        return true
     }
 
     /**
@@ -336,6 +495,52 @@ class RideSession(
         if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.Notification) return
         notificationQueue.dismissVisible()
         arbiter.dismiss(ResidentKind.Notification, DismissReason.TimerExpired)
+        publish()
+    }
+
+    /**
+     * The 8 s missed-call timer starts only at full opacity, the same rule as
+     * the 3 s notification card (E04-REQ-109, 110). A new missed call clears
+     * and restarts it; an interrupted call clears the missed state entirely.
+     */
+    private fun updateMissedTimer(phase: StagePhase) {
+        val steady = phase as? StagePhase.Steady
+        val card = displayedMissed
+        val active = steady != null &&
+            steady.resident.kind == ResidentKind.MissedCall &&
+            card != null &&
+            lastMissed?.notifId == card.notifId
+        if (!active) {
+            clearMissedTimer()
+            return
+        }
+        if (missedTimerCard == card) return
+        clearMissedTimer()
+        missedTimerCard = card
+        val currentScope = scope ?: return
+        missedTimerJob = currentScope.launch {
+            delay(MISSED_CALL_DURATION_MS)
+            onMissedTimer(card.notifId)
+        }
+    }
+
+    private fun clearMissedTimer() {
+        missedTimerJob?.cancel()
+        missedTimerJob = null
+        missedTimerCard = null
+    }
+
+    private fun onMissedTimer(notifId: Int) {
+        missedTimerJob = null
+        missedTimerCard = null
+        if (displayedMissed?.notifId != notifId) return
+        if (lastMissed?.notifId != notifId) return
+        val phase = arbiter.snapshot.phase
+        if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.MissedCall) return
+        // 8 s elapsed: the missed card hides and the chip takes over. The
+        // notification queue resumes after the card's exit/return deadlines.
+        missedChipPending = true
+        arbiter.dismiss(ResidentKind.MissedCall, DismissReason.TimerExpired)
         publish()
     }
 
@@ -545,6 +750,13 @@ class RideSession(
         displayedNotification = null
         notificationPausedByHigherCard = false
         clearNotificationTimer()
+        activeCall = null
+        displayedCall = null
+        lastMissed = null
+        displayedMissed = null
+        missedChipPending = false
+        missedAwaitingCallEnd = false
+        clearMissedTimer()
         arbiter.reset()
         publish()
     }
@@ -621,8 +833,22 @@ class RideSession(
         syncNotificationStage()
         arbiter.advance()
         val snapshot = arbiter.snapshot
+        // Keep the card content while the resident is still painted (including
+        // its exit), then drop it once the stage no longer shows that kind.
+        if (snapshot.visible.kind != ResidentKind.Call && arbiter.holder.kind != ResidentKind.Call) {
+            displayedCall = null
+        }
+        if (snapshot.visible.kind != ResidentKind.MissedCall &&
+            arbiter.holder.kind != ResidentKind.MissedCall
+        ) {
+            displayedMissed = null
+        }
         updateNotificationTimer(snapshot.phase)
+        updateMissedTimer(snapshot.phase)
         val notification = notificationUi(snapshot)
+        val call = if (snapshot.visible.kind == ResidentKind.Call) displayedCall else null
+        val missedCall =
+            if (snapshot.visible.kind == ResidentKind.MissedCall) displayedMissed else null
         // Видимость полоски выводится из намерения и сцены: полноразмерный
         // победитель прячет её тем же кадром (E02-REQ-51), а пока полноразмерный
         // проигравший ещё гаснет — тоже нет, чтобы полоска не легла под карточку.
@@ -676,7 +902,7 @@ class RideSession(
             // fallback mode forces stale, the word still accompanies colour+hatch.
             chip = StatusRailRules.chip(
                 staleSeconds = staleSeconds,
-                missedCallPending = false,
+                missedCallPending = missedChipPending,
             ),
             playerButtonVisible = false,
             versionIncompatible = link.versionIncompatible,
@@ -714,6 +940,8 @@ class RideSession(
             settingsVisible = settingsVisible,
             filterVerdict = frames.filterVerdict.value,
             notification = notification,
+            call = call,
+            missedCall = missedCall,
             frameAgeSeconds = rawFrameAgeSeconds,
         )
 
@@ -764,5 +992,8 @@ class RideSession(
 
         /** E04-REQ-80..81: the notification card lives 3 s from full opacity. */
         const val NOTIFICATION_DURATION_MS: Long = 3_000L
+
+        /** E04-REQ-109..110: the missed-call card lives 8 s from full opacity. */
+        const val MISSED_CALL_DURATION_MS: Long = 8_000L
     }
 }

@@ -63,6 +63,8 @@ data class VeloTypography(
     val cardText: TextStyle,
     val cardMeta: TextStyle,
     val cardGlyph: TextStyle,
+    val caller: TextStyle,
+    val callSubline: TextStyle,
 )
 
 /** Единственный экземпляр тёмной палитры: светлого варианта в продукте нет. */
@@ -200,6 +202,19 @@ fun veloTypography(digits: FontFamily, text: FontFamily): VeloTypography = VeloT
         fontSize = VeloType.CARD_GLYPH_SP.sp,
         fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
         lineHeight = VeloType.CARD_GLYPH_LINE_SP.sp,
+    ),
+    caller = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CALLER_SP.sp,
+        fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
+        lineHeight = VeloType.CALLER_LINE_SP.sp,
+        letterSpacing = VeloType.CALLER_TRACKING_SP.sp,
+    ),
+    callSubline = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CALL_SUBLINE_SP.sp,
+        fontWeight = FontWeight(500),
+        lineHeight = VeloType.CALL_SUBLINE_LINE_SP.sp,
     ),
 )
 

@@ -254,7 +254,74 @@ private object DebugStationaryPrimary {
                 emitIcon()
                 emitPosted(1, "Проверка", "Только звонки", 2)
             }, start)
+
+            "call" -> {
+                // E04 s03: A and B are queued, then a ringing call preempts A
+                // at 900. The call holds until a removed frame (not sent here),
+                // so the emulator can show the frozen queue and the call card.
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Привет! Как ты?", 1)
+                    emitPosted(2, "Работа", "Совещание в 15:00", 1)
+                }, start)
+                handler.postDelayed({
+                    emitCall(3, "Мама")
+                }, start + CALL_DEMO_DELAY_MS)
+            }
+
+            "missed" -> {
+                // E04 s03: the call is removed, then the primary posts missed_call
+                // with a new id; the missed card lasts 8 s and becomes the chip.
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Привет! Как ты?", 1)
+                    emitPosted(2, "Работа", "Совещание в 15:00", 1)
+                }, start)
+                handler.postDelayed({
+                    emitCall(3, "Мама")
+                }, start + CALL_DEMO_DELAY_MS)
+                handler.postDelayed({
+                    emitRemoved(3)
+                }, start + CALL_DEMO_REMOVE_MS)
+                handler.postDelayed({
+                    emitMissed(4, "Мама")
+                }, start + CALL_DEMO_MISSED_MS)
+            }
         }
+    }
+
+    private fun emitCall(id: Int, sender: String) {
+        val payload = NotificationPayload(
+            event = NotificationEvent.CALL,
+            verdict = 1,
+            notifId = id,
+            iconId = 0,
+            sender = sender,
+            text = "",
+        )
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = payload.copy(sender = payload.senderOnWire, text = payload.textOnWire),
+            ),
+        )
+    }
+
+    private fun emitMissed(id: Int, sender: String) {
+        val payload = NotificationPayload(
+            event = NotificationEvent.MISSED_CALL,
+            verdict = 1,
+            notifId = id,
+            iconId = 0,
+            sender = sender,
+            text = "",
+        )
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = payload.copy(sender = payload.senderOnWire, text = payload.textOnWire),
+            ),
+        )
     }
 
     private fun emitIcon() {
@@ -418,6 +485,9 @@ private object DebugStationaryPrimary {
     private const val END_DELAY_MS = 2_000L
     private const val NOTIFICATION_DEMO_DELAY_MS = 3_000L
     private const val NOTIFICATION_DEMO_UPDATE_MS = 800L
+    private const val CALL_DEMO_DELAY_MS = 2_000L
+    private const val CALL_DEMO_REMOVE_MS = 4_000L
+    private const val CALL_DEMO_MISSED_MS = 4_200L
     private const val DEMO_ICON_ID = 1
     private const val DEMO_PACKAGE_DIGEST = 0x1234
 

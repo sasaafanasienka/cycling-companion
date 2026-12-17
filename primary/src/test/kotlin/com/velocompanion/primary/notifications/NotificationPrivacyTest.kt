@@ -40,7 +40,7 @@ class NotificationPrivacyTest {
     }
 
     @Test
-    fun `the listener reads only title text and the small icon and goes through the bridge`() {
+    fun `the listener reads only title text the small icon and the public call facts`() {
         val source = projectFile(
             "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt",
         ).readText()
@@ -49,7 +49,30 @@ class NotificationPrivacyTest {
         assertTrue(source.contains("Notification.EXTRA_TEXT"), "E04-REQ-51: text source")
         assertTrue(source.contains("notification.smallIcon"), "E04-REQ-60: icon source")
         assertTrue(source.contains("PrimaryNotificationBridge"), "the listener goes to the live graph")
+        assertTrue(source.contains("notification.category"), "E04-REQ-94: the call category")
+        assertTrue(source.contains("AudioManager.MODE_RINGTONE"), "E04-REQ-94: the mode confirmation")
+        assertTrue(source.contains("notification.fullScreenIntent"), "E04-REQ-94: the full-screen confirmation")
         assertFalse(source.contains("sbn.notification.toString"))
+    }
+
+    @Test
+    fun `the primary classifies calls without call-log phone-state telecom or dialer access`() {
+        val forbidden = listOf(
+            "READ_CALL_LOG",
+            "READ_PHONE_STATE",
+            "TelecomManager",
+            "CallLog",
+            "ROLE_DIALER",
+            "RoleManager",
+            "MODE_IN_CALL",
+            "MODE_IN_COMMUNICATION",
+        )
+        forbidden.forEach { token ->
+            assertTrue(
+                primarySources.none { it.readText().contains(token) },
+                "E04-REQ-100: primary main must not use $token",
+            )
+        }
     }
 
     @Test
