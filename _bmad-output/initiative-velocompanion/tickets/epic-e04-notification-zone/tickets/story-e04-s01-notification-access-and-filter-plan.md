@@ -18,6 +18,8 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#settings
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
   - _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md
@@ -58,6 +60,12 @@ context:
 | E04-REQ-42..44 | No re-filter or new frame | Companion source and protocol registry | Companion does not re-filter; protocol has no settings or cancel frame and no new type/major change | Source audit + existing protocol registry/notification tests |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E04-REQ-01`, `E04-REQ-02`, `E04-REQ-03`, `E04-REQ-04`, `E04-REQ-05`, `E04-REQ-06`, `E04-REQ-07`, `E04-REQ-08`, `E04-REQ-09`, `E04-REQ-10`, `E04-REQ-11`, `E04-REQ-12`, `E04-REQ-13`, `E04-REQ-14`, `E04-REQ-15`, `E04-REQ-16`, `E04-REQ-17`, `E04-REQ-18`, `E04-REQ-19`, `E04-REQ-20`, `E04-REQ-21`, `E04-REQ-22`, `E04-REQ-23`, `E04-REQ-24`, `E04-REQ-25`, `E04-REQ-26`, `E04-REQ-27`, `E04-REQ-28`, `E04-REQ-29`, `E04-REQ-30`, `E04-REQ-31`, `E04-REQ-32`, `E04-REQ-33`, `E04-REQ-34`, `E04-REQ-35`, `E04-REQ-36`, `E04-REQ-37`, `E04-REQ-38`, `E04-REQ-39`, `E04-REQ-40`, `E04-REQ-41`, `E04-REQ-42`, `E04-REQ-43`, `E04-REQ-44`.
+- Invariants: `INV-5`, `INV-6`, `INV-7`.
+- OKRs: none.
 
 ## Code Map
 

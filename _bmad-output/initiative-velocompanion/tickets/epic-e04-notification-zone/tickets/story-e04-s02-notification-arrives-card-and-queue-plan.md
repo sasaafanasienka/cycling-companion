@@ -17,7 +17,11 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md
   - _bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md
@@ -61,6 +65,12 @@ context:
 | INV-4/6/18/19 | Privacy, one resident, map | Ride screen with card and long text | No second resident, no overlay, no content leaving devices, 27% clamp | Existing E02 tests + emulator |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E04-REQ-45`, `E04-REQ-46`, `E04-REQ-47`, `E04-REQ-48`, `E04-REQ-49`, `E04-REQ-50`, `E04-REQ-51`, `E04-REQ-52`, `E04-REQ-53`, `E04-REQ-54`, `E04-REQ-55`, `E04-REQ-56`, `E04-REQ-57`, `E04-REQ-58`, `E04-REQ-59`, `E04-REQ-60`, `E04-REQ-61`, `E04-REQ-62`, `E04-REQ-63`, `E04-REQ-64`, `E04-REQ-65`, `E04-REQ-66`, `E04-REQ-67`, `E04-REQ-68`, `E04-REQ-69`, `E04-REQ-70`, `E04-REQ-71`, `E04-REQ-72`, `E04-REQ-73`, `E04-REQ-74`, `E04-REQ-75`, `E04-REQ-76`, `E04-REQ-77`, `E04-REQ-78`, `E04-REQ-79`, `E04-REQ-80`, `E04-REQ-81`, `E04-REQ-82`, `E04-REQ-83`, `E04-REQ-84`, `E04-REQ-85`, `E04-REQ-86`, `E04-REQ-87`, `E04-REQ-88`, `E04-REQ-89`, `E04-REQ-90`, `E04-REQ-91`, `E04-REQ-92`, `E04-REQ-93`.
+- Invariants: `INV-4`, `INV-6`, `INV-18`, `INV-19`.
+- OKRs: `OKR-6`.
 
 ## Code Map
 

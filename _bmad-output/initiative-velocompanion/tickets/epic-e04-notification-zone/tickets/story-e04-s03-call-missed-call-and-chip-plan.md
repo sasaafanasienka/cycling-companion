@@ -17,7 +17,11 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
   - _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
@@ -59,6 +63,12 @@ context:
 | INV-4,6,7,18,19 | Layout and privacy | Call/missed cards on the E02 slot with long sender; source audit | One painted resident; card clamped by the existing 27% budget; no overlay/telemetry/cancel frame; call content local | Existing E02 geometry tests stay green |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E04-REQ-94`, `E04-REQ-95`, `E04-REQ-96`, `E04-REQ-97`, `E04-REQ-98`, `E04-REQ-99`, `E04-REQ-100`, `E04-REQ-101`, `E04-REQ-102`, `E04-REQ-103`, `E04-REQ-104`, `E04-REQ-105`, `E04-REQ-106`, `E04-REQ-107`, `E04-REQ-108`, `E04-REQ-109`, `E04-REQ-110`, `E04-REQ-111`, `E04-REQ-112`, `E04-REQ-113`, `E04-REQ-114`, `E04-REQ-115`, `E04-REQ-116`, `E04-REQ-117`, `E04-REQ-118`, `E04-REQ-119`, `E04-REQ-120`.
+- Invariants: `INV-4`, `INV-6`, `INV-7`, `INV-18`, `INV-19`.
+- OKRs: none.
 
 ## Code Map
 
