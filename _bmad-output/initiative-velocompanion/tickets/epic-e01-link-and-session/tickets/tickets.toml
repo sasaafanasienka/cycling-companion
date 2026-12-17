@@ -2,10 +2,43 @@
 # One kind of table only: [[entry]]. Status never lives here: it goes to the ticket's plan.
 # Covers are explicit: every E01-REQ-* id is listed, never a range or a block.
 
-# Bug 12 sits first: the 0.3.9 stand still stalls before the identity exchange.
+# 2026-12-17: bug 15 (telemetry/time_sync deadlock) and bug 16 (RPA auto-connect) are new P1
+# regressions from the clean re-pair on 0.6.0. They are independent and lead the open build order;
+# 15 is first because it blocks the ride's telemetry evidence.
 
-next_id = 15
+next_id = 17
 
+[[entry]]
+id = 15
+type = "bug"
+title = "Ride telemetry and time_sync freeze while the link is live"
+description = "After a clean re-pair on 0.6.0 the link stays live and GATT connections/foreground services stay alive, but telemetry stops after 151 s and time_sync responses after about 182 s while notifications still arrive. A person runs the two-phone stand and monitors telemetry/time_sync for at least 3 minutes (5 preferred)."
+verify = "On the two-phone stand after a clean pair, telemetry draw and time_sync replies continue for at least 3 minutes (5 preferred) while notifications and calls still arrive; the JVM suite fails on the concurrent telemetry/session interaction before the fix and passes after."
+covers = []
+invariants = ["INV-5", "INV-8", "INV-9", "INV-12", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-007-primary-owns-ride-metrics.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s04-system-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s05-auto-connect.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s08-telemetry-stream.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "docs/journal-format-v1.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/stability-checkpoints.txt", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/final-state.txt"]
+after = []
+hitl = true
+risk = "high"
+severity = "P1"
+refine = true
+
+[[entry]]
+id = 16
+type = "bug"
+title = "Auto-connect fails after the peer RPA changes"
+description = "After a clean re-pair on 0.6.0 the pair record holds the peer's transient LE RPA; after the RPA changes around 17:50 the companion auto-connect fails with connection_failed and only manual «Забыть пару» plus a new pair restores the link. A person runs the two-phone stand and checks that auto-connect recovers without manual repair while the identity check and the single system bond stay intact."
+verify = "On the two-phone stand, after a clean pair and an RPA change, the companion auto-connects to the paired primary without «Забыть пару» or a new pair, the identity check still confirms the peer, and the JVM pair-record address tests fail before the fix and pass after."
+covers = []
+invariants = ["INV-1", "INV-5", "INV-6", "INV-12", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s04-system-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s05-auto-connect.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s08-telemetry-stream.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/bond-removal-evidence.txt", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/final-state.txt"]
+after = []
+hitl = true
+risk = "high"
+severity = "P1"
+refine = true
+
+# Bug 12 is the older 0.3.9 stand bug; it stays below the new open list.
 [[entry]]
 id = 12
 type = "bug"

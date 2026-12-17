@@ -1,0 +1,14 @@
+Bond-записи пира до/после чистой перепаровки (MAC замаскированы; чужие устройства не перечисляются, только их количество)
+
+BEFORE:
+ primary: peer Redmi Note 11 — 3 записи: <rpa> [BR/EDR], <rpa> [LE], <rpa> [LE]; прочих bond-записей: 15
+ companion: peer Xiaomi 12 Lite — 6 записей: <rpa> [BR/EDR] + пять LE/DUAL RPA; прочих bond-записей: 3
+
+AFTER removal (до новой пары):
+ primary: peer записей 0; прочих 15 (не тронуты)
+ companion: peer записей 0; прочих 3 (не тронуты)
+
+AFTER fresh pairing (17:34):
+ primary: <rpa> [BR/EDR] Redmi Note 11 + <rpa> [LE] Redmi Note 11
+ companion: <rpa> [BR/EDR] Xiaomi 12 Lite + <rpa> [LE] Xiaomi 12 Lite
+ Итог: по одной актуальной LE-записи (RPA) и по одной BR/EDR-записи на сторону; RPA-дублей 3/6 нет.

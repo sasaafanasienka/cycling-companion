@@ -1,0 +1,8 @@
+FINAL HANDOFF STATE 2026-12-17
+После теста стабильности: перезапуск 17:46 восстановил связь, но при последующих перезапусках ~17:50 RPA/адрес из записи пары перестал подходить:
+ companion: autoConnect к сохранённому адресу <rpa> завершается connection_failed; primary продолжает рекламироваться/искать.
+ current primary UI: Ищем руль / Подключено ранее; companion UI: Связи нет. Повторяем через 1 с (попытка 6), Подключиться сейчас.
+ peer bond entries до сих пор: primary — <rpa> [BR/EDR] + <rpa> [LE] Redmi Note 11; companion — <rpa> [BR/EDR] + <rpa> [DUAL] Xiaomi 12 Lite.
+ Причина: приложение хранит в pairing.xml RPA-адрес (primary peer <rpa>, companion peer <rpa>), а не identity address; после смены RPA автоподключение и скан по сохранённому адресу не находят телефон. Для передачи связка НЕ подключена; требуется повторная чистая перепаровка (удалить peer bonds, Forget pair на обоих, Connect, подтвердить оба уведомления companion и код на primary).
+
+На момент последней проверки (17:54): primary advertising/searching; companion на CompanionActivity с «Связи нет» / «Подключиться сейчас»; special access и фильтр all_apps не менялись; stay_on_while_plugged_in = 0/0.

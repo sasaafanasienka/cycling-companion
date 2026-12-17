@@ -1,0 +1,169 @@
+Stability monitoring start: local=2026-12-17 utc=2026-12-17T14:37:08Z epoch=1797518229
+Note: link_state=live was at companion 14:34:31.453Z / primary 14:34:30.473Z; monitoring window is 180s from above start.
+CHECKPOINT sec=0 utc=2026-12-17T14:37:09Z draw=68 first_draw=1 time_sync=6 notification_shown=3 notification_posted=3
+
+  last_time_sync: wall=2026-12-17T14:37:02.823Z|mono=114508163|device=companion|session=1164d80f20fc7cfa|event=time_sync|offset=-78036001|rtt=97
+
+  last_draw: wall=2026-12-17T14:37:02.404Z|mono=114507744|device=companion|session=1164d80f20fc7cfa|event=draw|sampleAt=114507578|drawAt=114507744|latencyMs=166
+
+  last_link_state: wall=2026-12-17T14:34:31.453Z|mono=114356793|device=companion|session=none|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: a3042275-8161-4cad-bdfc-83c5af609d6b
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: b15da522-b990-473c-a493-a016961e9100
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+CHECKPOINT sec=60 utc=2026-12-17T14:38:10Z draw=68 first_draw=1 time_sync=7 notification_shown=3 notification_posted=3
+
+  last_time_sync: wall=2026-12-17T14:37:33.183Z|mono=114538523|device=companion|session=1164d80f20fc7cfa|event=time_sync|offset=-78035941|rtt=245
+
+  last_draw: wall=2026-12-17T14:37:02.404Z|mono=114507744|device=companion|session=1164d80f20fc7cfa|event=draw|sampleAt=114507578|drawAt=114507744|latencyMs=166
+
+  last_link_state: wall=2026-12-17T14:34:31.453Z|mono=114356793|device=companion|session=none|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: a3042275-8161-4cad-bdfc-83c5af609d6b
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: b15da522-b990-473c-a493-a016961e9100
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  posting 4 shell notifications on primary at 2026-12-17T14:38:10Z
+
+  after notifications: notification_posted=3 notification_shown=4 draw=68
+
+CHECKPOINT sec=120 utc=2026-12-17T14:39:23Z draw=68 first_draw=1 time_sync=7 notification_shown=4 notification_posted=3
+
+  last_time_sync: wall=2026-12-17T14:37:33.183Z|mono=114538523|device=companion|session=1164d80f20fc7cfa|event=time_sync|offset=-78035941|rtt=245
+
+  last_draw: wall=2026-12-17T14:37:02.404Z|mono=114507744|device=companion|session=1164d80f20fc7cfa|event=draw|sampleAt=114507578|drawAt=114507744|latencyMs=166
+
+  last_link_state: wall=2026-12-17T14:34:31.453Z|mono=114356793|device=companion|session=none|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: a3042275-8161-4cad-bdfc-83c5af609d6b
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: b15da522-b990-473c-a493-a016961e9100
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+CHECKPOINT sec=180 utc=2026-12-17T14:40:24Z draw=68 first_draw=1 time_sync=7 notification_shown=11 notification_posted=11
+
+  last_time_sync: wall=2026-12-17T14:37:33.183Z|mono=114538523|device=companion|session=1164d80f20fc7cfa|event=time_sync|offset=-78035941|rtt=245
+
+  last_draw: wall=2026-12-17T14:37:02.404Z|mono=114507744|device=companion|session=1164d80f20fc7cfa|event=draw|sampleAt=114507578|drawAt=114507744|latencyMs=166
+
+  last_link_state: wall=2026-12-17T14:34:31.453Z|mono=114356793|device=companion|session=none|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: a3042275-8161-4cad-bdfc-83c5af609d6b
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: b15da522-b990-473c-a493-a016961e9100
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+STACK_ERRORS primary count=0
+
+BONDS_AFTER primary peer=Redmi Note 11
+
+  <rpa> [BR/EDR] Redmi Note 11
+
+  <rpa> [  LE  ] Redmi Note 11
+
+STACK_ERRORS companion count=0
+
+BONDS_AFTER companion peer=Xiaomi 12 Lite
+
+  <rpa> [BR/EDR] Xiaomi 12 Lite
+
+  <rpa> [  LE  ] Xiaomi 12 Lite
+
+MONITORING_END local=2026-12-17 utc=2026-12-17T14:40:38Z
+
+
