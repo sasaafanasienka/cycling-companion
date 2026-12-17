@@ -3,7 +3,7 @@ title: 'Ride session id frame: schema v2.1 with eleven types'
 type: feature
 ticket: '14'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: 'a7b80581349049101c8de2e34ae733cae0d8cfe1'
 route: full
 route_source: auto

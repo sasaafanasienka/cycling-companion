@@ -3,7 +3,7 @@ title: 'Telemetry and position stream with End ride in the notification'
 type: feature
 ticket: 'story-e01-s08-telemetry-stream'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '1e00e92925c4eb1a69a6cee12cd73c83f2a01b51'
 route: full
 route_source: auto

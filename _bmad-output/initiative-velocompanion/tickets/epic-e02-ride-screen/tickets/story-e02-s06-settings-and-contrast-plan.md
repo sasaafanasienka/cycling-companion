@@ -3,7 +3,7 @@ title: 'Settings sheet and 7:1 contrast: map tone, high contrast and brightness'
 type: feature
 ticket: '6'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: '3eb1547f0b0f2169fba1b0eda7db5da6aee3452d'
 route: full
 route_source: auto
@@ -16,6 +16,7 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/epic-e02-ride-screen.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e02-ride-screen/prd-epic-e02-ride-screen/prd-epic-e02-ride-screen.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#colors
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#settings
   - _bmad-output/arch-velocompanion/arch-velocompanion.md

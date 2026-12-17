@@ -3,7 +3,7 @@ title: 'Build shell: pinned wrapper, version catalog and three modules'
 type: feature
 ticket: 1
 created: '2026-12-10'
-status: built
+status: done
 baseline_revision: '2e8e6b010b026f32e636847b04f0564803c4b4d6'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Frame contract v1: thirteen types, codec and golden vectors'
 type: feature
 ticket: 2
 created: '2026-12-10'
-status: built
+status: done
 baseline_revision: 'babf6770d2a07e2c3414b6f4566f3d5985c7b9b1'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'e01-s03 — transport seam, loopback and priority queue'
 type: feature
 ticket: '3'
 created: '2026-12-10'
-status: built
+status: done
 baseline_revision: '9d6707b3106631db7c6478e07df9cb3a3f5c08f3'
 route: full
 route_source: auto

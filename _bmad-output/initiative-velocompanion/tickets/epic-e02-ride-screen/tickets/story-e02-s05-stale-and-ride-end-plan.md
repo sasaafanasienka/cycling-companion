@@ -3,7 +3,7 @@ title: 'Stale in 3 s and a clean ride end'
 type: feature
 ticket: '5'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: '4ecd33dc3eae7f3905450f12892f8a4a11736b20'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Explicit degradations and minimal-fallback by one tap'
 type: feature
 ticket: '7'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: 'a8f417bb820849ec93985cbfecf9fbce1ad22be5'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Map band: exactly 30%, a fading top and an honest placeholder'
 type: feature
 ticket: '3'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'ade1dde4e8bea5e1b36870ebfb95d518c9b6e53b'
 route: full
 route_source: auto
