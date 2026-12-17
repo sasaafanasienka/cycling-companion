@@ -3,7 +3,7 @@ title: 'Ride telemetry and time_sync freeze while the link is live'
 type: bugfix
 ticket: '15'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: '042d4cb1709f76534d2bf1fcaa9ee54e550e5fbf'
 route: full
 route_source: auto
@@ -133,3 +133,11 @@ Inline quick-lens pass on 2026-12-17 (delegation depth 1, no reviewer subagents;
 - **Two-phone HITL stand (required by the ticket, `hitl: true`): NOT RUN.** The lead stopped all adb/stand actions before this builder issued any adb command. No APK was installed, no app was force-stopped/restarted, no Bluetooth or pairing state was changed or queried, and no journal/logcat/UI checkpoint was pulled. Phones were not touched by this session; their current state is unverified here. JVM does not substitute for the stand.
 - **What must run when phones are allowed again:** install the fresh debug build with `adb install -r` (do not clear app data unless a clean pair needs it), bring both apps to `link_state=live` following `pair-fix/summary.md` if the RPA pair is stale (bug 16 is not fixed here), open «Экран поездки» on `companion`, and monitor at least 180–300 s. Success requires `draw` count/timestamps and `time_sync` replies to keep advancing, `link_state` not `lost`, GATT connections and both foreground services alive, notifications/calls still shown, and zero EATT/GATT errors. Save summary, timings, journals/logcat excerpts (no PII/serials) under `C:\DIY\cycling-companion-stand-evidence\bug15\`.
 - **High-risk extra check from the ticket:** repeat a 3–5 minute live ride after restarting both apps without re-pairing, with one notification and one call; not run either.
+
+## Stand evidence (2026-12-18)
+
+- Fixes build 0.6.0 (versionCode 17, debug; PR #60/#61 merged into `main` at `e277c2d`) was installed with `adb install -r` on both phones: **Success**; data and pair preserved, no uninstall/`pm clear`. **Bug 15 PASS.**
+- Fresh live session `b558418c08634661`, companion on `RideActivity`; 300 s monitoring 20:37:44Z–20:43:10Z: `draw` 24→337 (~61/min, ~1/s), `time_sync` 4→15 (~every 30 s), `link_state=live` throughout, GATT connections and both foreground services alive, **0** EATT/GATT errors. After the window the link stayed live >12 minutes (20:47:51Z draw=625/time_sync=25). The old stall at 151 s did not recur.
+- Notifications: 4 shell notifications after `allow_listener` were delivered (primary `notification_posted` notifIds 1/3/5/7; companion `notification_shown` same ids) while `draw`/`time_sync` kept advancing. The mid-test notification check was blocked by the system unbinding `PrimaryNotificationListener` after `install -r` (special access stayed enabled; after re-issuing `allow_listener` Live listeners=11) — a separate system observation, not a bug 15/16 failure.
+- Evidence: [summary](evidence/2026-12-18-bug15-16/summary.md), [checkpoints](evidence/2026-12-18-bug15-16/stability-checkpoints.txt), [notifications](evidence/2026-12-18-bug15-16/notification-evidence.txt), [GATT errors](evidence/2026-12-18-bug15-16/gatt-errors-evidence.txt), [install primary](evidence/2026-12-18-bug15-16/install-primary.log), [install companion](evidence/2026-12-18-bug15-16/install-companion.log).
+- The earlier Manual checks note «NOT RUN» is superseded by this stand evidence for bug 15; the code map, Implementation Notes and Verification sections are unchanged.

@@ -1,0 +1,31 @@
+Final state after reboot/unlock, local 2026-12-18 00:24:07
+primary focus: mCurrentFocus=Window{d04691a u0 com.velocompanion.primary/com.velocompanion.primary.ui.PrimaryActivity}
+companion focus: mCurrentFocus=Window{d7d1994 u0 com.velocompanion.companion/com.velocompanion.companion.ui.RideActivity}
+current peer bonds: <identity> [BR/EDR] Redmi Note 11; <rpa> [  LE  ] Redmi Note 11 | <identity> [BR/EDR] Xiaomi 12 Lite; <rpa> [  LE  ] Xiaomi 12 Lite
+GATT primary: name=com.velocompanion.primary   UUID: 0c63a9ba-0da1-4a4e-95fe-431daa7aa034   Connections: 1     12: <rpa>  appId=12    Entries for mAppScanStats: 2
+GATT companion: name=com.velocompanion.companion   UUID: 69f5cfa5-86c3-4ade-bf05-d483da2ecc47   Connections: 1     10: <rpa>  appId=10    Entries for mAppScanStats: 1
+pairing primary: <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="schema_version" value="3" />
+    <string name="device_id_companion"><companion-device-id></string>
+    <string name="peer_identity_address"><identity></string>
+    <string name="peer_address"><rpa></string>
+    <string name="device_id_primary"><primary-device-id></string>
+    <long name="paired_at" value="36320546" />
+</map>
+
+pairing companion: <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="schema_version" value="3" />
+    <string name="device_id_companion"><companion-device-id></string>
+    <string name="peer_identity_address"><identity></string>
+    <string name="peer_address"><rpa></string>
+    <string name="device_id_primary"><primary-device-id></string>
+    <long name="paired_at" value="114357063" />
+</map>
+
+live session bec650c629bef043; draw/time_sync counts: 0/0
+services: RideSessionService and CompanionLinkService foreground
+filter: all_apps; special access enabled; live listener check: False
+stay_on_while_plugged_in: 0/0
+After allow_listener rebind: Live notification listeners (11) includes PrimaryNotificationListener; special access remains enabled. Mid-check had live=10 and did not include it.

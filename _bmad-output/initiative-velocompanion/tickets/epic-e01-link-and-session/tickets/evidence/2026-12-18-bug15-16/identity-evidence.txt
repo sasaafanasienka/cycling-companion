@@ -1,0 +1,14 @@
+Bug 16 identity/migration evidence (MAC and device IDs replaced)
+
+BEFORE install: schema_version=2; primary peer_address=<rpa>; companion peer_address=<rpa>
+AFTER launch on fixes build: schema_version=3 on both.
+primary peer_identity_address=<identity> = bonded [BR/EDR] Redmi Note 11 (Classic identity)
+companion peer_identity_address=<identity> = bonded [BR/EDR] Xiaomi 12 Lite (Classic identity)
+Old RPA preserved in peer_address; device_id hashes match across sides; paired_at unchanged.
+
+Companion BluetoothGatt connect() log after launch (auto=true): 23:32:51.998 device=<rpa>; 23:32:53.296, 23:32:55.626, 23:33:00.268, 23:33:08.342, 23:33:21.941 device=<identity> auto:true
+Link live: primary 20:33:21.990Z, companion 20:33:23.257Z, session d2faa094e05d00f6.
+
+RPA rotation attempt: Bluetooth off/on both at 23:34:07-08 local. After off/on and after primary relaunch (23:35:19) connection addresses were still <rpa> / <rpa> (no RPA change observed).
+Although RPA did not rotate, auto-connect restored link without Forget pair/re-pair: primary live 20:35:43.108Z, companion live 20:35:44.370Z, session b558418c08634661.
+Conclusion: migration and identity-based autoConnect confirmed; actual RPA-change scenario INCONCLUSIVE because RPA did not rotate on this stand after BT off/on.

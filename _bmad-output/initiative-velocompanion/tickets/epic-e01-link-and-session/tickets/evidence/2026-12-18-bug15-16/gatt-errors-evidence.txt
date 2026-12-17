@@ -1,0 +1,3 @@
+logcat-stab-primary.txt: EATT/GATT error keyword count=0
+logcat-stab-companion.txt: EATT/GATT error keyword count=0
+No link_state=lost in companion journal after 20:35:44.370Z up to test end 20:43:10Z.

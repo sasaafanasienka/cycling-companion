@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="schema_version" value="2" />
+    <string name="device_id_companion"><companion-device-id></string>
+    <string name="peer_address"><rpa></string>
+    <string name="device_id_primary"><primary-device-id></string>
+    <long name="paired_at" value="114357063" />
+</map>
+

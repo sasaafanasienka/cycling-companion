@@ -1,0 +1,6 @@
+Notification evidence (bug 15 stand)
+Install-time system log: 23:32:30.588 NotificationListeners: 0 notification listener binding died: ComponentInfo{com.velocompanion.primary/...PrimaryNotificationListener}; Removing active service.
+Mid-5-min test at 20:38:45Z: 4 shell notifications posted, primary notification_posted=0 and companion notification_shown=0; listener not in Live notification listeners (system did not rebind after install -r).
+At ~20:44:30Z: cmd notification allow_listener re-bound listener; Live notification listeners (11) includes PrimaryNotificationListener; special access remained enabled.
+Post-rebind: 4 shell notifications delivered in total: primary notification_posted notifId=1 (20:44:35.473Z), 3 (20:45:04.527Z), 5 (20:45:06.666Z), 7 (20:45:08.726Z); companion notification_shown notifId=1,3,5,7 (20:44:37.144Z, 20:45:06.172Z, 20:45:09.669Z, 20:45:13.164Z). Draw/time_sync continued (draw 442->471, time_sync 18->19).
+Conclusion: notification path works with listener live; mid-test notification criterion was blocked by install-time listener binding, not by the link/telemetry fix.

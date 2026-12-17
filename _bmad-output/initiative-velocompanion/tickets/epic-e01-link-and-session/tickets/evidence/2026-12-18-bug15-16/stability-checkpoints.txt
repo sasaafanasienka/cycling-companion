@@ -1,0 +1,241 @@
+Bug15 fixes stability monitoring start: local=2026-12-17 utc=2026-12-17T20:37:44Z session=b558418c08634661
+Note: link_state=live was at companion 20:35:44.370Z; monitoring window is 300s from above start.
+CHECKPOINT sec=0 utc=2026-12-17T20:37:44Z draw=24 first_draw=1 time_sync=4 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:37:15.394Z|mono=136120734|device=companion|session=b558418c08634661|event=time_sync|offset=-78036324|rtt=103
+
+  last_draw: wall=2026-12-17T20:37:44.040Z|mono=136149380|device=companion|session=b558418c08634661|event=draw|sampleAt=136149248|drawAt=136149380|latencyMs=132
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+CHECKPOINT sec=60 utc=2026-12-17T20:38:45Z draw=85 first_draw=1 time_sync=6 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:38:15.780Z|mono=136181120|device=companion|session=b558418c08634661|event=time_sync|offset=-78036303|rtt=135
+
+  last_draw: wall=2026-12-17T20:38:45.613Z|mono=136210953|device=companion|session=b558418c08634661|event=draw|sampleAt=136210817|drawAt=136210953|latencyMs=136
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+  posting 4 shell notifications at 2026-12-17T20:38:45Z
+
+  after notifications: notification_posted=0 notification_shown=0
+
+CHECKPOINT sec=120 utc=2026-12-17T20:39:57Z draw=156 first_draw=1 time_sync=9 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:39:46.276Z|mono=136271616|device=companion|session=b558418c08634661|event=time_sync|offset=-78036307|rtt=139
+
+  last_draw: wall=2026-12-17T20:39:57.342Z|mono=136282682|device=companion|session=b558418c08634661|event=draw|sampleAt=136282533|drawAt=136282682|latencyMs=149
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+CHECKPOINT sec=180 utc=2026-12-17T20:40:58Z draw=216 first_draw=1 time_sync=11 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:40:46.621Z|mono=136331961|device=companion|session=b558418c08634661|event=time_sync|offset=-78036290|rtt=172
+
+  last_draw: wall=2026-12-17T20:40:57.917Z|mono=136343257|device=companion|session=b558418c08634661|event=draw|sampleAt=136343109|drawAt=136343257|latencyMs=148
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+CHECKPOINT sec=240 utc=2026-12-17T20:41:59Z draw=277 first_draw=1 time_sync=13 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:41:46.786Z|mono=136392126|device=companion|session=b558418c08634661|event=time_sync|offset=-78036317|rtt=115
+
+  last_draw: wall=2026-12-17T20:41:59.558Z|mono=136404898|device=companion|session=b558418c08634661|event=draw|sampleAt=136404735|drawAt=136404898|latencyMs=163
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+CHECKPOINT sec=300 utc=2026-12-17T20:43:00Z draw=337 first_draw=1 time_sync=15 notification_shown=0 notification_posted=0
+
+  last_time_sync: wall=2026-12-17T20:42:46.906Z|mono=136452246|device=companion|session=b558418c08634661|event=time_sync|offset=-78036323|rtt=110
+
+  last_draw: wall=2026-12-17T20:43:00.073Z|mono=136465413|device=companion|session=b558418c08634661|event=draw|sampleAt=136465331|drawAt=136465413|latencyMs=82
+
+  last_link_state: wall=2026-12-17T20:35:44.370Z|mono=136029710|device=companion|session=d2faa094e05d00f6|event=link_state|state=live
+
+  gatt_primary: >   name=com.velocompanion.primary 
+
+    UUID: 4d2ce6aa-f6fe-4e36-a663-a29485639d5a
+
+    Connections: 1
+
+      12: <rpa>  appId=12
+
+  
+
+    Entries for mAppScanStats: 2
+
+  
+
+  gatt_companion: >   name=com.velocompanion.companion 
+
+    UUID: 49eeeb3b-82b4-49c3-a997-8ad8e0c66b10
+
+    Connections: 1
+
+      9: <rpa>  appId=9
+
+  
+
+    Entries for mAppScanStats: 1
+
+  
+
+  services: primary=[  * ServiceRecord{3cc3898 u0 com.velocompanion.primary/.app.RideSessionService}     intent={cmp=com.velocompanion.primary/.app.RideSessionService}] companion=[  * ServiceRecord{62f59c0 u0 com.velocompanion.companion/.app.CompanionLinkService}     intent={act=com.velocompanion.companion.action.LINK_NOTIFICATION cmp=com.velocompanion.companion/.app.CompanionLinkService}]
+
+STACK_ERRORS primary count=0
+
+STACK_ERRORS companion count=0
+
+MONITORING_END local=2026-12-17 utc=2026-12-17T20:43:10Z
+
+
