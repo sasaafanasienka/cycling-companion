@@ -1,0 +1,11 @@
+Merged lines: 34 (malformed: 0, link-level session=none: 0)
+OKR-6 notification samples (session+kind+notifId): 10
+OKR-6 gaps ms (sorted): 363, 369, 376, 382, 391, 395, 422, 425, 425, 455
+OKR-6 p95 (nearest-rank, rank 10 of 10): 455 ms (Passable <= 3000 ms): PASS; band: Excellent (<= 1000 ms)
+Offsets chosen (lowest rtt per session): 6aa4dff09b97ecde: offset=-78035832 rtt=62
+notification_posted kinds (primary): posted=10
+notification_shown kinds (companion): posted=10
+notification_hidden reasons (companion): timer=10
+Filtered count by session (primary cumulative max): none
+Local arithmetic only: G6 also requires the two-phone run, a screenshot diff/UI dump for overlays and the calls-only filter check; JVM, script or fixture output is not G6 evidence.
+The real OKR-6 / G6 sample remains open until it is run on two real phones.

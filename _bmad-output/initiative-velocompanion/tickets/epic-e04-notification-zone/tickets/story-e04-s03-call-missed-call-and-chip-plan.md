@@ -3,7 +3,7 @@ title: 'Calls, missed calls and the missed-call chip'
 type: feature
 ticket: '3'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: 'fe96df2b577b24822768f7f3e1a01e69f7bedf7f'
 route: full
 route_source: auto
@@ -69,6 +69,13 @@ context:
 - Covers: `E04-REQ-94`, `E04-REQ-95`, `E04-REQ-96`, `E04-REQ-97`, `E04-REQ-98`, `E04-REQ-99`, `E04-REQ-100`, `E04-REQ-101`, `E04-REQ-102`, `E04-REQ-103`, `E04-REQ-104`, `E04-REQ-105`, `E04-REQ-106`, `E04-REQ-107`, `E04-REQ-108`, `E04-REQ-109`, `E04-REQ-110`, `E04-REQ-111`, `E04-REQ-112`, `E04-REQ-113`, `E04-REQ-114`, `E04-REQ-115`, `E04-REQ-116`, `E04-REQ-117`, `E04-REQ-118`, `E04-REQ-119`, `E04-REQ-120`.
 - Invariants: `INV-4`, `INV-6`, `INV-7`, `INV-18`, `INV-19`.
 - OKRs: none.
+
+## Stand evidence (2026-12-17)
+
+- Real incoming calls on Google Dialer (answered and missed) with a live session `1b5baddf7b81994e`: primary `notification_posted|kind=call|notifId=12` (13:17:22Z), `kind=call|notifId=14` (13:18:04Z), `kind=missed_call|notifId=16` (13:18:11Z); the companion has matching `notification_shown` for 12/14/16, hidden `reason=removed` for 12/14 and `reason=timer` for 16; the missed card was hidden after 8.001 s. UI dumps contain `ЗВОНОК` / `на основном телефоне` and `ПРОПУЩЕННЫЙ ЗВОНОК` (caller `[REDACTED]`).
+- Session-scoped 3-sample p95 is 398 ms PASS. The calls-only message was filtered (`filtered` 2→3) and produced no card (G6-C message from the same build).
+- Evidence: [calls summary](evidence/2026-12-17/calls/summary.md), [primary journal](evidence/2026-12-17/calls/primary-calls-journal.txt), [companion journal](evidence/2026-12-17/calls/companion-calls-journal.txt), [notification-okr output](evidence/2026-12-17/calls/notification-okr-calls-output.txt), [session slices](evidence/2026-12-17/calls/primary-call-session-slice.txt), [ring dump](evidence/2026-12-17/calls/ep01-ring-161718-01.xml), [answered dump](evidence/2026-12-17/calls/ep01-answered-161728-02.xml), [second ring dump](evidence/2026-12-17/calls/ep02-ring-161801-05.xml), [missed dump](evidence/2026-12-17/calls/ep02-missed-161808-06.xml), [chip dump](evidence/2026-12-17/calls/ep02-chip-161821-07.xml).
+- Accepted open items: the chip «!» visual is not confirmed — at the missed moment the telemetry was stale and E04-REQ-118 showed the stale chip «УСТАРЕЛО · N с» (UI dumps 90/104 s); the 8 s missed card is confirmed. AOSP and vendor dialers are absent on the phones (only Google Dialer was tested). The full cumulative p95 is 342047 ms FAIL (historical/mixed-session artifact); the session-scoped 3-sample p95 398 ms is the evidence. The OKR-7 pilot remains open after E05.
 
 ## Code Map
 

@@ -1,0 +1,2 @@
+command: adb -s <primary> shell settings get secure enabled_notification_listeners
+com.xiaomi.barrage/com.xiaomi.barrage.service.NotificationMonitorService:com.google.android.projection.gearhead/com.google.android.gearhead.notifications.SharedNotificationListenerManager$ListenerService:com.huami.watch.hmwatchmanager/com.xiaomi.hm.health.ui.smartplay.NotificationAccessService:com.velocompanion.primary/com.velocompanion.primary.notifications.PrimaryNotificationListener:com.xiaomi.wearable/com.xiaomi.wearable.home.devices.ble.sync.NotifySyncService

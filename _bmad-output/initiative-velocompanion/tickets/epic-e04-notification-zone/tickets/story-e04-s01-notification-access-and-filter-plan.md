@@ -3,7 +3,7 @@ title: 'Notification access and the filter on the primary'
 type: feature
 ticket: '1'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: 'ca6de3bbf3b6d369407cb5027e5571e350dbfe04'
 route: full
 route_source: auto
@@ -66,6 +66,14 @@ context:
 - Covers: `E04-REQ-01`, `E04-REQ-02`, `E04-REQ-03`, `E04-REQ-04`, `E04-REQ-05`, `E04-REQ-06`, `E04-REQ-07`, `E04-REQ-08`, `E04-REQ-09`, `E04-REQ-10`, `E04-REQ-11`, `E04-REQ-12`, `E04-REQ-13`, `E04-REQ-14`, `E04-REQ-15`, `E04-REQ-16`, `E04-REQ-17`, `E04-REQ-18`, `E04-REQ-19`, `E04-REQ-20`, `E04-REQ-21`, `E04-REQ-22`, `E04-REQ-23`, `E04-REQ-24`, `E04-REQ-25`, `E04-REQ-26`, `E04-REQ-27`, `E04-REQ-28`, `E04-REQ-29`, `E04-REQ-30`, `E04-REQ-31`, `E04-REQ-32`, `E04-REQ-33`, `E04-REQ-34`, `E04-REQ-35`, `E04-REQ-36`, `E04-REQ-37`, `E04-REQ-38`, `E04-REQ-39`, `E04-REQ-40`, `E04-REQ-41`, `E04-REQ-42`, `E04-REQ-43`, `E04-REQ-44`.
 - Invariants: `INV-5`, `INV-6`, `INV-7`.
 - OKRs: none.
+
+## Stand evidence (2026-12-17)
+
+- Primary 0.6.0 (versionCode 17, debug, installer `dev.imranr.obtainium`) on Xiaomi 2203129G (Android 14); `PrimaryNotificationListener` is declared with `BIND_NOTIFICATION_LISTENER_SERVICE`, appears in the system access list and is shown on the detail screen as `Velocompanion: уведомления на руле`.
+- MIUI nuance accepted: the top-level system list row shows `Velocompanion primary` (`@string/app_name`), while the declared rider-visible label is on the detail screen; this is ROM behavior, not a missing label.
+- Grant showed «Доступ к уведомлениям есть»; revoke + resume showed explicit «Нет доступа к уведомлениям» with the reason and one button opening `Settings$NotificationAccessSettingsActivity`; grant + resume restored «есть». The companion had no access-denied card/chip and the ride screen stayed. Special access is left enabled; filter `calls_only`.
+- Evidence: [s01 summary](evidence/2026-12-17/s01/summary.md), [initial metadata](evidence/2026-12-17/s01/00-initial-metadata.txt), [final state](evidence/2026-12-17/s01/08-final-state.txt), [system list](evidence/2026-12-17/s01/02-system-list.png), [system detail](evidence/2026-12-17/s01/03-system-detail.png), [granted](evidence/2026-12-17/s01/01-primary-granted.png), [denied](evidence/2026-12-17/s01/04-primary-denied.png), [companion during denial](evidence/2026-12-17/s01/05-companion-during-primary-denial.png), [settings opened](evidence/2026-12-17/s01/06-button-opens-settings.png), [regranted](evidence/2026-12-17/s01/07-primary-regranted.png).
+- Accepted note: the installation is the Obtainium debug 0.6.0 (17) already present; no reinstall or clear-data was performed. There are no open product or code items for s01.
 
 ## Code Map
 

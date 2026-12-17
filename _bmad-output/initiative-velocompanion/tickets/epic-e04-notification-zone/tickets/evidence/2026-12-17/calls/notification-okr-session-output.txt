@@ -1,0 +1,14 @@
+﻿=== CALL SESSION SLICE session=1b5baddf7b81994e (all lines of the successful session, real calls at 13:17:18Z and 13:18:01Z) ===
+Merged lines: 84 (malformed: 0, link-level session=none: 0)
+OKR-6 notification samples (session+kind+notifId): 3
+OKR-6 gaps ms (sorted): 350, 373, 398
+OKR-6 p95 (nearest-rank, rank 3 of 3): 398 ms (Passable <= 3000 ms): PASS; band: Excellent (<= 1000 ms)
+Offsets chosen (lowest rtt per session): 1b5baddf7b81994e: offset=-78035930 rtt=107
+notification_posted kinds (primary): call=2, missed_call=1
+notification_shown kinds (companion): call=2, missed_call=1
+notification_hidden reasons (companion): removed=2, timer=1
+Filtered count by session (primary cumulative max): 1b5baddf7b81994e=21
+Local arithmetic only: G6 also requires the two-phone run, a screenshot diff/UI dump for overlays and the calls-only filter check; JVM, script or fixture output is not G6 evidence.
+The real OKR-6 / G6 sample remains open until it is run on two real phones.
+exit_code=0
+

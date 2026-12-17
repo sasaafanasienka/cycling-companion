@@ -1,0 +1,23 @@
+images: 1080x2400, density 2.75 px/dp (440 dpi)
+threshold: per-pixel max RGB channel difference > 16
+app content bounds (baseline XML): [0, 0, 1080, 2177]; card XML: [0, 0, 1080, 2177]
+card container bounds (card XML, G6Test node ancestors): [89, 1162, 991, 1592]
+dp origin from card geometry: y=93.2; map-band top (navTop 587dp): y=1708 px
+changed pixels total: 61556 (2.375% of screen)
+changed bbox total: [50, 37, 1032, 2361]
+changed bbox below y=180 (ignored status bar/rail): [61, 337, 990, 2361]
+overlap journal: cardBottom=545dp navTop=587dp ratio=0.0000; cardBottom below navTop
+
+changed pixels by vertical band (threshold > 16):
+  status bar + app status rail (ignored clock/battery) [0:180]: 6226 px, bbox=[50, 37, 1032, 153]
+  speed band / upper ride content [180:1100]: 8058 px, bbox=[61, 337, 383, 854]
+  center stage / card / metrics resident swap [1100:1708]: 45433 px, bbox=[89, 1162, 990, 1613]
+  map band content (from navTop to app content bottom) [1708:2177]: 0 px, bbox=None
+  system navigation bar (outside app content) [2177:2400]: 1839 px, bbox=[280, 2305, 788, 2361]
+
+map-band content changed pixels (y 1708..2177): 0; bbox=None
+system navigation bar changed pixels (y 2177..2400): 1839
+UI dump classes baseline: android.view.View, android.widget.FrameLayout, android.widget.TextView, androidx.compose.ui.platform.ComposeView
+UI dump classes card: android.view.View, android.widget.FrameLayout, android.widget.TextView, androidx.compose.ui.platform.ComposeView
+UI dump text nodes containing G6Test: baseline=0 card=1
+interpretation: the in-app changes outside the card are the designed center-stage resident swap (speed stage A->B, metrics hidden while the card is up) and the clock/battery in the system/status rail. The map band content is unchanged; no dialog, toast, snackbar or second Compose surface appears in either dump.

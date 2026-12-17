@@ -1,0 +1,35 @@
+﻿notification-okr.ps1 results for E04 calls retry (window2 attempt2), 2026-12-17
+
+INPUT A: full exports for this attempt: primary-calls-journal.txt + companion-calls-journal.txt (all on-device history)
+=== FULL EXPORTS attempt2 (all history) ===
+Merged lines: 1288 (malformed: 0, link-level session=none: 288)
+OKR-6 notification samples (session+kind+notifId): 37
+OKR-6 gaps ms (sorted): 350, 363, 365, 365, 369, 373, 376, 382, 382, 391, 395, 398, 404, 421, 422, 425, 425, 425, 455, 465, 1810, 2391, 3722, 5760, 9208, 12650, 13724, 15957, 17280, 257312, 260678, 264085, 267636, 271056, 274528, 342047, 406212
+OKR-6 p95 (nearest-rank, rank 36 of 37): 342047 ms (Passable <= 3000 ms): FAIL; band: FAIL (> 3000 ms)
+Offsets chosen (lowest rtt per session): 03517a42ef0434ae: offset=60493104 rtt=30; 06aa31ec6b318f7f: offset=-78035953 rtt=86; 10a93ee422128622: offset=-78035952 rtt=67; 1b5baddf7b81994e: offset=-78035930 rtt=107; 1c02a9ec02b70ccb: offset=-78035927 rtt=90; 20a4935656633c5e: offset=-78035841 rtt=82; 281a3158c972829b: offset=-78035947 rtt=100; 50aa6c1f8b17ff7c: offset=-78035934 rtt=137; 6aa4dff09b97ecde: offset=-78035832 rtt=62; 8972d698f2be3d2c: offset=-78035968 rtt=65; b16e846cf05b1e8b: offset=60493099 rtt=78; e58daa2e77c165be: offset=-78035546 rtt=89; e67c1f083437223b: offset=60493120 rtt=105; fbfd3cce3000592a: offset=-78035924 rtt=154
+notification_posted kinds (primary): call=2, missed_call=1, posted=40
+notification_shown kinds (companion): call=2, missed_call=1, posted=57
+notification_hidden reasons (companion): removed=2, timer=58
+Filtered count by session (primary cumulative max): 1b5baddf7b81994e=21, 6aa4dff09b97ecde=14, none=29
+Missing notification_shown for: 20a4935656633c5e|posted|10, 20a4935656633c5e|posted|12, 20a4935656633c5e|posted|3, 20a4935656633c5e|posted|4, 6aa4dff09b97ecde|posted|16, 6aa4dff09b97ecde|posted|5
+Local arithmetic only: G6 also requires the two-phone run, a screenshot diff/UI dump for overlays and the calls-only filter check; JVM, script or fixture output is not G6 evidence.
+The real OKR-6 / G6 sample remains open until it is run on two real phones.
+exit_code=0
+
+
+INPUT B: call-session slice session=1b5baddf7b81994e (all journal lines of the successful session, including session_start/time_sync/call and missed_call lines)
+Files: primary-call-session-slice.txt + companion-call-session-slice.txt
+=== CALL SESSION SLICE session=1b5baddf7b81994e (all lines of the successful session, real calls at 13:17:18Z and 13:18:01Z) ===
+Merged lines: 84 (malformed: 0, link-level session=none: 0)
+OKR-6 notification samples (session+kind+notifId): 3
+OKR-6 gaps ms (sorted): 350, 373, 398
+OKR-6 p95 (nearest-rank, rank 3 of 3): 398 ms (Passable <= 3000 ms): PASS; band: Excellent (<= 1000 ms)
+Offsets chosen (lowest rtt per session): 1b5baddf7b81994e: offset=-78035930 rtt=107
+notification_posted kinds (primary): call=2, missed_call=1
+notification_shown kinds (companion): call=2, missed_call=1
+notification_hidden reasons (companion): removed=2, timer=1
+Filtered count by session (primary cumulative max): 1b5baddf7b81994e=21
+Local arithmetic only: G6 also requires the two-phone run, a screenshot diff/UI dump for overlays and the calls-only filter check; JVM, script or fixture output is not G6 evidence.
+The real OKR-6 / G6 sample remains open until it is run on two real phones.
+exit_code=0
+
