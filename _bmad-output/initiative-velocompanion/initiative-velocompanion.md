@@ -141,7 +141,7 @@ risk: high
 - Non-goal: `companion` как самостоятельный велокомпьютер без `primary`, список медиасессий и выбор плеера, полноценный плеер с библиотекой.
 - Non-goal: запись трека, GPX и Strava (OQ-5), офлайн-карты, датчики BLE/ANT+, громкость и обложка в пульте (OQ-7), синхронизация настроек — второй этап.
 - Touch point: Android BLE GATT (соединение, MTU, bond) — ОС владеет стеком, приложение только объявляет права характеристики; owner: epic-e01-link-and-session.
-- Touch point: `NotificationListenerService` — special access, включается райдером в системных настройках; owner: epic-e01-link-and-session (онбординг) и epic-e04-notification-zone (поток событий).
+- Touch point: `NotificationListenerService` — special access, включается райдером в системных настройках; owner: epic-e04-notification-zone (онбординг special access и поток событий); E01 s06 отложил слушатель, строку и перечитывание в E04 (решение 2026-12-13).
 - Touch point: `MediaSessionManager` и `MediaController` — ОС и сторонние плееры владеют сессиями; owner: epic-e05-media-remote.
 - Touch point: BLE-тетеринг (PAN) — ОС и райдер поднимают сеть, приложение только детектирует и ведёт к системному экрану; owner: epic-e06-companion-internet.
 - Touch point: тайл-сервер карты и MapLibre Native — внешний провайдер стиля и рендерер; owner: epic-e03-map-and-position.

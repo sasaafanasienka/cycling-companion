@@ -1,0 +1,66 @@
+# Stories of E04 — Notification zone, in build order (ids 1..4). One kind of table only: [[entry]].
+# Status never lives here: it goes to the ticket's plan.
+# Covers are explicit: every E04-REQ-* id is listed, never a range or a block.
+# verify leads with the level: both (jvm + emulator), device, or both + device.
+# E01 s06 (decision 2026-12-13) deferred the listener, the onboarding row and the re-read to E04;
+# E04 owns special access itself. E02 owns the slot and its priority seams used by these stories.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Notification access and the filter on the primary"
+description = "The rider grants notification access on the primary, manages the three filters and a local favourites list in the «Уведомления» section, and the companion shows the chosen filter read-only; filtered notifications never leave the phone. A person installs the debug primary on a real phone and grants or revokes the listener to prove the special-access path."
+verify = "both (jvm + emulator) + device: JVM tests the three filters, local favourites matching, verdict bytes and the no-contacts path; the emulator shows the «Уведомления» section, the denied state and the re-read; a person installs the debug primary on a real phone, grants and revokes special access and checks the listener row."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-21", "E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28", "E04-REQ-29", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32", "E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37", "E04-REQ-38", "E04-REQ-39", "E04-REQ-40", "E04-REQ-41", "E04-REQ-42", "E04-REQ-43", "E04-REQ-44"]
+okrs = []
+invariants = ["INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#settings", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s06-onboarding-plan.md", "docs/journal-format-v1.md", "AGENTS.md"]
+after = []
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A notification arrives: frames, icons, card and queue"
+description = "A notification that passes the filter reaches the companion and appears as one center-stage card with its icon, sender and truncated text for 3 s; updates, removals, a five-card queue, the «+N ещё» chip and a local swipe all behave without an overlay. The JVM and emulator prove the path before the two-phone latency run."
+verify = "both (jvm + emulator): JVM tests notification frame production, 20/96-byte truncation, icon cache and glyph/bell fallback, queue depth 5, the 3 s timer, updated/removed and swipe; emulator screenshots show one card with `+N ещё`, the read-only filter row, no overlay and the 27% clamp."
+covers = ["E04-REQ-45", "E04-REQ-46", "E04-REQ-47", "E04-REQ-48", "E04-REQ-49", "E04-REQ-50", "E04-REQ-51", "E04-REQ-52", "E04-REQ-53", "E04-REQ-54", "E04-REQ-55", "E04-REQ-56", "E04-REQ-57", "E04-REQ-58", "E04-REQ-59", "E04-REQ-60", "E04-REQ-61", "E04-REQ-62", "E04-REQ-63", "E04-REQ-64", "E04-REQ-65", "E04-REQ-66", "E04-REQ-67", "E04-REQ-68", "E04-REQ-69", "E04-REQ-70", "E04-REQ-71", "E04-REQ-72", "E04-REQ-73", "E04-REQ-74", "E04-REQ-75", "E04-REQ-76", "E04-REQ-77", "E04-REQ-78", "E04-REQ-79", "E04-REQ-80", "E04-REQ-81", "E04-REQ-82", "E04-REQ-83", "E04-REQ-84", "E04-REQ-85", "E04-REQ-86", "E04-REQ-87", "E04-REQ-88", "E04-REQ-89", "E04-REQ-90", "E04-REQ-91", "E04-REQ-92", "E04-REQ-93"]
+okrs = ["OKR-6"]
+invariants = ["INV-4", "INV-6", "INV-18", "INV-19"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "protocol/SCHEMA-v2.md", "AGENTS.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Calls, missed calls and the missed-call chip"
+description = "An incoming call takes the center stage outside the queue, freezes it, and returns the interrupted card after the call; a missed call stays 8 s and moves to the «!» chip until a tap or a new call. A person checks incoming, answered and missed calls on AOSP, Google and a vendor dialer."
+verify = "both (jvm + emulator) + device: JVM tests event=call/missed_call classification, 900 preemption, queue freeze, interrupted-card return and 8 s to chip; emulator screenshots show the call/missed cards and chip; a person checks incoming, answered and missed calls on AOSP, Google and a vendor dialer."
+covers = ["E04-REQ-94", "E04-REQ-95", "E04-REQ-96", "E04-REQ-97", "E04-REQ-98", "E04-REQ-99", "E04-REQ-100", "E04-REQ-101", "E04-REQ-102", "E04-REQ-103", "E04-REQ-104", "E04-REQ-105", "E04-REQ-106", "E04-REQ-107", "E04-REQ-108", "E04-REQ-109", "E04-REQ-110", "E04-REQ-111", "E04-REQ-112", "E04-REQ-113", "E04-REQ-114", "E04-REQ-115", "E04-REQ-116", "E04-REQ-117", "E04-REQ-118", "E04-REQ-119", "E04-REQ-120"]
+okrs = []
+invariants = ["INV-4", "INV-6", "INV-7", "INV-18", "INV-19"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "AGENTS.md"]
+after = [1, 2]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Evidence: notification journal, G6 and the OKR-7 pilot"
+description = "The journals carry postedAt and shownAt, the tester reads the p95 for OKR-6 and the four-week pilot measures OKR-7; G6 proves the filter and the absence of overlays on two phones. The pilot and the stand runs stay open until E05 and the pilot are done."
+verify = "both (jvm + emulator) for the notification journal and p95 arithmetic; device for G6 and the pilot: JVM tests postedAt/shownAt lines, merge by session and offset, p95 arithmetic and absence of PII; a person runs the two-phone G6 sample and the 4-week OKR-7 pilot, which stay open until done."
+covers = ["E04-REQ-121", "E04-REQ-122", "E04-REQ-123", "E04-REQ-124", "E04-REQ-125", "E04-REQ-126", "E04-REQ-127", "E04-REQ-128", "E04-REQ-129", "E04-REQ-130", "E04-REQ-131", "E04-REQ-132"]
+okrs = ["OKR-6", "OKR-7"]
+invariants = ["INV-6", "INV-7"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/epic-e04-notification-zone.md", "_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/prd-epic-e04-notification-zone/prd-epic-e04-notification-zone.md", "docs/journal-format-v1.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "AGENTS.md"]
+after = [1, 2, 3]
+hitl = true
+risk = "medium"
+refine = true
