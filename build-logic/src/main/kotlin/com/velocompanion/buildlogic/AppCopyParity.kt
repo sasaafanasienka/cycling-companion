@@ -94,6 +94,8 @@ internal object AppCopyParity {
         only("primary", "platform/AndroidPlatform.kt"),
         // Короткий PARTIAL wake lock разрешён только primary (E01-REQ-85/86).
         only("primary", "platform/PrimaryWakeLock.kt"),
+        // Special access к уведомлениям: только на primary (E04-REQ-05..07, AD-11).
+        only("primary", "platform/NotificationListenerAccess.kt"),
     )
 
     /**

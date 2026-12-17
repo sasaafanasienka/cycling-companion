@@ -25,9 +25,16 @@ import com.velocompanion.primary.pairing.PeerBond
 import com.velocompanion.primary.pairing.PeerAnnouncement
 import com.velocompanion.primary.pairing.IdentityValue
 import com.velocompanion.primary.pairing.primaryRequiredPermissions
+import com.velocompanion.primary.notifications.NotificationFilter
+import com.velocompanion.primary.notifications.NotificationFilterEngine
+import com.velocompanion.primary.notifications.NotificationFilterResult
+import com.velocompanion.primary.notifications.NotificationSettings
+import com.velocompanion.primary.notifications.NotificationSettingsRepository
+import com.velocompanion.primary.notifications.SharedPreferencesNotificationSettingsStore
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
 import com.velocompanion.primary.platform.AndroidBatterySource
 import com.velocompanion.primary.platform.AndroidLocationSource
+import com.velocompanion.primary.platform.AndroidNotificationListenerAccess
 import com.velocompanion.primary.platform.AndroidPairingRecordStore
 import com.velocompanion.primary.platform.AndroidPermissionGateway
 import com.velocompanion.primary.platform.AndroidPlatformCapabilities
@@ -35,6 +42,7 @@ import com.velocompanion.primary.platform.AndroidWakeLockGateway
 import com.velocompanion.primary.platform.BleAccess
 import com.velocompanion.primary.platform.BluetoothStatus
 import com.velocompanion.primary.platform.DeviceIdentity
+import com.velocompanion.primary.platform.NotificationListenerAccess
 import com.velocompanion.primary.platform.PlatformCapabilities
 import com.velocompanion.primary.platform.PrimaryWakeLock
 import com.velocompanion.primary.platform.SystemMonotonicClock
@@ -92,6 +100,15 @@ class PrimaryPairingGraph(context: Context) {
     private val permissions = AndroidPermissionGateway(appContext, capabilities)
     private val bluetooth = AndroidBluetoothStatusSource(appContext)
     private val store = AndroidPairingRecordStore(appContext)
+    private val listenerAccess: NotificationListenerAccess = AndroidNotificationListenerAccess(appContext)
+    private val notificationSettingsRepository = NotificationSettingsRepository(
+        SharedPreferencesNotificationSettingsStore(
+            appContext.getSharedPreferences(
+                SharedPreferencesNotificationSettingsStore.PREFS_NAME,
+                Context.MODE_PRIVATE,
+            ),
+        ),
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** One journal for the whole attempt: the transport and the model both write to it. */
@@ -142,6 +159,19 @@ class PrimaryPairingGraph(context: Context) {
         wallClock = SystemWallClock,
     )
     private val rideJournal = PrimaryJournal(journal, clock)
+
+    /** Active filter, verdict and local favourites; persisted on the device (E04-REQ-12..16). */
+    val notificationSettings: StateFlow<NotificationSettings> = notificationSettingsRepository.settings
+
+    /**
+     * Filter-before-send seam (E04-REQ-29..36): the notification pipeline of E04
+     * s02/s03 hands events here before any frame is queued, and a rejection
+     * writes the cumulative `filtered` journal line.
+     */
+    private val notificationFilter = NotificationFilterEngine(
+        settings = { notificationSettingsRepository.settings.value },
+        onFiltered = { rideJournal.onFiltered() },
+    )
 
     /**
      * The only 1 Hz owner of the ride stream and its per-ride id (E01-REQ-108).
@@ -200,6 +230,26 @@ class PrimaryPairingGraph(context: Context) {
 
     /** Which runtime permissions are missing right now. */
     fun missingPermissions(): List<String> = permissions.missing(onboardingPermissions())
+
+    /** Special access to the notification listener, re-read from system settings (E04-REQ-06, 11). */
+    fun notificationListenerEnabled(): Boolean = listenerAccess.isEnabled()
+
+    /** The rider picked one of the three filters (E04-REQ-12..14). */
+    fun setNotificationFilter(filter: NotificationFilter) {
+        notificationSettingsRepository.setFilter(filter)
+    }
+
+    /** Add a local favourite name or number; blank input is ignored (E04-REQ-16..17). */
+    fun addFavourite(raw: String): Boolean = notificationSettingsRepository.addFavourite(raw)
+
+    /** Remove a local favourite name or number (E04-REQ-16). */
+    fun removeFavourite(entry: String) {
+        notificationSettingsRepository.removeFavourite(entry)
+    }
+
+    /** Apply the active filter to one notification event before it can become a frame. */
+    fun filterNotification(event: Int, notifId: Int, sender: String): NotificationFilterResult =
+        notificationFilter.onNotification(event, notifId, sender)
 
     /** Adapter state right now: step 2 is recomputed on every return. */
     fun bluetoothStatus(): BluetoothStatus = bluetooth.status()

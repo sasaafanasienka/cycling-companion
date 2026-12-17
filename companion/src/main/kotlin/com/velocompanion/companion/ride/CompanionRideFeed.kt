@@ -2,6 +2,7 @@ package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.journal.CompanionJournal
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
@@ -78,6 +79,13 @@ class CompanionRideFeed : RideFrameSource {
     val adoptedSessionId: StateFlow<ULong?> = _adoptedSessionId.asStateFlow()
 
     private var ended: Boolean = false
+
+    /**
+     * Ids currently known to this session: a `removed` for an id that was never
+     * announced is ignored (E04-REQ-37). The full notification queue belongs to
+     * E04 s02; this set is only the frame-level identity check.
+     */
+    private val knownNotifIds: MutableSet<Int> = mutableSetOf()
 
     /**
      * The journal of this device (story 1.9), attached by the graph. It sees
@@ -190,12 +198,20 @@ class CompanionRideFeed : RideFrameSource {
     }
 
     /**
-     * Единственное, что `companion` берёт из кадра `notification` до `E04`:
-     * байт `verdict` для строки «Фильтр: …» (ADR-009, E02-REQ-124). Содержимое
-     * уведомления, очередь и сцена — `E04`; здесь оно не разбирается.
+     * The only thing `companion` takes from a `notification` frame until E04 s02:
+     * the `verdict` byte for the read-only filter row (ADR-009, E02-REQ-124).
+     * A removal of an unknown id is ignored completely — it neither updates the
+     * row nor reaches the future queue (E04-REQ-37). Content and card/queue
+     * rules are E04 s02; the companion never re-filters (E04-REQ-42).
      */
     private fun onNotification(payload: NotificationPayload) {
         if (ended) return
+        if (payload.event == NotificationEvent.REMOVED) {
+            if (payload.notifId !in knownNotifIds) return
+            knownNotifIds.remove(payload.notifId)
+        } else {
+            knownNotifIds.add(payload.notifId)
+        }
         _filterVerdict.value = payload.verdict
     }
 
@@ -212,6 +228,7 @@ class CompanionRideFeed : RideFrameSource {
 
     private fun closeSession() {
         ended = true
+        knownNotifIds.clear()
         _sessionState.value = CompanionSessionState.Ended
         _filterVerdict.value = null
         _rideEnded.tryEmit(Unit)
@@ -219,6 +236,7 @@ class CompanionRideFeed : RideFrameSource {
 
     private fun openSession() {
         ended = false
+        knownNotifIds.clear()
         _filterVerdict.value = null
         _sessionState.value = CompanionSessionState.Live
     }
