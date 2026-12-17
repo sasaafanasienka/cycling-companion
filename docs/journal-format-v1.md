@@ -81,10 +81,21 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `stage` | companion | `from`, `to`, `resident` | one line per speed-stage change; `from`/`to` in `A`, `B`; `resident` is the kind id of the resident drawn at the change (`call`, `notification`, `missed_call`, `media`, `metrics`) |
 | `settings` | companion | `key`, `value` | one line per changed rider setting; `key` in `mapTone` (`dark`/`light`), `highContrast` (`on`/`off`), `brightness` (integer 20..100 percent) |
 | `overlap` | companion | `cardBottom`, `navTop`, `ratio` | card-overlap measurement at rest, dp from the content top: `navTop` is the map-band top, `cardBottom` the card bottom, `ratio = floor(overlap / bandHeight * 10000) / 10000` written as a four-decimal fixed token (`0.0000`..`1.0000`) |
+| `notification_posted` | primary | `kind`, `notifId`, `postedAt` | one line per accepted `posted`, `call` or `missed_call` frame handed to the wire in an open ride; `kind` ∈ `posted`, `call`, `missed_call`; `postedAt` = primary `mono` when the notification appeared (the line's `mono`); no line for `updated`, `removed`, a filtered notification, an own-package notification or outside an open ride |
+| `notification_shown` | companion | `kind`, `notifId`, `shownAt` | one line when a notification, call or missed-call card reaches full opacity (`StagePhase.Steady`); `kind` ∈ `posted`, `call`, `missed_call` is the wire-event kind of the card (an ordinary notification card is `posted`); `shownAt` = companion `mono` of full opacity (the line's `mono`); an update of the already steady card writes no new line, a card that returns after preemption writes another shown line |
+| `notification_hidden` | companion | `notifId`, `shownAt`, `hiddenAt`, `reason` | one line when a card that had reached full opacity hides; `shownAt` = last shown moment of that visibility episode, `hiddenAt` = companion `mono` of the hide (the line's `mono`), `reason` ∈ `timer` (3 s notification card or 8 s missed card), `swipe`, `removed` (source removal, call ended/removed, or call transformed to missed), `preempted` (a call, a missed call or a newer call/missed replaces a shown card); no line for a card that never reached full opacity and no line after `ride_end` |
 
 `sinceStart` on the primary is `mono - mono(session_start)`; on the companion it
 is `mono - mono(when the id was adopted)`. It is informational; the cross-device
 OKR-4 gap is computed from the two files as described in section 3.
+
+The three `notification_*` events are metadata only: their only tokens are the
+fixed `kind` and `reason` values above plus the decimal `notifId` and monotonic
+timestamps. Sender, notification text, package name, contact name, filter name
+or any free text can never enter a line (E04-REQ-127, INV-6). The writers reject
+any other `kind`/`reason` and any `notifId` outside `0..65535`. These events are
+written only while a ride session is open: they never carry `session=none` and
+nothing is written after `ride_end`.
 
 ## 3. Session lifecycle and measurement
 
@@ -128,6 +139,22 @@ OKR-4 gap is computed from the two files as described in section 3.
     id. `draw` is written once for each applied frame whose new values are
     drawn; a frame received while the screen is off is not drawn or journaled,
     and on resume the latest received frame is drawn and journaled once.
+  - `notification_shown` and `notification_hidden` are ride-scoped companion
+    events, written only while a session id adopted from `ride_session` is
+    open; they never carry `session=none`. A card reaches full opacity when the
+    center stage is `Steady` on that card (after the 120/180 ms entry), not on
+    frame arrival. A shown card that hides by timer, swipe, source removal or
+    preemption writes exactly one hidden line with the `shownAt` of that
+    visibility episode; a card removed while still entering writes neither a
+    shown nor a hidden line. Re-showing the same card after preemption writes a
+    new shown line. `ride_end` closes the journal session first, so the
+    ride-end stage reset writes no hidden line.
+- On the primary, `notification_posted` is likewise ride-scoped and is written
+  only while `currentSessionId` is open (never `session=none`). It is written
+  when an accepted `posted`, `call` or `missed_call` frame is handed to the
+  outbound path; repeated `call` ring updates each write their kind `call`
+  line, while `updated`, `removed`, filtered events and the primary's own
+  package write none.
 - A line outside an open ride (for example a link state before the ride or a
   bond/identity event) carries `session=none` and is not part of the ride
   merge.
@@ -164,11 +191,37 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   `sinceStart <= 8000 ms` per cold start. The fixture/JVM replay proves the
   format and the arithmetic; the real bands come only from the two-phone
   stand sample.
+- **OKR-6 (notification appearance to show):** for every
+  `(session, kind, notifId)` that has at least one primary `notification_posted`
+  line and at least one companion `notification_shown` line, take the earliest
+  primary `postedAt` and the earliest companion `shownAt` (smallest companion
+  `mono`; a re-show after preemption is not a second sample) and compute
+  `gap_ms = (shownAt + offset) - postedAt`, where `offset` is the session's
+  lowest-RTT `time_sync` offset from section 3.1. `kind` must match on both
+  sides (`posted`, `call` or `missed_call`). Sort the `n` gaps ascending and
+  take the nearest-rank p95 at 1-based rank `ceil(0.95 * n)`. Passable band:
+  `p95 <= 3000 ms` (Good `<= 2000 ms`, Excellent `<= 1000 ms`); an empty sample
+  is not passable. A primary line without a shown line, a shown line without a
+  posted line, or a session without an offset is reported as missing, never
+  invented. These lines exist only on the two phones; the JVM fixture proves
+  the arithmetic. The real G6 sample stays open until it is run on two phones.
+- **OKR-7 (bar commands in the pilot):** a ride is a session with a primary
+  `session_start` (`session=none` lines are ignored). A ride counts when the
+  companion file has at least one `tap` line for that session; the E05 media
+  remote will emit `tap` (with a `cmdId`) for a command from the bars. The
+  share is `ridesWithBarCommand / rides * 100`; bands are Passable `>= 30%`,
+  Good `>= 50%`, Excellent `>= 70%`. The pilot is 5–8 riders for 4 weeks with
+  local session journals (decision A-10). E05 has not emitted any `tap` line
+  yet, so the pilot and its real share stay open; a fixture proves only the
+  arithmetic.
 
 The stand sample is the only source of the real bands: 20 rides and 20 cold
 starts on the two-phone stand, exported manually from both apps and merged with
 the procedure in section 4. JVM fixture tests prove the format and arithmetic;
-they are not the stand sample.
+they are not the stand sample. The notification measurement (G6: OKR-6 p95,
+screenshot diff, the calls-only filter) and the four-week OKR-7 pilot procedure
+are in `docs/notification-evidence-g6-and-okr7.md`; both are open HITL stand
+items until a person runs them on real phones.
 
 ## 4. Tester export and measurement procedure
 

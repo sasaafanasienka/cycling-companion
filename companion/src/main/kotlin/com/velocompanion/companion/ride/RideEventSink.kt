@@ -25,6 +25,18 @@ interface RideEventSink {
     /** One resting card placement, dp from the content top. */
     fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int)
 
+    /**
+     * A notification-zone card reached full opacity (E04-REQ-122, 127).
+     * [kind] is the fixed token `posted`, `call` or `missed_call`.
+     */
+    fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long)
+
+    /**
+     * A card that had reached full opacity hid (E04-REQ-123, 127).
+     * [reason] is the fixed token `timer`, `swipe`, `removed` or `preempted`.
+     */
+    fun onNotificationHidden(notifId: Int, shownAtMillis: Long, hiddenAtMillis: Long, reason: String)
+
     companion object {
 
         /** No measurement destination: used when a source has no journal attached. */
@@ -33,6 +45,13 @@ interface RideEventSink {
             override fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind) = Unit
             override fun onSettings(key: String, value: String) = Unit
             override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) = Unit
+            override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) = Unit
+            override fun onNotificationHidden(
+                notifId: Int,
+                shownAtMillis: Long,
+                hiddenAtMillis: Long,
+                reason: String,
+            ) = Unit
         }
     }
 }

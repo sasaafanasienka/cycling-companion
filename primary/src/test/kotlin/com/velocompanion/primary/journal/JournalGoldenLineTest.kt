@@ -59,6 +59,79 @@ class JournalGoldenLineTest {
     }
 
     @Test
+    fun `notification journal events keep the v1 line layout`() {
+        val session = 0x8f14e45fceea167aUL
+        fun line(
+            device: JournalDevice,
+            mono: Long,
+            event: JournalEvent,
+            metrics: List<JournalMetric>,
+        ) = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = mono,
+            device = device,
+            session = session,
+            event = event,
+            metrics = metrics,
+        )
+
+        val posted = line(
+            JournalDevice.PRIMARY,
+            815_000L,
+            JournalEvent.NOTIFICATION_POSTED,
+            listOf(
+                JournalMetric("kind", "posted"),
+                JournalMetric("notifId", "7"),
+                JournalMetric("postedAt", "815000"),
+            ),
+        )
+        val shown = line(
+            JournalDevice.COMPANION,
+            816_000L,
+            JournalEvent.NOTIFICATION_SHOWN,
+            listOf(
+                JournalMetric("kind", "posted"),
+                JournalMetric("notifId", "7"),
+                JournalMetric("shownAt", "816000"),
+            ),
+        )
+        val hidden = line(
+            JournalDevice.COMPANION,
+            819_000L,
+            JournalEvent.NOTIFICATION_HIDDEN,
+            listOf(
+                JournalMetric("notifId", "7"),
+                JournalMetric("shownAt", "816000"),
+                JournalMetric("hiddenAt", "819000"),
+                JournalMetric("reason", "timer"),
+            ),
+        )
+        val golden = mapOf(
+            posted to
+                "wall=2026-12-10T09:14:02.418Z|mono=815000|device=primary|session=8f14e45fceea167a|" +
+                "event=notification_posted|kind=posted|notifId=7|postedAt=815000",
+            shown to
+                "wall=2026-12-10T09:14:02.418Z|mono=816000|device=companion|session=8f14e45fceea167a|" +
+                "event=notification_shown|kind=posted|notifId=7|shownAt=816000",
+            hidden to
+                "wall=2026-12-10T09:14:02.418Z|mono=819000|device=companion|session=8f14e45fceea167a|" +
+                "event=notification_hidden|notifId=7|shownAt=816000|hiddenAt=819000|reason=timer",
+        )
+        golden.forEach { (rendered, expected) ->
+            assertEquals(expected, rendered)
+            val parsed = JournalFormat.parse(rendered)
+            assertEquals(expected, parsed?.raw)
+            assertEquals(expected.split('|').first { it.startsWith("event=") }.substringAfter('='), parsed?.event)
+        }
+        assertEquals(listOf("kind", "notifId", "postedAt"), JournalFormat.parse(posted)?.metrics?.map { it.key })
+        assertEquals(listOf("kind", "notifId", "shownAt"), JournalFormat.parse(shown)?.metrics?.map { it.key })
+        assertEquals(
+            listOf("notifId", "shownAt", "hiddenAt", "reason"),
+            JournalFormat.parse(hidden)?.metrics?.map { it.key },
+        )
+    }
+
+    @Test
     fun `new measurement events keep the v1 line layout`() {
         val session = 0x8f14e45fceea167aUL
         fun line(event: JournalEvent, mono: Long, metrics: List<JournalMetric>) = JournalFormat.render(

@@ -29,6 +29,13 @@ class PrimaryNotificationPipeline(
     private val send: (List<Frame>) -> Unit,
     private val packageDigest: (String) -> Int = NotificationIconMask::digest,
     private val ownPackage: String = "",
+    /**
+     * E04-REQ-121: called once for every accepted `posted`, `call` or
+     * `missed_call` frame handed to [send], with only the fixed kind token and
+     * the local `notifId`. `updated`, `removed`, filtered and own-package
+     * events never call it; no sender, text or package is passed.
+     */
+    private val onNotificationPosted: (kind: String, notifId: Int) -> Unit = { _, _ -> },
 ) {
 
     private data class IconEntry(
@@ -170,6 +177,11 @@ class PrimaryNotificationPipeline(
             text = text,
         )
         send(frames)
+        when (event) {
+            NotificationEvent.POSTED -> onNotificationPosted("posted", notifId)
+            NotificationEvent.CALL -> onNotificationPosted("call", notifId)
+            NotificationEvent.MISSED_CALL -> onNotificationPosted("missed_call", notifId)
+        }
     }
 
     /**

@@ -84,6 +84,50 @@ class PrimaryJournalTest {
     }
 
     @Test
+    fun `notification posted is session scoped and keeps only fixed tokens`() {
+        val (session, journal) = newJournal()
+        // Outside any open ride no notification line is written.
+        journal.onNotificationPosted("posted", 7, 900L)
+        assertTrue(lines(session).isEmpty())
+
+        val id = 0x8f14e45fceea167aUL
+        journal.onSessionStarted(id, 1_000L)
+        journal.onNotificationPosted("posted", 7, 1_500L)
+        journal.onNotificationPosted("call", 8, 1_600L)
+        journal.onNotificationPosted("missed_call", 9, 1_700L)
+        // E04-REQ-121 names only posted/missed_call/call; updates and free
+        // text are rejected before a line is built.
+        journal.onNotificationPosted("updated", 10, 1_800L)
+        journal.onNotificationPosted("Аня", 11, 1_900L)
+        journal.onNotificationPosted("posted", -1, 2_000L)
+        journal.onNotificationPosted("posted", 12, -5L)
+        journal.onSessionEnded(id, 3_000L)
+        journal.onNotificationPosted("posted", 13, 3_100L)
+
+        val parsed = lines(session)
+        assertEquals(
+            listOf(
+                "session_start",
+                "notification_posted",
+                "notification_posted",
+                "notification_posted",
+                "ride_end",
+            ),
+            parsed.map { it.event },
+        )
+        val notifications = parsed.subList(1, 4)
+        assertEquals(listOf("posted", "call", "missed_call"), notifications.map { it.metric("kind") })
+        assertEquals(listOf("7", "8", "9"), notifications.map { it.metric("notifId") })
+        assertEquals(listOf("1500", "1600", "1700"), notifications.map { it.metric("postedAt") })
+        assertEquals(listOf(1_500L, 1_600L, 1_700L), notifications.map { it.mono })
+        notifications.forEach { line ->
+            assertEquals("primary", line.device)
+            assertEquals("8f14e45fceea167a", line.session)
+            assertEquals(listOf("kind", "notifId", "postedAt"), line.metrics.map { it.key })
+        }
+    }
+
+    @Test
     fun `primary journal merges with the companion file by the same session id`() {
         val (session, journal) = newJournal()
         val id = 0x8f14e45fceea167aUL

@@ -156,4 +156,267 @@ class JournalMeasureTest {
         assertEquals(listOf("0000000000000003"), result.okr4.missingOffsetSessions)
         assertFalse(result.okr4.passable, "fewer than 20 measured cold starts is not a passable sample")
     }
+
+    @Test
+    fun `okr6 merges by session notifId and kind with the lowest rtt offset and nearest rank p95`() {
+        val sessionA = 1uL
+        val sessionB = 2uL
+        val primary = mutableListOf<String>()
+        val companion = mutableListOf<String>()
+        primary += primaryLine(1_000, sessionA, JournalEvent.SESSION_START)
+        primary += primaryLine(1_000, sessionB, JournalEvent.SESSION_START)
+        companion += companionLine(
+            100, sessionA, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "500"), JournalMetric("rtt", "30")),
+        )
+        companion += companionLine(
+            200, sessionA, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "700"), JournalMetric("rtt", "5")),
+        )
+        companion += companionLine(
+            300, sessionB, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "-200"), JournalMetric("rtt", "8")),
+        )
+
+        val expectedGaps = mutableListOf<Long>()
+        (1..10).forEach { i ->
+            val postedAt = 10_000L + i * 1_000L
+            val gap = 1_000L + (i - 1) * 100L
+            val shownAt = postedAt - 700L + gap
+            expectedGaps += gap
+            primary += primaryLine(
+                postedAt, sessionA, JournalEvent.NOTIFICATION_POSTED,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", i.toString()),
+                    JournalMetric("postedAt", postedAt.toString()),
+                ),
+            )
+            companion += companionLine(
+                shownAt, sessionA, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", i.toString()),
+                    JournalMetric("shownAt", shownAt.toString()),
+                ),
+            )
+        }
+        // A second shown line for the same (session, kind, notifId) is not a
+        // second sample: the earliest shownAt wins.
+        companion += companionLine(
+            30_000, sessionA, JournalEvent.NOTIFICATION_SHOWN,
+            listOf(
+                JournalMetric("kind", "posted"),
+                JournalMetric("notifId", "1"),
+                JournalMetric("shownAt", "30000"),
+            ),
+        )
+        (1..10).forEach { i ->
+            val postedAt = 50_000L + i * 1_000L
+            val gap = 2_000L + (i - 1) * 50L
+            val shownAt = postedAt + 200L + gap
+            expectedGaps += gap
+            primary += primaryLine(
+                postedAt, sessionB, JournalEvent.NOTIFICATION_POSTED,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", i.toString()),
+                    JournalMetric("postedAt", postedAt.toString()),
+                ),
+            )
+            companion += companionLine(
+                shownAt, sessionB, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", i.toString()),
+                    JournalMetric("shownAt", shownAt.toString()),
+                ),
+            )
+        }
+
+        val result = JournalMeasure.measure(lineText(primary), lineText(companion))
+        assertEquals(20, result.okr6.samples)
+        assertEquals(expectedGaps.sorted(), result.okr6.gapsMillis)
+        // nearest-rank p95 for n=20 is rank 19 -> 2400 ms.
+        assertEquals(2_400L, result.okr6.p95Millis)
+        assertTrue(result.okr6.passable)
+        assertEquals(700L, result.merged.offsets["0000000000000001"]?.offsetMillis)
+        assertEquals(-200L, result.merged.offsets["0000000000000002"]?.offsetMillis)
+        assertTrue(result.okr6.missingPosted.isEmpty())
+        assertTrue(result.okr6.missingShown.isEmpty())
+        assertTrue(result.okr6.missingOffsetSessions.isEmpty())
+    }
+
+    @Test
+    fun `okr6 pairs by kind and reports missing posted shown and offset entries`() {
+        val sessionA = 1uL
+        val sessionB = 2uL
+        val primary = listOf(
+            primaryLine(1_000, sessionA, JournalEvent.SESSION_START),
+            primaryLine(1_000, sessionB, JournalEvent.SESSION_START),
+            primaryLine(
+                1_000, sessionA, JournalEvent.NOTIFICATION_POSTED,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "1"),
+                    JournalMetric("postedAt", "1000"),
+                ),
+            ),
+            primaryLine(
+                2_000, sessionA, JournalEvent.NOTIFICATION_POSTED,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "2"),
+                    JournalMetric("postedAt", "2000"),
+                ),
+            ),
+            primaryLine(
+                4_000, sessionB, JournalEvent.NOTIFICATION_POSTED,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "4"),
+                    JournalMetric("postedAt", "4000"),
+                ),
+            ),
+        )
+        val companion = listOf(
+            companionLine(
+                100, sessionA, JournalEvent.TIME_SYNC,
+                listOf(JournalMetric("offset", "100"), JournalMetric("rtt", "5")),
+            ),
+            // The shown kind does not match the posted kind: no sample.
+            companionLine(
+                1_100, sessionA, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "missed_call"),
+                    JournalMetric("notifId", "1"),
+                    JournalMetric("shownAt", "1100"),
+                ),
+            ),
+            companionLine(
+                2_200, sessionA, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "2"),
+                    JournalMetric("shownAt", "2200"),
+                ),
+            ),
+            // Shown with no posted line.
+            companionLine(
+                3_000, sessionA, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "3"),
+                    JournalMetric("shownAt", "3000"),
+                ),
+            ),
+            // Session B has both sides but no time_sync offset.
+            companionLine(
+                4_500, sessionB, JournalEvent.NOTIFICATION_SHOWN,
+                listOf(
+                    JournalMetric("kind", "posted"),
+                    JournalMetric("notifId", "4"),
+                    JournalMetric("shownAt", "4500"),
+                ),
+            ),
+        )
+
+        val result = JournalMeasure.measure(lineText(primary), lineText(companion))
+        assertEquals(1, result.okr6.samples)
+        assertEquals(listOf(300L), result.okr6.gapsMillis)
+        assertEquals(300L, result.okr6.p95Millis)
+        assertTrue(result.okr6.passable)
+        assertEquals(
+            listOf("0000000000000001:missed_call:1", "0000000000000001:posted:3"),
+            result.okr6.missingPosted,
+        )
+        assertEquals(listOf("0000000000000001:posted:1"), result.okr6.missingShown)
+        assertEquals(listOf("0000000000000002"), result.okr6.missingOffsetSessions)
+    }
+
+    @Test
+    fun `okr6 band passes at 3000 ms fails above and needs a sample`() {
+        val session = 1uL
+        fun fixture(shownAt: Long): String {
+            val primary = lineText(
+                listOf(
+                    primaryLine(1_000, session, JournalEvent.SESSION_START),
+                    primaryLine(
+                        1_000, session, JournalEvent.NOTIFICATION_POSTED,
+                        listOf(
+                            JournalMetric("kind", "posted"),
+                            JournalMetric("notifId", "1"),
+                            JournalMetric("postedAt", "1000"),
+                        ),
+                    ),
+                ),
+            )
+            val companion = lineText(
+                listOf(
+                    companionLine(
+                        100, session, JournalEvent.TIME_SYNC,
+                        listOf(JournalMetric("offset", "0"), JournalMetric("rtt", "1")),
+                    ),
+                    companionLine(
+                        shownAt, session, JournalEvent.NOTIFICATION_SHOWN,
+                        listOf(
+                            JournalMetric("kind", "posted"),
+                            JournalMetric("notifId", "1"),
+                            JournalMetric("shownAt", shownAt.toString()),
+                        ),
+                    ),
+                ),
+            )
+            return JournalMeasure.measure(primary, companion).okr6.let {
+                it.p95Millis!!.toString() + "|" + it.passable
+            }
+        }
+
+        assertEquals("3000|true", fixture(4_000L))
+        assertEquals("3001|false", fixture(4_001L))
+        val empty = JournalMeasure.measure("", "").okr6
+        assertEquals(0, empty.samples)
+        assertEquals(null, empty.p95Millis)
+        assertFalse(empty.passable)
+    }
+
+    @Test
+    fun `okr7 counts rides with at least one companion tap`() {
+        val rides = listOf(1uL, 2uL, 3uL, 4uL)
+        val orphan = 5uL
+        val primary = lineText(
+            rides.map { id ->
+                primaryLine(1_000, id, JournalEvent.SESSION_START)
+            } + listOf(
+                // A tap on the primary is not a command from the bars.
+                primaryLine(2_000, 3uL, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+            ),
+        )
+        val companion = lineText(
+            listOf(
+                companionLine(2_000, 1uL, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+                companionLine(2_100, 1uL, JournalEvent.TAP, listOf(JournalMetric("cmdId", "2"))),
+                companionLine(2_000, 4uL, JournalEvent.TAP, listOf(JournalMetric("cmdId", "3"))),
+                // A companion tap without a primary session_start is not a ride.
+                companionLine(2_000, orphan, JournalEvent.TAP, listOf(JournalMetric("cmdId", "4"))),
+            ),
+        )
+
+        val result = JournalMeasure.measure(primary, companion).okr7
+        assertEquals(4, result.rides)
+        assertEquals(2, result.ridesWithBarCommand)
+        assertEquals(50.0, result.sharePercent)
+        assertTrue(result.passable, "Passable starts at 30%")
+        assertTrue(result.good, "Good starts at 50%")
+        assertFalse(result.excellent, "Excellent starts at 70%")
+        assertEquals(30.0, result.passablePercent)
+        assertEquals(50.0, result.goodPercent)
+        assertEquals(70.0, result.excellentPercent)
+
+        val empty = JournalMeasure.measure("", "").okr7
+        assertEquals(0, empty.rides)
+        assertEquals(0, empty.ridesWithBarCommand)
+        assertEquals(0.0, empty.sharePercent)
+        assertFalse(empty.passable)
+    }
 }

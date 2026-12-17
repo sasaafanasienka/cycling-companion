@@ -36,6 +36,7 @@ class PrimaryNotificationPipelineTest {
         )
 
         val frames: MutableList<Frame> = mutableListOf()
+        val postedNotifications: MutableList<Pair<String, Int>> = mutableListOf()
         private var seq: Int = 0
 
         val pipeline: PrimaryNotificationPipeline = PrimaryNotificationPipeline(
@@ -44,6 +45,7 @@ class PrimaryNotificationPipelineTest {
             send = { frames += it },
             packageDigest = { digest },
             ownPackage = ownPackage,
+            onNotificationPosted = { kind, notifId -> postedNotifications += kind to notifId },
         )
 
         /** Simulates the graph's sender confirming every frame as Sent. */
@@ -268,6 +270,57 @@ class PrimaryNotificationPipelineTest {
         val payload = fixture.frames.single().payload as NotificationPayload
         assertEquals(NotificationEvent.POSTED, payload.event)
         assertEquals(1, payload.notifId)
+    }
+
+    @Test
+    fun `accepted posted call and missed call frames report notification_posted while updated and removed do not`() {
+        val fixture = Fixture()
+
+        fixture.pipeline.onPosted("k", "pkg", "Аня", "Привет", { null })
+        fixture.pipeline.onPosted("k", "pkg", "Аня", "Ещё", { null })
+        fixture.pipeline.onPosted(
+            "call",
+            "pkg",
+            "Мама",
+            "",
+            { null },
+            CallSignalFacts(category = "call", modeRingtone = true),
+        )
+        fixture.pipeline.onPosted(
+            "call",
+            "pkg",
+            "Мама",
+            "",
+            { null },
+            CallSignalFacts(category = "call", modeRingtone = true),
+        )
+        fixture.pipeline.onPosted(
+            "missed",
+            "pkg",
+            "Мама",
+            "",
+            { null },
+            CallSignalFacts(category = "missed_call"),
+        )
+        fixture.pipeline.onRemoved("k")
+
+        assertEquals(
+            listOf("posted" to 1, "call" to 2, "call" to 2, "missed_call" to 3),
+            fixture.postedNotifications,
+        )
+    }
+
+    @Test
+    fun `filtered and own-package notifications never report notification_posted`() {
+        val filtered = Fixture(filter = NotificationFilter.CALLS_ONLY)
+        filtered.pipeline.onPosted("k", "pkg", "Аня", "Привет", { null })
+        assertTrue(filtered.frames.isEmpty())
+        assertTrue(filtered.postedNotifications.isEmpty())
+
+        val own = Fixture(ownPackage = "com.velocompanion.primary")
+        own.pipeline.onPosted("own", "com.velocompanion.primary", "Velocompanion", "Поездка", { null })
+        assertTrue(own.frames.isEmpty())
+        assertTrue(own.postedNotifications.isEmpty())
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.journal.NotificationJournalTokens
 import com.velocompanion.companion.notifications.CachedNotificationIcon
 import com.velocompanion.companion.notifications.CallCardUi
 import com.velocompanion.companion.notifications.MissedCallCardUi
@@ -69,6 +70,19 @@ class RideSession(
     private var displayedNotification: NotificationCard? = null
     private var notificationTimerJob: Job? = null
     private var notificationTimerCard: NotificationCard? = null
+
+    /**
+     * The card that last reached full opacity and has not hidden yet
+     * (E04-REQ-122, 123). One record serves the notification, call and
+     * missed-call card because the center stage holds at most one at a time.
+     */
+    private data class ShownCard(
+        val kind: ResidentKind,
+        val notifId: Int,
+        val shownAtMillis: Long,
+    )
+
+    private var shownCard: ShownCard? = null
 
     /**
      * A call/missed-call card owns the stage: the notification queue waits for
@@ -172,6 +186,17 @@ class RideSession(
             notificationQueue.dismissVisible()
             clearNotificationTimer()
         }
+        // E04-REQ-123: a dismiss of the card that is currently at full opacity
+        // is one of the fixed hide reasons.
+        noteHidden(
+            reason = when (reason) {
+                DismissReason.TimerExpired -> NotificationJournalTokens.TIMER
+                DismissReason.RemovedBySource -> NotificationJournalTokens.REMOVED
+                is DismissReason.Preempted -> NotificationJournalTokens.PREEMPTED
+            },
+            hiddenAtMillis = clock.nowMillis(),
+            kind = kind,
+        )
         val accepted = arbiter.dismiss(kind, reason)
         // -1 clear: даже отклонённый dismiss мог снять вытесненного жильца.
         publish()
@@ -271,6 +296,13 @@ class RideSession(
 
     private fun onNotificationRemoved(signal: NotificationSignal.Event) {
         if (activeCall?.notifId == signal.notifId) {
+            // E04-REQ-123: the call card hid because the source removed/ended it.
+            noteHidden(
+                NotificationJournalTokens.REMOVED,
+                clock.nowMillis(),
+                kind = ResidentKind.Call,
+                notifId = signal.notifId,
+            )
             activeCall = null
             arbiter.dismiss(ResidentKind.Call, DismissReason.RemovedBySource)
             if (missedAwaitingCallEnd) {
@@ -293,6 +325,12 @@ class RideSession(
         if (wasVisible) {
             // The stage owns the 180ms exit; the queue advances after it.
             // The arbiter also drops a displaced copy when a call is on top.
+            noteHidden(
+                NotificationJournalTokens.REMOVED,
+                clock.nowMillis(),
+                kind = ResidentKind.Notification,
+                notifId = signal.notifId,
+            )
             clearNotificationTimer()
             arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
         }
@@ -315,6 +353,10 @@ class RideSession(
             return
         }
         // A new call hides the chip and supersedes an earlier missed call.
+        // E04-REQ-123: any card at full opacity (notification, missed or an
+        // older call) is hidden by this new call.
+        val now = clock.nowMillis()
+        if (shownCard != null) noteHidden(NotificationJournalTokens.PREEMPTED, now)
         clearMissedState()
         activeCall = call
         displayedCall = call
@@ -342,6 +384,15 @@ class RideSession(
         missedChipPending = false
         val currentCall = activeCall
         if (currentCall != null && currentCall.notifId == signal.notifId) {
+            // The dialer transformed the ringing notification in place: the
+            // call card hides (source removed/ended) and the missed card takes
+            // the stage.
+            noteHidden(
+                NotificationJournalTokens.REMOVED,
+                clock.nowMillis(),
+                kind = ResidentKind.Call,
+                notifId = signal.notifId,
+            )
             activeCall = null
             arbiter.dismiss(ResidentKind.Call, DismissReason.RemovedBySource)
             missedAwaitingCallEnd = false
@@ -364,9 +415,20 @@ class RideSession(
             missedAwaitingCallEnd = true
             return
         }
+        val now = clock.nowMillis()
+        val shown = shownCard
+        if (shown != null && shown.kind == ResidentKind.MissedCall && shown.notifId != card.notifId) {
+            // A new missed call replaces the stored/shown one (E04-REQ-116).
+            noteHidden(NotificationJournalTokens.PREEMPTED, now)
+        }
         if (arbiter.holder.kind == ResidentKind.Notification ||
             arbiter.visible.kind == ResidentKind.Notification
         ) {
+            noteHidden(
+                NotificationJournalTokens.PREEMPTED,
+                now,
+                kind = ResidentKind.Notification,
+            )
             arbiter.dismiss(
                 ResidentKind.Notification,
                 DismissReason.Preempted(ResidentKind.MissedCall),
@@ -493,6 +555,12 @@ class RideSession(
         if (displayedNotification?.notifId != notifId) return
         val phase = arbiter.snapshot.phase
         if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.Notification) return
+        noteHidden(
+            NotificationJournalTokens.TIMER,
+            clock.nowMillis(),
+            kind = ResidentKind.Notification,
+            notifId = notifId,
+        )
         notificationQueue.dismissVisible()
         arbiter.dismiss(ResidentKind.Notification, DismissReason.TimerExpired)
         publish()
@@ -539,6 +607,12 @@ class RideSession(
         if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.MissedCall) return
         // 8 s elapsed: the missed card hides and the chip takes over. The
         // notification queue resumes after the card's exit/return deadlines.
+        noteHidden(
+            NotificationJournalTokens.TIMER,
+            clock.nowMillis(),
+            kind = ResidentKind.MissedCall,
+            notifId = notifId,
+        )
         missedChipPending = true
         arbiter.dismiss(ResidentKind.MissedCall, DismissReason.TimerExpired)
         publish()
@@ -554,6 +628,12 @@ class RideSession(
         if (phase.resident.kind != ResidentKind.Notification) return false
         val card = notificationQueue.visible ?: return false
         if (displayedNotification?.notifId != card.notifId) return false
+        noteHidden(
+            NotificationJournalTokens.SWIPE,
+            clock.nowMillis(),
+            kind = ResidentKind.Notification,
+            notifId = card.notifId,
+        )
         notificationQueue.dismissVisible()
         clearNotificationTimer()
         arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
@@ -757,6 +837,10 @@ class RideSession(
         missedChipPending = false
         missedAwaitingCallEnd = false
         clearMissedTimer()
+        // The journal session is closed by ride_end before this reset, so a
+        // ride-end card reset is not a `notification_hidden` reason; forget
+        // the shown record without writing a line.
+        shownCard = null
         arbiter.reset()
         publish()
     }
@@ -827,6 +911,70 @@ class RideSession(
         publish()
     }
 
+    private fun cardKindToken(kind: ResidentKind): String? = when (kind) {
+        ResidentKind.Notification -> NotificationJournalTokens.POSTED
+        ResidentKind.Call -> NotificationJournalTokens.CALL
+        ResidentKind.MissedCall -> NotificationJournalTokens.MISSED_CALL
+        else -> null
+    }
+
+    /**
+     * Identity of the full card that is steady right now, or `null` while the
+     * stage is moving, shows metrics, or has no notification-zone card model.
+     */
+    private fun steadyCardIdentity(phase: StagePhase): Pair<ResidentKind, Int>? {
+        val steady = phase as? StagePhase.Steady ?: return null
+        val kind = steady.resident.kind
+        val notifId = when (kind) {
+            ResidentKind.Notification -> displayedNotification?.notifId
+            ResidentKind.Call -> (displayedCall ?: activeCall)?.notifId
+            ResidentKind.MissedCall -> displayedMissed?.notifId
+            else -> null
+        } ?: return null
+        return kind to notifId
+    }
+
+    /**
+     * E04-REQ-122: one `notification_shown` line when a card reaches full
+     * opacity (`StagePhase.Steady`). An update of the already steady card does
+     * not write another seen line; a card that returns after preemption does.
+     */
+    private fun recordSteadyCard(phase: StagePhase) {
+        val (kind, notifId) = steadyCardIdentity(phase) ?: return
+        val token = cardKindToken(kind) ?: return
+        val current = shownCard
+        if (current != null && current.kind == kind && current.notifId == notifId) return
+        val now = clock.nowMillis()
+        if (current != null) {
+            // The steady card identity changed without an explicit hide point
+            // (for example a new call/missed replaced the old card in place):
+            // the previous card is treated as preempted at this moment.
+            noteHidden(NotificationJournalTokens.PREEMPTED, now)
+        }
+        events.onNotificationShown(token, notifId, now)
+        shownCard = ShownCard(kind = kind, notifId = notifId, shownAtMillis = now)
+    }
+
+    /** E04-REQ-123: one hidden line for the shown card, then forget it. */
+    private fun noteHidden(
+        reason: String,
+        hiddenAtMillis: Long = clock.nowMillis(),
+        kind: ResidentKind? = null,
+        notifId: Int? = null,
+    ) {
+        val shown = shownCard ?: return
+        if (kind != null && shown.kind != kind) return
+        if (notifId != null && shown.notifId != notifId) return
+        if (hiddenAtMillis < shown.shownAtMillis) return
+        events.onNotificationHidden(
+            shown.notifId,
+            shown.shownAtMillis,
+            hiddenAtMillis,
+            reason,
+        )
+        shownCard = null
+    }
+
     private fun publish() {
         if (!screenOn) return
         arbiter.advance()
@@ -845,6 +993,7 @@ class RideSession(
         }
         updateNotificationTimer(snapshot.phase)
         updateMissedTimer(snapshot.phase)
+        recordSteadyCard(snapshot.phase)
         val notification = notificationUi(snapshot)
         val call = if (snapshot.visible.kind == ResidentKind.Call) displayedCall else null
         val missedCall =

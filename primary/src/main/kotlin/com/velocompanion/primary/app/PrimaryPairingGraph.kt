@@ -192,6 +192,11 @@ class PrimaryPairingGraph(context: Context) {
         // The primary's own ongoing ride notification is its own FSM, not an
         // app notification to mirror on the handlebar.
         ownPackage = appContext.packageName,
+        // E04-REQ-121: one notification_posted line per accepted posted/call/
+        // missed_call frame, only while the ride session is open.
+        onNotificationPosted = { kind, notifId ->
+            rideJournal.onNotificationPosted(kind, notifId)
+        },
     )
 
     private val notificationBridgeSink = object : PrimaryNotificationBridge.Sink {
