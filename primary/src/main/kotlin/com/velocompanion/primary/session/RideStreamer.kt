@@ -29,8 +29,10 @@ import kotlinx.coroutines.launch
  * к ним не применяется даже при `attPayload = 20` (MTU 23, E01-REQ-69).
  *
  * [send] не приостанавливается: граф ставит кадр в исходящую очередь, а
- * транспорт живёт за швом. Отмена области видимости гасит тикер, не вызывая
- * `end`: это остановка процесса, а не конец поездки.
+ * транспорт живёт за швом. Вызывается он вне замка состояния: кадры сначала
+ * строятся под замком и попадают в FIFO-очередь, которую один поток отдаёт
+ * наружу уже после его освобождения. Отмена области видимости гасит тикер, не
+ * вызывая `end`: это остановка процесса, а не конец поездки.
  */
 class RideStreamer(
     private val scope: CoroutineScope,
@@ -49,6 +51,17 @@ class RideStreamer(
     private var active: Boolean = false
     private var job: Job? = null
 
+    /**
+     * Кадры, построенные под [lock], но ещё не переданные в [send].
+     *
+     * [send] — внешний код (граф, журнал, исходящая очередь): он не должен
+     * вызываться под замком, иначе тик держит замок стримера и заходит в
+     * `RideSessionController`, пока `sync` держит замок контроллера и заходит
+     * в стример. Очередь сохраняет порядок построения, а drain идёт вне замка.
+     */
+    private val outbox = ArrayDeque<Frame>()
+    private var draining: Boolean = false
+
     /** Идёт ли сейчас поток; после `end` — `false`. */
     val isActive: Boolean
         get() = synchronized(lock) { active }
@@ -62,16 +75,18 @@ class RideStreamer(
             if (active) return
             active = true
             metrics.start(nowMillis)
-            emitLocked(nowMillis, gapBefore = false)
+            outbox.addAll(framesLocked(nowMillis, gapBefore = false))
             job = scope.launch {
                 while (isActive) {
                     delay(tickMillis)
                     synchronized(lock) {
-                        if (active) emitLocked(clock.nowMillis(), gapBefore = false)
+                        if (active) outbox.addAll(framesLocked(clock.nowMillis(), gapBefore = false))
                     }
+                    drainOutbox()
                 }
             }
         }
+        drainOutbox()
     }
 
     /**
@@ -85,20 +100,21 @@ class RideStreamer(
     ) {
         synchronized(lock) {
             if (!active) return
-            emitLocked(nowMillis, gapBefore)
+            outbox.addAll(framesLocked(nowMillis, gapBefore))
         }
+        drainOutbox()
     }
 
     /**
-     * Конец поездки. При [notifyPeer] `ride_control(end)` уходит до остановки
-     * потока (E01-REQ-106); после этого ни одного `telemetry`/`position` кадра
-     * не отправляется. Повторный вызов безопасен.
+     * Конец поездки. При [notifyPeer] `ride_control(end)` ставится в очередь до
+     * остановки потока (E01-REQ-106); после этого ни одного `telemetry`/`position`
+     * кадра не отправляется. Повторный вызов безопасен.
      */
     fun end(notifyPeer: Boolean, nowMillis: Long = clock.nowMillis()) {
         synchronized(lock) {
             if (!active) return
             if (notifyPeer) {
-                send(
+                outbox.addLast(
                     Frame(
                         seq = nextSeq(),
                         payload = RideControlPayload(RideAction.END),
@@ -110,9 +126,40 @@ class RideStreamer(
             job = null
             metrics.stop()
         }
+        drainOutbox()
     }
 
-    private fun emitLocked(nowMillis: Long, gapBefore: Boolean) {
+    /**
+     * Отправляет накопленные кадры в порядке построения. Замок держится только
+     * на чтении очереди; [send] вызывается без него. Одновременно дренаж ведёт
+     * один поток: остальные видят [draining] и оставляют свои кадры ему.
+     */
+    private fun drainOutbox() {
+        synchronized(lock) {
+            if (draining || outbox.isEmpty()) return
+            draining = true
+        }
+        try {
+            while (true) {
+                val batch = synchronized(lock) {
+                    if (outbox.isEmpty()) {
+                        draining = false
+                        return
+                    }
+                    val next = outbox.toList()
+                    outbox.clear()
+                    next
+                }
+                batch.forEach { frame -> send(frame) }
+            }
+        } catch (failure: Throwable) {
+            synchronized(lock) { draining = false }
+            throw failure
+        }
+    }
+
+    /** Строит пару кадров одного замера. Вызывается только под [lock]. */
+    private fun framesLocked(nowMillis: Long, gapBefore: Boolean): List<Frame> {
         val snapshot = metrics.onTick(nowMillis)
         val speedCentimeters = (snapshot.speedMetersPerSecond * 100.0)
             .roundToInt()
@@ -143,8 +190,7 @@ class RideStreamer(
                 sampledAtMillis = snapshot.sampledAtMillis.coerceIn(0, 0xFFFF_FFFFL),
             ),
         )
-        send(telemetry)
-        send(position)
+        return listOf(telemetry, position)
     }
 
     companion object {
