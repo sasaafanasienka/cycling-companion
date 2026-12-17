@@ -1,0 +1,13 @@
+E04 S01 stand evidence — started 2026-12-17 14:35:18 +03:00
+Host: Windows; adb Android Debug Bridge version 1.0.41
+
+Serial <primary> : Xiaomi 2203129G, Android 14 (SDK 34)
+Serial <companion> : Redmi 2201117TG, Android 13 (SDK 33)
+
+Primary package: versionCode=17 minSdk=29 targetSdk=36; versionName=0.6.0
+Primary installer: lastUpdateTime=2026-12-17 13:44:18; installerPackageName=dev.imranr.obtainium; firstInstallTime=2026-12-13 23:05:49; firstInstallTime=1970-01-01 03:00:00
+Primary flags: pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]; privatePkgFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION ALLOW_AUDIO_PLAYBACK_CAPTURE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+Primary listener service: 9c0ad36 com.velocompanion.primary/.notifications.PrimaryNotificationListener filter 9946437 permission android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
+Enabled listeners: com.xiaomi.barrage/com.xiaomi.barrage.service.NotificationMonitorService:com.google.android.projection.gearhead/com.google.android.gearhead.notifications.SharedNotificationListenerManager$ListenerService:com.huami.watch.hmwatchmanager/com.xiaomi.hm.health.ui.smartplay.NotificationAccessService:com.velocompanion.primary/com.velocompanion.primary.notifications.PrimaryNotificationListener:com.xiaomi.wearable/com.xiaomi.wearable.home.devices.ble.sync.NotifySyncService
+Primary notification prefs: <?xml version='1.0' encoding='utf-8' standalone='yes' ?> <map>     <int name="schema_version" value="1" />     <string name="filter">calls_only</string>     <set name="favourites">         <string>G6Test</string>     </set> </map>
+Companion package: versionCode=17 minSdk=26 targetSdk=36; versionName=0.6.0; installerPackageName=dev.imranr.obtainium

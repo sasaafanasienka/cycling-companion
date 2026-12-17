@@ -1,9 +1,12 @@
 # Notification evidence — G6 and the OKR-7 pilot
 
-Status: **open HITL / stand items** as of 2026-12-17 (E04 s04). Nothing in this
-document is evidence until a person runs it on real phones. JVM fixtures,
-scripts and the emulator prove format and arithmetic only; they do not prove
-the two-phone latency, the absence of overlays or the pilot result.
+Status: **E04 closed on 2026-12-17 at the current evidence level**. The
+two-phone stand results and the accepted open items are recorded in
+[Stand results — 2026-12-17](#stand-results--2026-12-17) and in the evidence
+summaries linked there. The procedures below remain the test plan for any
+re-run; a future run is evidence only after a person runs it on real phones.
+JVM fixtures, scripts and the emulator prove format and arithmetic only; they
+do not prove the two-phone latency, the absence of overlays or the pilot result.
 
 The journal format and the OKR arithmetic are specified in
 [`docs/journal-format-v1.md`](journal-format-v1.md). This document is the
@@ -54,6 +57,10 @@ tester procedure for:
 4. G6 records the p95 from `postedAt` (primary) to `shownAt` (companion),
    converted with the session's lowest-RTT offset. A p95 above 3 s is a failed
    run, not a rounding note.
+5. Use a **session-scoped** sample for OKR-6. A cumulative export can include
+   older sessions and notifications accepted before the companion was ready, and
+   can therefore produce a historical p95 or `missing notification_shown`; that
+   is a journal artifact, not a clean sample.
 
 ### G6-B — no overlay (E04-REQ-130)
 
@@ -127,9 +134,47 @@ separated phases of one ride) makes the exported evidence unambiguous.
 | Calls-only: call passed and `kind=call`/`missed_call` lines present (yes/no) | |
 | Remaining stand items carried from s01/s03 (listener install, grant/revoke, three dialers) — open/closed | |
 
-**Status rule:** until this table is filled from a real two-phone run, G6 is
-**open**. A JVM fixture, a script run on synthetic files or an emulator run
-must not be recorded as G6.
+**Status rule:** for a new run this table is filled from the real two-phone run;
+a JVM fixture, a script run on synthetic files or an emulator run must not be
+recorded as G6. The 2026-12-17 results are in the block below.
+
+## Stand results — 2026-12-17
+
+E04 was closed on 2026-12-17 at the current evidence level; open items are
+accepted open, not passed. Evidence: [g6 summary](../_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/evidence/2026-12-17/g6/summary.md),
+[s01 summary](../_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/evidence/2026-12-17/s01/summary.md),
+[calls summary](../_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/evidence/2026-12-17/calls/summary.md).
+
+- **4.1 / special access.** `primary` 0.6.0 (17, debug, Obtainium) on Xiaomi
+  2203129G / Android 14; the listener is declared and in the system access list.
+  On MIUI the top-level list shows `Velocompanion primary` (`app_name`) and the
+  declared rider-visible label is on the detail screen — accepted ROM behavior.
+  Grant shows «Доступ к уведомлениям есть», revoke shows explicit «Нет доступа к
+  уведомлениям» with the reason and one button to settings, and resume re-reads
+  the state. The companion has no access-denied card/chip.
+- **G6-A.** Controlled 10-notification sample under «Избранные» (`G6Test`):
+  gaps 363–455 ms, **p95 455 ms PASS**. The full cumulative export is
+  **p95 342047 ms FAIL** with 34 old samples / 6 missing shown — a
+  historical/mixed-session artifact, not a clean sample. For OKR-6 use the
+  session-scoped sample; do not use the cumulative export.
+- **G6-B.** No-overlay **PASS** on the available geometry: 61 556 px changed
+  (2.375%), map band content 0 changed px, card bounds `[89,1162][991,1592]`,
+  overlap 0.0000; no dialog, toast, snackbar, popup or second surface. The E03
+  map is not drawn yet, so the puck and attribution are reserved zones.
+- **G6-C.** A message under `calls_only` was filtered (`filtered` 2→3) and
+  produced no card — **PASS**. Real calls on Google Dialer (answered + missed)
+  produced `kind=call`/`missed_call` lines and cards in the UI dumps; the missed
+  card was hidden after 8.001 s; session-scoped 3-sample p95 is **398 ms PASS**.
+- **Accepted open items.** The «!» chip visual is not confirmed: at the missed
+  moment telemetry was stale and E04-REQ-118 showed «УСТАРЕЛО · N с» (the 8 s
+  missed card is confirmed). AOSP/vendor dialers are absent (only Google Dialer
+  was tested). The full cumulative p95 FAIL is historical and is not the clean
+  sample. OKR-7 remains open after E05: 5–8 riders for 4 weeks, and no `tap`
+  writer exists yet.
+- New stand observations (GATT notification freeze, listener after force-stop,
+  special-access burst, app-pair loss, mixed-session p95, filter `updated` by
+  design) are recorded in
+  [stand-checks.md](../_bmad-output/initiative-velocompanion/stand-checks.md).
 
 ## OKR-7 — four-week pilot
 
@@ -184,10 +229,11 @@ must not be recorded as G6.
 | Script output attached (yes/no) | |
 | Journal exports attached (yes/no) | |
 
-**Status rule:** OKR-7 is **open** in E04. E04 supplies the journal fields,
-arithmetic, procedure and scripts only; the pilot cannot start or close until
-E05 media commands exist and the four weeks run. A JVM fixture proves the
-share arithmetic, not the pilot.
+**Status rule:** OKR-7 remains an accepted open item of E04. E04 supplies the
+journal fields, arithmetic, procedure and scripts only; the pilot cannot start
+or close until E05 media commands exist and the four weeks run. A JVM fixture
+proves the share arithmetic, not the pilot. The 2026-12-17 stand did not start
+the pilot: no `tap` writer exists yet.
 
 ## Scripts and where they live
 

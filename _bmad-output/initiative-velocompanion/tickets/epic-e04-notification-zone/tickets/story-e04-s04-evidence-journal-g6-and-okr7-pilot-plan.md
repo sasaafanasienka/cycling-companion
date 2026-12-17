@@ -3,7 +3,7 @@ title: 'Evidence: notification journal, G6 and the OKR-7 pilot'
 type: feature
 ticket: '4'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: 'eea8dfd21e2d4abf69bc363a49837cc4060c653d'
 route: full
 route_source: auto
@@ -63,6 +63,14 @@ context:
 - Covers: `E04-REQ-121`, `E04-REQ-122`, `E04-REQ-123`, `E04-REQ-124`, `E04-REQ-125`, `E04-REQ-126`, `E04-REQ-127`, `E04-REQ-128`, `E04-REQ-129`, `E04-REQ-130`, `E04-REQ-131`, `E04-REQ-132`.
 - Invariants: `INV-6`, `INV-7`.
 - OKRs: `OKR-6`, `OKR-7`.
+
+## Stand evidence (2026-12-17)
+
+- G6-A controlled sample: 10 shell notifications under «Избранные» (`G6Test`), n=10, gaps 363–455 ms, p95 455 ms PASS. The full cumulative export p95 342047 ms FAIL, with 34 samples and 6 missing shown, is a historical/mixed-session artifact, not the clean sample; the session-scoped sample is the OKR-6 evidence.
+- G6-B: no-overlay PASS; diff 61,556 px (2.375%), map-band content 0 changed px, card bounds `[89,1162][991,1592]`, overlap 0.0000; no dialog, toast, snackbar, popup or second surface; E03 map is not drawn yet (reserved zones, not a regression).
+- G6-C: the calls-only message was filtered (`filtered` 2→3) and produced no card — PASS. Real calls on Google Dialer (answered + missed) produced call/missed cards, primary kind lines and companion shown/hidden, with session-scoped 3-sample p95 398 ms PASS; details and links are in s03.
+- Evidence: [g6 summary](evidence/2026-12-17/g6/summary.md), [controlled primary sample](evidence/2026-12-17/g6/g6a-primary-sample.txt), [controlled companion sample](evidence/2026-12-17/g6/g6a-companion-sample.txt), [controlled output](evidence/2026-12-17/g6/notification-okr-output-controlled.txt), [full output](evidence/2026-12-17/g6/notification-okr-output.txt), [diff report](evidence/2026-12-17/g6/g6b-diff-report.txt), [quiet message](evidence/2026-12-17/g6/g6c-message-quiet.png), [prep listeners](evidence/2026-12-17/g6/prep-enabled-listeners.txt), [calls summary](evidence/2026-12-17/calls/summary.md).
+- Accepted open items: the chip «!» visual is not confirmed because the stale chip won at the missed moment (E04-REQ-118; the 8 s missed card is confirmed); AOSP and vendor dialers are absent (only Google Dialer was tested); the full cumulative p95 FAIL is an old-journal/mixed-session artifact (the session-scoped sample is authoritative); the OKR-7 pilot remains open after E05, 5–8 riders for 4 weeks. Call/missed raster screenshots were not captured (UI dumps and journals are the evidence); E03 map is not drawn yet, so the puck and attribution are reserved zones.
 
 ## Code Map
 

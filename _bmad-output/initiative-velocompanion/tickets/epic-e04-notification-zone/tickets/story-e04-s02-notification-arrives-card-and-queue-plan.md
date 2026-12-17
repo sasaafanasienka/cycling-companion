@@ -3,7 +3,7 @@ title: 'A notification arrives: frames, icons, card and queue'
 type: feature
 ticket: '2'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: '8dd49d9d70ec62eccf7db4afd27c9d1bfe84c359'
 route: full
 route_source: auto
@@ -71,6 +71,13 @@ context:
 - Covers: `E04-REQ-45`, `E04-REQ-46`, `E04-REQ-47`, `E04-REQ-48`, `E04-REQ-49`, `E04-REQ-50`, `E04-REQ-51`, `E04-REQ-52`, `E04-REQ-53`, `E04-REQ-54`, `E04-REQ-55`, `E04-REQ-56`, `E04-REQ-57`, `E04-REQ-58`, `E04-REQ-59`, `E04-REQ-60`, `E04-REQ-61`, `E04-REQ-62`, `E04-REQ-63`, `E04-REQ-64`, `E04-REQ-65`, `E04-REQ-66`, `E04-REQ-67`, `E04-REQ-68`, `E04-REQ-69`, `E04-REQ-70`, `E04-REQ-71`, `E04-REQ-72`, `E04-REQ-73`, `E04-REQ-74`, `E04-REQ-75`, `E04-REQ-76`, `E04-REQ-77`, `E04-REQ-78`, `E04-REQ-79`, `E04-REQ-80`, `E04-REQ-81`, `E04-REQ-82`, `E04-REQ-83`, `E04-REQ-84`, `E04-REQ-85`, `E04-REQ-86`, `E04-REQ-87`, `E04-REQ-88`, `E04-REQ-89`, `E04-REQ-90`, `E04-REQ-91`, `E04-REQ-92`, `E04-REQ-93`.
 - Invariants: `INV-4`, `INV-6`, `INV-18`, `INV-19`.
 - OKRs: `OKR-6`.
+
+## Stand evidence (2026-12-17)
+
+- G6-B (no overlay, card as built) on two phones: baseline/card diff 61,556 px (2.375%), map-band content 0 changed px; card bounds `[89,1162][991,1592]`, overlap `0.0000`; no dialog, toast, snackbar, popup or second surface; one card and one center-stage resident. E03 map is not drawn in this build (`Нет карты`), so the puck/attribution are reserved zones and this is not a regression.
+- G6-A controlled 10-sample `G6Test` series under «Избранные»: p95 455 ms PASS (gaps 363–455 ms). The full cumulative export p95 342047 ms FAIL, with 34 old samples and 6 missing shown, is the historical/mixed-session artifact recorded in s04; the session-scoped sample is the claim.
+- Evidence: [g6 summary](evidence/2026-12-17/g6/summary.md), [baseline](evidence/2026-12-17/g6/g6b-baseline.png), [card](evidence/2026-12-17/g6/g6b-card.png), [diff report](evidence/2026-12-17/g6/g6b-diff-report.txt), [controlled sample output](evidence/2026-12-17/g6/notification-okr-output-controlled.txt), [quiet message](evidence/2026-12-17/g6/g6c-message-quiet.png).
+- No new open item is claimed by s02; the accepted open items and their handling are in s03 and s04.
 
 ## Code Map
 

@@ -1,0 +1,11 @@
+﻿E04 S01 stand evidence — final state checked 2026-12-17 14:37:38 +03:00
+Primary listener enabled: True
+Enabled listeners: com.xiaomi.barrage/com.xiaomi.barrage.service.NotificationMonitorService:com.google.android.projection.gearhead/com.google.android.gearhead.notifications.SharedNotificationListenerManager$ListenerService:com.huami.watch.hmwatchmanager/com.xiaomi.hm.health.ui.smartplay.NotificationAccessService:com.velocompanion.primary/com.velocompanion.primary.notifications.PrimaryNotificationListener:com.xiaomi.wearable/com.xiaomi.wearable.home.devices.ble.sync.NotifySyncService
+Primary package: versionCode=17 minSdk=29 targetSdk=36; versionName=0.6.0; installerPackageName=dev.imranr.obtainium
+Primary flags: pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]; privatePkgFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION ALLOW_AUDIO_PLAYBACK_CAPTURE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+Primary prefs: <?xml version='1.0' encoding='utf-8' standalone='yes' ?> <map>     <int name="schema_version" value="1" />     <string name="filter">calls_only</string>     <set name="favourites">         <string>G6Test</string>     </set> </map>
+Primary top: topResumedActivity=ActivityRecord{226d434 u0 com.velocompanion.primary/.ui.PrimaryActivity t19869}
+Companion top: topResumedActivity=ActivityRecord{cedffdb u0 com.velocompanion.companion/.ui.RideActivity} t199}
+Companion package: versionCode=17 minSdk=26 targetSdk=36; versionName=0.6.0; installerPackageName=dev.imranr.obtainium
+Repo status: 
+Repo status: clean
