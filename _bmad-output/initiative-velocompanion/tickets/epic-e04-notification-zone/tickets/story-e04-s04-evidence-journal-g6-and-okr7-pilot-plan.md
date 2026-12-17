@@ -19,6 +19,7 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/story-e04-s04-evidence-journal-g6-and-okr7-pilot.md
   - docs/journal-format-v1.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
   - _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
@@ -56,6 +57,12 @@ context:
 | E04-REQ-132 | G6 p95 | Two exported two-phone journals | Procedure runs the OKR-6 arithmetic, records p95 ≤ 3 s and attaches files/output; remains open until run | Missing lines reported; no fabricated sample |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E04-REQ-121`, `E04-REQ-122`, `E04-REQ-123`, `E04-REQ-124`, `E04-REQ-125`, `E04-REQ-126`, `E04-REQ-127`, `E04-REQ-128`, `E04-REQ-129`, `E04-REQ-130`, `E04-REQ-131`, `E04-REQ-132`.
+- Invariants: `INV-6`, `INV-7`.
+- OKRs: `OKR-6`, `OKR-7`.
 
 ## Code Map
 
