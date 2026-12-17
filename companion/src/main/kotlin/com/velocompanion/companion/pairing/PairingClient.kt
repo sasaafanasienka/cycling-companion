@@ -65,6 +65,12 @@ class PairingClient(
     private val events: LinkEventLog = LinkEventLog(),
     /** Journal hook: one completed `time_sync` exchange for the OKR-4 offset. */
     private val onTimeSyncSample: (TimeSyncSample) -> Unit = {},
+    /**
+     * Resolves the peer's stable public identity address from the system bond
+     * list (bug 16). The default returns `null`: tests and platforms without a
+     * bond list keep the recorded LE address alone.
+     */
+    private val resolveIdentityAddress: (String) -> String? = { null },
 ) {
 
     init {
@@ -244,7 +250,7 @@ class PairingClient(
         this.peer = peer
         resetIdentity()
         val record = store.load()
-        if (record != null && !record.matchesAddress(peer.address)) {
+        if (record != null && !peerMatchesRecord(record, peer.address)) {
             _state.value = CompanionPairingState.IdentityMismatch(peer)
             return emptyList()
         }
@@ -596,6 +602,19 @@ class PairingClient(
     }
 
     /**
+     * Does the linked address [address] belong to the pair record through the
+     * recorded addresses or through the system-bond identity resolved for it?
+     *
+     * A resolver failure degrades to the plain recorded-address check; a raw new
+     * RPA that the bond list maps to the recorded identity is the same peer.
+     */
+    private fun peerMatchesRecord(record: PairingRecord, address: String): Boolean {
+        if (record.matchesAddress(address)) return true
+        val resolved = resolveIdentityAddress(address) ?: return false
+        return record.matchesAddress(resolved)
+    }
+
+    /**
      * The identity check passed: write the record if there is none, open the gate
      * and say so (ADR-006).
      *
@@ -608,14 +627,19 @@ class PairingClient(
         step = null
         stepStartedAtMillis = null
         if (store.load() == null) {
-            // The record is written from facts: the answer of the primary and the
-            // address from the link. It is never replaced while one exists.
+            // The record is written from facts: the answer of the primary, the
+            // address from the link and the stable public identity the system
+            // bond exposes for that peer (bug 16). It is never replaced while
+            // one exists.
+            val identity = resolveIdentityAddress(current.address)
+                ?.takeIf { !it.equals(current.address, ignoreCase = true) }
             store.save(
                 PairingRecord(
                     deviceIdPrimary = value.deviceId.copyOf(),
                     deviceIdCompanion = localDeviceId.copyOf(),
                     peerAddress = current.address,
                     pairedAtMillis = nowMillis,
+                    peerIdentityAddress = identity,
                 ),
             )
         }

@@ -112,6 +112,17 @@ class BleCompanionTransport(
      */
     private val expectedPeerAddress: () -> String?,
     /**
+     * The peer's stable identity address from the pair record (bug 16), when
+     * the system bond exposed one. The scan accepts either recorded address:
+     * the RPA may rotate, the identity stays.
+     */
+    private val expectedPeerIdentityAddress: () -> String? = { null },
+    /**
+     * Resolves a scanned LE address to the peer's stable identity from the
+     * system bond (bug 16); `null` when no such bond fact exists.
+     */
+    private val resolvePeerIdentity: (String) -> String? = { null },
+    /**
      * The app's own `deviceId`, written into `ANNOUNCE`: the fact `primary`
      * checks against its pair record. Not a secret and not a key (ADR-006).
      */
@@ -254,7 +265,11 @@ class BleCompanionTransport(
         // throttled retry would look like a running search all over again.
         scanThrottle.startRefusal(now)?.let { return it }
         scanThrottle.record(now)
-        selector = PeerSelector(expectedPeerAddress())
+        selector = PeerSelector(
+            expectedAddress = expectedPeerAddress(),
+            expectedIdentityAddress = expectedPeerIdentityAddress(),
+            resolveAddress = resolvePeerIdentity,
+        )
         // Никакого `setDeviceAddress`: поиск идёт по service UUID, адрес — только
         // проверка идентичности (PeerSelector, INV-20).
         selector.onScanStarted(now)

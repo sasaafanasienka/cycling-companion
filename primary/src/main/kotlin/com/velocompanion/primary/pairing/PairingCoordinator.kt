@@ -61,6 +61,12 @@ class PairingCoordinator(
     private val hellos: HelloRateLimiter = HelloRateLimiter(),
     /** The link journal the screen lists and copies (INV-5). */
     private val events: LinkEventLog = LinkEventLog(),
+    /**
+     * Resolves the peer's stable public identity address from the system bond
+     * list (bug 16). The default returns `null`: tests and platforms without a
+     * bond list keep the recorded LE address alone.
+     */
+    private val resolveIdentityAddress: (String) -> String? = { null },
 ) {
 
     init {
@@ -273,7 +279,7 @@ class PairingCoordinator(
         peerBonded = bonded
         resetIdentity()
         val record = store.load()
-        if (record != null && !record.matchesAddress(peer.address)) {
+        if (record != null && !peerMatchesRecord(record, peer.address)) {
             _state.value = PairingState.IdentityMismatch(peer)
             return emptyList()
         }
@@ -571,6 +577,16 @@ class PairingCoordinator(
     }
 
     /**
+     * Does the linked address [address] belong to the pair record through the
+     * recorded addresses or through the system-bond identity resolved for it?
+     */
+    private fun peerMatchesRecord(record: PairingRecord, address: String): Boolean {
+        if (record.matchesAddress(address)) return true
+        val resolved = resolveIdentityAddress(address) ?: return false
+        return record.matchesAddress(resolved)
+    }
+
+    /**
      * Compute the answer for [address] from the last announcement and the record.
      *
      * A record is created only here and only from a bonded peer: the same rule the
@@ -583,10 +599,17 @@ class PairingCoordinator(
             return identityValue()
         }
         val record = store.load()
+        val resolved = resolveIdentityAddress(address)
+        val effectiveAddress = when {
+            record == null -> address
+            record.matchesAddress(address) -> address
+            resolved != null && record.matchesAddress(resolved) -> resolved
+            else -> address
+        }
         val status = statusForAnnouncement(
             announcement = announcement,
             record = record,
-            address = address,
+            address = effectiveAddress,
             bonded = peerBonded,
         )
         if (status == IdentityStatus.OK && record == null && peerBonded) {
@@ -596,6 +619,7 @@ class PairingCoordinator(
                     deviceIdCompanion = announcement.deviceId.copyOf(),
                     peerAddress = address,
                     pairedAtMillis = nowMillis,
+                    peerIdentityAddress = resolved?.takeIf { !it.equals(address, ignoreCase = true) },
                 ),
             )
         }

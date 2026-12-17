@@ -40,6 +40,7 @@ import com.velocompanion.primary.platform.AndroidBatterySource
 import com.velocompanion.primary.platform.AndroidLocationSource
 import com.velocompanion.primary.platform.AndroidNotificationListenerAccess
 import com.velocompanion.primary.platform.AndroidPairingRecordStore
+import com.velocompanion.primary.platform.AndroidPeerIdentityResolver
 import com.velocompanion.primary.platform.AndroidPermissionGateway
 import com.velocompanion.primary.platform.AndroidPlatformCapabilities
 import com.velocompanion.primary.platform.AndroidWakeLockGateway
@@ -104,6 +105,7 @@ class PrimaryPairingGraph(context: Context) {
     private val permissions = AndroidPermissionGateway(appContext, capabilities)
     private val bluetooth = AndroidBluetoothStatusSource(appContext)
     private val store = AndroidPairingRecordStore(appContext)
+    private val identityResolver = AndroidPeerIdentityResolver(appContext)
     private val listenerAccess: NotificationListenerAccess = AndroidNotificationListenerAccess(appContext)
     private val notificationSettingsRepository = NotificationSettingsRepository(
         SharedPreferencesNotificationSettingsStore(
@@ -146,6 +148,7 @@ class PrimaryPairingGraph(context: Context) {
         localDeviceId = localDeviceId,
         store = store,
         events = events,
+        resolveIdentityAddress = { address -> identityResolver.resolve(address) },
     )
 
     private val locationSource = AndroidLocationSource(appContext)
@@ -253,6 +256,18 @@ class PrimaryPairingGraph(context: Context) {
     private var foregroundListener: ((Boolean) -> Unit)? = null
     private var bluetoothReceiverRegistered: Boolean = false
 
+    /** A confirmed identity triggers one best-effort legacy-record migration (bug 16). */
+    private var wasIdentityConfirmed: Boolean = false
+
+    /** Stable identity address of the paired peer, persisted once the bond list knows it (bug 16). */
+    private fun migratePeerIdentity() {
+        val record = store.load() ?: return
+        if (record.peerIdentityAddress != null) return
+        val identity = identityResolver.resolve(record.peerAddress) ?: return
+        if (identity.equals(record.peerAddress, ignoreCase = true)) return
+        store.save(record.withIdentityAddress(identity))
+    }
+
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
@@ -309,7 +324,7 @@ class PrimaryPairingGraph(context: Context) {
      * A stale address here is exactly what the rider needs to see when the bars
      * never appear: it explains why the phone on the bars cannot recognise us.
      */
-    fun recordedAddress(): String? = store.load()?.peerAddress
+    fun recordedAddress(): String? = store.load()?.autoConnectAddress
 
     /**
      * Check the platform and prepare the sender; called from the Activity.
@@ -340,6 +355,8 @@ class PrimaryPairingGraph(context: Context) {
         }
         // With a recorded pair there is nothing to wait for: HID-like
         // auto-connect starts the moment the app process is alive (R51).
+        wasIdentityConfirmed = false
+        migratePeerIdentity()
         autoAdvertise = coordinator.pairRecord() != null
         if (autoAdvertise) maybeOpenLink()
     }
@@ -347,6 +364,7 @@ class PrimaryPairingGraph(context: Context) {
     /** Re-read the platform after returning from a settings screen. */
     fun refresh() {
         refreshPlatformStatus()
+        migratePeerIdentity()
         if (autoAdvertise || searchOpen) maybeOpenLink()
     }
 
@@ -768,6 +786,7 @@ class PrimaryPairingGraph(context: Context) {
                             // The session stays alive while the link is gone;
                             // a restored link is a new stream target and gets
                             // the immediate duplicate with the same id.
+                            wasIdentityConfirmed = false
                             rideSession.onLinkLost()
                             coordinator.onPeerDisconnected(clock.nowMillis())
                             // A refused advertise counts as an attempt, or
@@ -837,6 +856,10 @@ class PrimaryPairingGraph(context: Context) {
                 // own bond state as the fallback before the identity clock runs.
                 linkSlot.link?.refreshBond()
                 coordinator.onTick(now)
+                if (coordinator.isIdentityConfirmed && !wasIdentityConfirmed) {
+                    wasIdentityConfirmed = true
+                    migratePeerIdentity()
+                }
                 // The link may go live before the verdict. The session hello is
                 // due once both are true, and the identity clock is where a
                 // late verdict is noticed without another link event.

@@ -70,6 +70,24 @@ class PeerSelectorTest {
     }
 
     @Test
+    fun `a changed peer RPA resolves through the recorded identity address at once`() {
+        val selector = PeerSelector(
+            expectedAddress = "54:77:E2:22:B6:21",
+            expectedIdentityAddress = "E4:84:D3:F2:A6:35",
+        )
+        selector.onScanStarted(nowMillis = 0L)
+
+        assertTrue(selector.accepts("E4:84:D3:F2:A6:35"), "identity из записи пары принят сразу")
+        assertEquals(
+            "E4:84:D3:F2:A6:35",
+            selector.choose("E4:84:D3:F2:A6:35", nowMillis = 0L),
+        )
+        assertTrue(selector.accepts("e4:84:d3:f2:a6:35"))
+        assertTrue(selector.accepts("54:77:E2:22:B6:21"), "старый bonded RPA тоже остаётся адресом записи")
+        assertFalse(selector.accepts("AA:BB:CC:DD:EE:99"), "чужой адрес остаётся чужим")
+    }
+
+    @Test
     fun `a result without an address and a foreign candidate before the start are not taken`() {
         val selector = PeerSelector("AA:BB:CC:DD:EE:01")
 

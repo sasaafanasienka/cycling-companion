@@ -2,6 +2,7 @@ package com.velocompanion.companion.platform
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -12,9 +13,12 @@ import android.os.SystemClock
 import android.view.Window
 import android.view.WindowManager
 import androidx.core.content.edit
+import com.velocompanion.companion.pairing.BondedPeer
+import com.velocompanion.companion.pairing.BondedTransport
 import com.velocompanion.companion.pairing.PairingRecord
 import com.velocompanion.companion.pairing.PairingRecordStore
 import com.velocompanion.companion.pairing.PeerBond
+import com.velocompanion.companion.pairing.identityAddressFor
 import com.velocompanion.companion.ride.RideAccess
 import com.velocompanion.companion.ride.RideAccessSnapshot
 import com.velocompanion.companion.ride.RideAccessSource
@@ -273,11 +277,12 @@ class DeviceIdentity(context: Context) {
 /**
  * Pair record on plain preferences — no keys, because there are none (ADR-006).
  *
- * Stored: both `deviceId`s, the primary's BLE identity address, the pairing time
- * and the schema version of the record itself. A record written by the retired
- * PIN ceremony has another schema and does not decode into
- * [PairingRecord.SCHEMA_VERSION]; it reads as "not paired", which is exactly what
- * the rider has to do after the upgrade.
+ * Stored: both `deviceId`s, the LE address from the link (`peer_address`), the
+ * optional stable public identity address resolved from the system bond
+ * (`peer_identity_address`, bug 16), the pairing time and the schema version of
+ * the record itself. A record written by the retired PIN ceremony has schema 1
+ * and reads as "not paired". Schema 2 records from 0.6.0 still load and migrate
+ * in memory; their identity is resolved from the system bond when available.
  */
 class AndroidPairingRecordStore internal constructor(
     private val prefs: android.content.SharedPreferences,
@@ -286,10 +291,12 @@ class AndroidPairingRecordStore internal constructor(
     constructor(context: Context) : this(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
 
     override fun load(): PairingRecord? {
-        if (prefs.getInt(KEY_SCHEMA, 0) != PairingRecord.SCHEMA_VERSION) return null
+        val schema = prefs.getInt(KEY_SCHEMA, 0)
+        if (schema !in PairingRecord.OLDEST_READABLE_SCHEMA..PairingRecord.SCHEMA_VERSION) return null
         val primary = prefs.getString(KEY_DEVICE_PRIMARY, null) ?: return null
         val companion = prefs.getString(KEY_DEVICE_COMPANION, null) ?: return null
         val address = prefs.getString(KEY_PEER_ADDRESS, null) ?: return null
+        val identity = prefs.getString(KEY_PEER_IDENTITY_ADDRESS, null)?.takeIf { it.isNotBlank() }
         return try {
             val primaryId = java.util.Base64.getDecoder().decode(primary)
             val companionId = java.util.Base64.getDecoder().decode(companion)
@@ -303,7 +310,8 @@ class AndroidPairingRecordStore internal constructor(
                 deviceIdCompanion = companionId,
                 peerAddress = address,
                 pairedAtMillis = prefs.getLong(KEY_PAIRED_AT, 0L),
-                schemaVersion = prefs.getInt(KEY_SCHEMA, PairingRecord.SCHEMA_VERSION),
+                schemaVersion = PairingRecord.SCHEMA_VERSION,
+                peerIdentityAddress = identity,
             )
         } catch (malformed: IllegalArgumentException) {
             null
@@ -315,6 +323,12 @@ class AndroidPairingRecordStore internal constructor(
             putString(KEY_DEVICE_PRIMARY, java.util.Base64.getEncoder().encodeToString(record.deviceIdPrimary))
             putString(KEY_DEVICE_COMPANION, java.util.Base64.getEncoder().encodeToString(record.deviceIdCompanion))
             putString(KEY_PEER_ADDRESS, record.peerAddress)
+            val identity = record.peerIdentityAddress?.takeIf { it.isNotBlank() }
+            if (identity != null) {
+                putString(KEY_PEER_IDENTITY_ADDRESS, identity)
+            } else {
+                remove(KEY_PEER_IDENTITY_ADDRESS)
+            }
             putLong(KEY_PAIRED_AT, record.pairedAtMillis)
             putInt(KEY_SCHEMA, record.schemaVersion)
         }
@@ -329,7 +343,49 @@ class AndroidPairingRecordStore internal constructor(
         const val KEY_DEVICE_PRIMARY: String = "device_id_primary"
         const val KEY_DEVICE_COMPANION: String = "device_id_companion"
         const val KEY_PEER_ADDRESS: String = "peer_address"
+        const val KEY_PEER_IDENTITY_ADDRESS: String = "peer_identity_address"
         const val KEY_PAIRED_AT: String = "paired_at"
         const val KEY_SCHEMA: String = "schema_version"
     }
+}
+
+/**
+ * Resolves the paired peer's stable public identity address from the system
+ * bond list (bug 16).
+ *
+ * The LE address a GATT link reports before the bond is an RPA; the system bond
+ * list carries the phone's Classic/public identity record (same system device
+ * name, distinct address) beside the LE record. [identityAddressFor] picks that
+ * unique identity; missing permission, a disabled adapter or a malformed
+ * address degrade to `null` and the caller keeps the recorded LE address
+ * (INV-5). Only public `BluetoothAdapter`/`BluetoothDevice` facts are read.
+ */
+@SuppressLint("MissingPermission")
+class AndroidPeerIdentityResolver(context: Context) {
+
+    private val appContext: Context = context.applicationContext
+
+    fun resolve(linkAddress: String): String? {
+        if (linkAddress.isBlank()) return null
+        val adapter = appContext.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
+        if (!adapter.isEnabled) return null
+        val link = runCatching { adapter.getRemoteDevice(linkAddress) }.getOrNull() ?: return null
+        val linkName = deviceName(link)
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty().map { device ->
+            BondedPeer(
+                address = device.address,
+                name = deviceName(device).orEmpty(),
+                transport = when (device.type) {
+                    BluetoothDevice.DEVICE_TYPE_CLASSIC -> BondedTransport.BR_EDR
+                    BluetoothDevice.DEVICE_TYPE_LE -> BondedTransport.LE
+                    BluetoothDevice.DEVICE_TYPE_DUAL -> BondedTransport.DUAL
+                    else -> BondedTransport.UNKNOWN
+                },
+            )
+        }
+        return identityAddressFor(linkAddress, linkName, bonded)
+    }
+
+    private fun deviceName(device: BluetoothDevice): String? =
+        runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
 }

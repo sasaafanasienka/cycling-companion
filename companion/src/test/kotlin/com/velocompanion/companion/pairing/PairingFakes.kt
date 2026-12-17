@@ -108,6 +108,7 @@ internal class PairingClientFixture(
     limits: PairingLimits = PairingLimits(),
     hellos: HelloRateLimiter = HelloRateLimiter(),
     val events: LinkEventLog = LinkEventLog(),
+    resolveIdentityAddress: (String) -> String? = { null },
 ) {
 
     val client = PairingClient(
@@ -116,6 +117,7 @@ internal class PairingClientFixture(
         limits = limits,
         hellos = hellos,
         events = events,
+        resolveIdentityAddress = resolveIdentityAddress,
     )
 
     /** The rider tapped Connect. */
