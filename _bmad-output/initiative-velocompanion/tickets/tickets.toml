@@ -20,6 +20,7 @@ okrs = ["OKR-2", "OKR-3", "OKR-4"]
 # 2026-12-16: E02 epic gate to E01 removed — all original E01 stories are built; their open stand checks do not block E02.
 
 
+# 2026-12-17: E04 epic gate to E01/E02 removed — both epics are done and the four E04 stories carry their own order; open E01/E02 stand checks do not block E04. E01 s06 deferred the notification listener, the onboarding row and the re-read to E04 (decision 2026-12-13); E04 owns special access itself.
 [[epic]]
 id = 4
 slug = "epic-e04-notification-zone"
@@ -27,10 +28,6 @@ title = "Notification zone"
 description = "Уведомление, пришедшее на `primary`, появляется в единственной центральной сцене `companion` на 3 с, пропущенный звонок держится 8 с и оставляет чип «!» в статус-строке, а фильтр «только звонки» задаётся только на `primary`."
 covers = ["E04", "CAP-5", "INIT-03", "R16", "R18", "R32"]
 okrs = ["OKR-6", "OKR-7"]
-after = [
-  { epic = 1, needs = "онбординг special access к уведомлениям и канал кадров" },
-  { epic = 2, needs = "центральная сцена и полоса карты 30% на экране поездки" },
-]
 
 [[epic]]
 id = 5
