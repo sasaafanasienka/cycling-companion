@@ -258,6 +258,63 @@ class CompanionJournal(
         )
     }
 
+    /**
+     * A card of the center stage reached full opacity (E04-REQ-122, 127).
+     *
+     * Ride-scoped only: no adopted session id, no line. [kind] is the fixed
+     * wire-event token `posted` (ordinary notification card), `call` or
+     * `missed_call`; [shownAtMillis] is the companion monotonic moment (also
+     * the line's `mono`). No sender, text or other content is passed here.
+     */
+    @Synchronized
+    fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long = clock.nowMillis()) {
+        val id = currentSessionId ?: return
+        if (kind !in NotificationJournalTokens.KINDS) return
+        if (notifId !in 0..0xFFFF || shownAtMillis < 0L) return
+        journal.record(
+            session = id,
+            event = JournalEvent.NOTIFICATION_SHOWN,
+            metrics = listOf(
+                JournalMetric("kind", kind),
+                JournalMetric("notifId", notifId.toString()),
+                JournalMetric("shownAt", shownAtMillis.toString()),
+            ),
+            monoMillis = shownAtMillis,
+        )
+    }
+
+    /**
+     * A card that had reached full opacity hid (E04-REQ-123, 127).
+     *
+     * Ride-scoped only. [reason] is one of the fixed tokens `timer`, `swipe`,
+     * `removed` or `preempted`; [shownAtMillis] is the last shown moment of
+     * that visibility episode and [hiddenAtMillis] is the hide moment (also
+     * the line's `mono`). No notification content can enter this line.
+     */
+    @Synchronized
+    fun onNotificationHidden(
+        notifId: Int,
+        shownAtMillis: Long,
+        hiddenAtMillis: Long = clock.nowMillis(),
+        reason: String,
+    ) {
+        val id = currentSessionId ?: return
+        if (notifId !in 0..0xFFFF) return
+        if (reason !in NotificationJournalTokens.HIDDEN_REASONS) return
+        if (shownAtMillis < 0L || hiddenAtMillis < shownAtMillis) return
+        journal.record(
+            session = id,
+            event = JournalEvent.NOTIFICATION_HIDDEN,
+            metrics = listOf(
+                JournalMetric("notifId", notifId.toString()),
+                JournalMetric("shownAt", shownAtMillis.toString()),
+                JournalMetric("hiddenAt", hiddenAtMillis.toString()),
+                JournalMetric("reason", reason),
+            ),
+            monoMillis = hiddenAtMillis,
+        )
+    }
+
     private fun sinceStart(monoMillis: Long): List<JournalMetric> {
         val start = sessionOpenedMono ?: return emptyList()
         return listOf(JournalMetric("sinceStart", (monoMillis - start).coerceAtLeast(0L).toString()))

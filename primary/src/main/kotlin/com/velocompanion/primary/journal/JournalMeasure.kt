@@ -46,10 +46,39 @@ data class Okr4Result(
     val passableLimitMillis: Long,
 )
 
+/** OKR-6: nearest-rank p95 of the notification appearance-to-show gap. */
+data class Okr6Result(
+    val gapsMillis: List<Long>,
+    val p95Millis: Long?,
+    val samples: Int,
+    val missingPosted: List<String>,
+    val missingShown: List<String>,
+    val missingOffsetSessions: List<String>,
+    val passable: Boolean,
+    val passableLimitMillis: Long,
+    val goodLimitMillis: Long,
+    val excellentLimitMillis: Long,
+)
+
+/** OKR-7: share of rides with at least one command from the bars. */
+data class Okr7Result(
+    val rides: Int,
+    val ridesWithBarCommand: Int,
+    val sharePercent: Double,
+    val passable: Boolean,
+    val good: Boolean,
+    val excellent: Boolean,
+    val passablePercent: Double,
+    val goodPercent: Double,
+    val excellentPercent: Double,
+)
+
 data class JournalMeasurement(
     val merged: MergedJournal,
     val okr1: Okr1Result,
     val okr4: Okr4Result,
+    val okr6: Okr6Result,
+    val okr7: Okr7Result,
 )
 
 /**
@@ -67,6 +96,12 @@ object JournalMeasure {
     const val REQUIRED_SAMPLES: Int = 20
     const val GOOD_LIMIT_MILLIS: Long = 4_000L
     const val PASSABLE_LIMIT_MILLIS: Long = 8_000L
+    const val OKR6_LIMIT_MILLIS: Long = 3_000L
+    const val OKR6_GOOD_MILLIS: Long = 2_000L
+    const val OKR6_EXCELLENT_MILLIS: Long = 1_000L
+    const val OKR7_PASSABLE_PERCENT: Double = 30.0
+    const val OKR7_GOOD_PERCENT: Double = 50.0
+    const val OKR7_EXCELLENT_PERCENT: Double = 70.0
 
     fun measure(primaryText: String, companionText: String): JournalMeasurement {
         val merged = merge(primaryText, companionText)
@@ -74,6 +109,8 @@ object JournalMeasure {
             merged = merged,
             okr1 = okr1(merged),
             okr4 = okr4(merged),
+            okr6 = okr6(merged),
+            okr7 = okr7(merged),
         )
     }
 
@@ -189,6 +226,127 @@ object JournalMeasure {
             goodLimitMillis = GOOD_LIMIT_MILLIS,
             passableLimitMillis = PASSABLE_LIMIT_MILLIS,
         )
+    }
+
+    private data class Okr6Key(val session: String, val kind: String, val notifId: Int)
+
+    /**
+     * OKR-6: p95 of `(shownAt + offset) - postedAt` merged by session, notifId
+     * and kind (E04-REQ-124, 132).
+     *
+     * For each `(session, kind, notifId)` the earliest primary `postedAt` and
+     * the earliest companion `shownAt` are used, so repeated call updates or a
+     * re-show after preemption do not multiply samples. The companion time is
+     * converted with the session's lowest-RTT `time_sync` offset. Missing
+     * posted/shown/offset entries are reported, never invented. The JVM
+     * fixture proves the arithmetic; the real G6 sample needs two phones.
+     */
+    fun okr6(merged: MergedJournal): Okr6Result {
+        val posted = mutableMapOf<Okr6Key, Long>()
+        val shown = mutableMapOf<Okr6Key, Long>()
+        merged.sessions.values.forEach { session ->
+            session.events.forEach eventLoop@{ event ->
+                when {
+                    event.device == JournalDevice.PRIMARY.wire &&
+                        event.event == JournalEvent.NOTIFICATION_POSTED.wire -> {
+                        val kind = event.metrics["kind"] ?: return@eventLoop
+                        val notifId = event.metrics["notifId"]?.toIntOrNull() ?: return@eventLoop
+                        val at = event.metrics["postedAt"]?.toLongOrNull() ?: return@eventLoop
+                        val key = Okr6Key(session.session, kind, notifId)
+                        val current = posted[key]
+                        if (current == null || at < current) posted[key] = at
+                    }
+
+                    event.device == JournalDevice.COMPANION.wire &&
+                        event.event == JournalEvent.NOTIFICATION_SHOWN.wire -> {
+                        val kind = event.metrics["kind"] ?: return@eventLoop
+                        val notifId = event.metrics["notifId"]?.toIntOrNull() ?: return@eventLoop
+                        val at = event.metrics["shownAt"]?.toLongOrNull() ?: return@eventLoop
+                        val key = Okr6Key(session.session, kind, notifId)
+                        val current = shown[key]
+                        if (current == null || at < current) shown[key] = at
+                    }
+                }
+            }
+        }
+        val keys = (posted.keys + shown.keys)
+            .sortedWith(compareBy({ it.session }, { it.kind }, { it.notifId }))
+        val gaps = mutableListOf<Long>()
+        val missingPosted = mutableListOf<String>()
+        val missingShown = mutableListOf<String>()
+        val missingOffset = sortedSetOf<String>()
+        keys.forEach { key ->
+            val label = "${key.session}:${key.kind}:${key.notifId}"
+            val postedAt = posted[key]
+            val shownAt = shown[key]
+            if (postedAt == null) {
+                missingPosted += label
+                return@forEach
+            }
+            if (shownAt == null) {
+                missingShown += label
+                return@forEach
+            }
+            val offset = merged.offsets[key.session]?.offsetMillis
+            if (offset == null) {
+                missingOffset += key.session
+                return@forEach
+            }
+            gaps += (shownAt + offset) - postedAt
+        }
+        val sorted = gaps.sorted()
+        val p95 = nearestRankP95(sorted)
+        return Okr6Result(
+            gapsMillis = sorted,
+            p95Millis = p95,
+            samples = sorted.size,
+            missingPosted = missingPosted,
+            missingShown = missingShown,
+            missingOffsetSessions = missingOffset.toList(),
+            passable = sorted.isNotEmpty() && p95 != null && p95 <= OKR6_LIMIT_MILLIS,
+            passableLimitMillis = OKR6_LIMIT_MILLIS,
+            goodLimitMillis = OKR6_GOOD_MILLIS,
+            excellentLimitMillis = OKR6_EXCELLENT_MILLIS,
+        )
+    }
+
+    /**
+     * OKR-7: share of rides (a session with a primary `session_start`) that
+     * have at least one companion `tap` line (E04-REQ-125..126).
+     *
+     * The bar-command writer is E05; until it exists there are no `tap` lines
+     * and this is 0/not measured. The pilot itself (5–8 riders, 4 weeks) is a
+     * stand procedure, not something a fixture can prove.
+     */
+    fun okr7(merged: MergedJournal): Okr7Result {
+        val rides = rideSessions(merged)
+        var withBarCommand = 0
+        rides.forEach { session ->
+            val hasTap = merged.sessions[session]?.events?.any {
+                it.device == JournalDevice.COMPANION.wire && it.event == JournalEvent.TAP.wire
+            } == true
+            if (hasTap) withBarCommand++
+        }
+        val share = if (rides.isEmpty()) 0.0 else {
+            withBarCommand.toDouble() / rides.size.toDouble() * 100.0
+        }
+        return Okr7Result(
+            rides = rides.size,
+            ridesWithBarCommand = withBarCommand,
+            sharePercent = share,
+            passable = rides.isNotEmpty() && share >= OKR7_PASSABLE_PERCENT,
+            good = rides.isNotEmpty() && share >= OKR7_GOOD_PERCENT,
+            excellent = rides.isNotEmpty() && share >= OKR7_EXCELLENT_PERCENT,
+            passablePercent = OKR7_PASSABLE_PERCENT,
+            goodPercent = OKR7_GOOD_PERCENT,
+            excellentPercent = OKR7_EXCELLENT_PERCENT,
+        )
+    }
+
+    private fun nearestRankP95(sorted: List<Long>): Long? {
+        if (sorted.isEmpty()) return null
+        val rank = (95 * sorted.size + 99) / 100 // nearest-rank ceil(0.95 * n), 1-based
+        return sorted[rank - 1]
     }
 
     private fun rideSessions(merged: MergedJournal): List<String> =

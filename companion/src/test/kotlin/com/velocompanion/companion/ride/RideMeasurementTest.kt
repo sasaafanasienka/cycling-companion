@@ -46,6 +46,10 @@ class RideMeasurementTest {
         val stages = mutableListOf<Stage>()
         val settings = mutableListOf<Pair<String, String>>()
         val overlaps = mutableListOf<Triple<Int, Int, Int>>()
+        val shown = mutableListOf<Triple<String, Int, Long>>()
+        val hidden = mutableListOf<Hidden>()
+
+        data class Hidden(val notifId: Int, val shownAt: Long, val hiddenAt: Long, val reason: String)
 
         override fun onDraw(frame: TelemetryFrame, appliedAtMillis: Long, drawAtMillis: Long) {
             draws += Draw(frame, appliedAtMillis, drawAtMillis)
@@ -61,6 +65,19 @@ class RideMeasurementTest {
 
         override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
             overlaps += Triple(cardBottomDp, navTopDp, bandHeightDp)
+        }
+
+        override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {
+            shown += Triple(kind, notifId, shownAtMillis)
+        }
+
+        override fun onNotificationHidden(
+            notifId: Int,
+            shownAtMillis: Long,
+            hiddenAtMillis: Long,
+            reason: String,
+        ) {
+            hidden += Hidden(notifId, shownAtMillis, hiddenAtMillis, reason)
         }
     }
 
@@ -95,6 +112,19 @@ class RideMeasurementTest {
 
         override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
             journal.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
+        }
+
+        override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {
+            journal.onNotificationShown(kind, notifId, shownAtMillis)
+        }
+
+        override fun onNotificationHidden(
+            notifId: Int,
+            shownAtMillis: Long,
+            hiddenAtMillis: Long,
+            reason: String,
+        ) {
+            journal.onNotificationHidden(notifId, shownAtMillis, hiddenAtMillis, reason)
         }
     }
 

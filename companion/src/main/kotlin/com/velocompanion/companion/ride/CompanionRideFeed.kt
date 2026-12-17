@@ -132,6 +132,19 @@ class CompanionRideFeed : RideFrameSource {
         override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
             journal?.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
         }
+
+        override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {
+            journal?.onNotificationShown(kind, notifId, shownAtMillis)
+        }
+
+        override fun onNotificationHidden(
+            notifId: Int,
+            shownAtMillis: Long,
+            hiddenAtMillis: Long,
+            reason: String,
+        ) {
+            journal?.onNotificationHidden(notifId, shownAtMillis, hiddenAtMillis, reason)
+        }
     }
 
     /** Attach the journal writer; `null` detaches it (tests and graph teardown). */

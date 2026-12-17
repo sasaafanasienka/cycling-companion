@@ -119,6 +119,31 @@ class PrimaryJournal(
         )
     }
 
+    /**
+     * One accepted notification frame handed to the wire (E04-REQ-121, 127).
+     *
+     * Ride-scoped only: no open ride session, no line. [kind] is the wire event
+     * token `posted`, `call` or `missed_call`; `postedAt` is the primary
+     * monotonic moment of appearance (the line's `mono`). Only fixed metadata
+     * enters the line: no sender, text, package or contact name.
+     */
+    @Synchronized
+    fun onNotificationPosted(kind: String, notifId: Int, monoMillis: Long = clock.nowMillis()) {
+        val id = currentSessionId ?: return
+        if (kind !in NotificationJournalTokens.KINDS) return
+        if (notifId !in 0..0xFFFF || monoMillis < 0L) return
+        journal.record(
+            session = id,
+            event = JournalEvent.NOTIFICATION_POSTED,
+            metrics = listOf(
+                JournalMetric("kind", kind),
+                JournalMetric("notifId", notifId.toString()),
+                JournalMetric("postedAt", monoMillis.toString()),
+            ),
+            monoMillis = monoMillis,
+        )
+    }
+
     private fun sinceStart(monoMillis: Long): List<JournalMetric> {
         val start = sessionStartMono ?: return emptyList()
         return listOf(JournalMetric("sinceStart", (monoMillis - start).coerceAtLeast(0L).toString()))

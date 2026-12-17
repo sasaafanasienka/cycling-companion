@@ -37,6 +37,27 @@ enum class JournalEvent(val wire: String) {
     STAGE("stage"),
     SETTINGS("settings"),
     OVERLAP("overlap"),
+    NOTIFICATION_POSTED("notification_posted"),
+    NOTIFICATION_SHOWN("notification_shown"),
+    NOTIFICATION_HIDDEN("notification_hidden"),
+}
+
+/**
+ * Fixed metadata tokens of the notification journal events (E04-REQ-121..127).
+ * Only these tokens may enter a line; any other value is rejected by the
+ * writers, so free text from a notification can never be journaled.
+ */
+object NotificationJournalTokens {
+    const val POSTED: String = "posted"
+    const val CALL: String = "call"
+    const val MISSED_CALL: String = "missed_call"
+    const val TIMER: String = "timer"
+    const val SWIPE: String = "swipe"
+    const val REMOVED: String = "removed"
+    const val PREEMPTED: String = "preempted"
+
+    val KINDS: Set<String> = setOf(POSTED, CALL, MISSED_CALL)
+    val HIDDEN_REASONS: Set<String> = setOf(TIMER, SWIPE, REMOVED, PREEMPTED)
 }
 
 /** Capture drop counters that have a journal line of their own. */
