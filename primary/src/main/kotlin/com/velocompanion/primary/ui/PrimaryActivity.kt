@@ -23,12 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,15 +43,21 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.velocompanion.primary.R
 import com.velocompanion.primary.app.PrimaryPairingGraph
 import com.velocompanion.primary.link.LinkStartFailure
+import com.velocompanion.primary.notifications.NotificationAccessState
+import com.velocompanion.primary.notifications.NotificationFilter
+import com.velocompanion.primary.notifications.NotificationsSectionCopy
+import com.velocompanion.primary.notifications.NotificationsSectionState
+import com.velocompanion.primary.notifications.notificationsSectionState
 import com.velocompanion.primary.onboarding.PermissionAskedStore
 import com.velocompanion.primary.pairing.ConnectStep
 import com.velocompanion.primary.pairing.DiagnosticPermission
@@ -97,6 +107,7 @@ class PrimaryActivity : ComponentActivity() {
     private var permissionsAsked by mutableStateOf(false)
     private var bluetoothStatus by mutableStateOf(BluetoothStatus.NO_ADAPTER)
     private var pairKnown by mutableStateOf(false)
+    private var notificationListenerEnabled by mutableStateOf(false)
 
     /** The system permission dialog — the only way to grant them (R44). */
     private val permissionLauncher: ActivityResultLauncher<Array<String>> =
@@ -130,6 +141,11 @@ class PrimaryActivity : ComponentActivity() {
                     val pairing by graph.coordinator.state.collectAsState()
                     val refusal by graph.linkRefusal.collectAsState()
                     val linkStage by graph.linkStage.collectAsState()
+                    val notificationSettings by graph.notificationSettings.collectAsState()
+                    val notifications = notificationsSectionState(
+                        listenerEnabled = notificationListenerEnabled,
+                        settings = notificationSettings,
+                    )
                     // The clock drives two things: the seconds and the empty result
                     // of the search (R47, R49), and the handshake deadline that
                     // reports a silent peer instead of "checking your phone…"
@@ -165,6 +181,11 @@ class PrimaryActivity : ComponentActivity() {
                     )
                     PairingScreen(
                         state = demo?.state ?: pairingScreen(input),
+                        notifications = notifications,
+                        onOpenListenerSettings = ::openListenerSettings,
+                        onSelectFilter = graph::setNotificationFilter,
+                        onAddFavourite = graph::addFavourite,
+                        onRemoveFavourite = graph::removeFavourite,
                         startOpen = demo?.openDiagnostics == true,
                         onAction = ::perform,
                         onExportJournal = {
@@ -195,6 +216,7 @@ class PrimaryActivity : ComponentActivity() {
         permissionsAsked = askedStore.asked()
         bluetoothStatus = graph.bluetoothStatus()
         pairKnown = graph.pairKnown()
+        notificationListenerEnabled = graph.notificationListenerEnabled()
     }
 
     private fun currentInput(): PairingScreenInput = PairingScreenInput(
@@ -284,6 +306,15 @@ class PrimaryActivity : ComponentActivity() {
         }
     }
 
+    /** Special access lives in the system list, not in a runtime dialog (E04-REQ-05..07, 11). */
+    private fun openListenerSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (missingScreen: android.content.ActivityNotFoundException) {
+            // A ROM without the screen keeps the explicit denied state on ours.
+        }
+    }
+
     private companion object {
         /** Name of the debug scenario: `am start ... --es demo checking`. */
         const val EXTRA_DEMO: String = "demo"
@@ -293,6 +324,11 @@ class PrimaryActivity : ComponentActivity() {
 @Composable
 private fun PairingScreen(
     state: PairingScreenState,
+    notifications: NotificationsSectionState,
+    onOpenListenerSettings: () -> Unit,
+    onSelectFilter: (NotificationFilter) -> Unit,
+    onAddFavourite: (String) -> Boolean,
+    onRemoveFavourite: (String) -> Unit,
     startOpen: Boolean = false,
     onAction: (PairingAction) -> Unit,
     onExportJournal: (() -> Unit)? = null,
@@ -339,6 +375,13 @@ private fun PairingScreen(
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
                 BatteryStep(state.batteryAction, onAction)
+                NotificationsSection(
+                    state = notifications,
+                    onOpenListenerSettings = onOpenListenerSettings,
+                    onSelectFilter = onSelectFilter,
+                    onAddFavourite = onAddFavourite,
+                    onRemoveFavourite = onRemoveFavourite,
+                )
             }
         }
 
@@ -724,6 +767,202 @@ private fun actionLabel(action: PairingAction): Int = when (action) {
         PairingSystemScreen.AppSettings -> R.string.action_open_app_settings
         PairingSystemScreen.EnableBluetooth -> R.string.action_enable_bluetooth
         PairingSystemScreen.BatteryOptimization -> R.string.action_open_battery_settings
+    }
+}
+
+/**
+ * The «Уведомления» section on the existing pairing/onboarding screen
+ * (E04-REQ-03..05, 08, 12..24).
+ *
+ * It is not a separate screen: the access state and its single system-settings
+ * action, the three filters and the local favourites list live here and remain
+ * reachable after onboarding completes. No runtime dialog is opened from it.
+ */
+@Composable
+private fun NotificationsSection(
+    state: NotificationsSectionState,
+    onOpenListenerSettings: () -> Unit,
+    onSelectFilter: (NotificationFilter) -> Unit,
+    onAddFavourite: (String) -> Boolean,
+    onRemoveFavourite: (String) -> Unit,
+) {
+    val colors = LocalVeloColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp)) {
+        Text(
+            text = state.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Text(
+            text = state.accessText,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (state.access is NotificationAccessState.Denied) colors.danger else colors.text,
+        )
+        state.accessReason?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+        if (state.access is NotificationAccessState.Denied) {
+            Button(
+                onClick = onOpenListenerSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                ),
+            ) {
+                Text(text = state.accessActionLabel)
+            }
+        } else {
+            OutlinedButton(
+                onClick = onOpenListenerSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp),
+                border = BorderStroke(VeloDimens.CARD_BORDER_DP.dp, colors.hairline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+            ) {
+                Text(text = state.accessActionLabel)
+            }
+        }
+
+        Text(
+            text = NotificationsSectionCopy.FILTER_LABEL,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        state.filters.forEach { filter ->
+            FilterChoiceRow(
+                filter = filter,
+                selected = filter == state.filter,
+                onSelect = onSelectFilter,
+            )
+        }
+
+        FavouritesEditor(
+            favourites = state.favourites,
+            onAddFavourite = onAddFavourite,
+            onRemoveFavourite = onRemoveFavourite,
+        )
+        state.emptyFavouritesHint?.let { hint ->
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterChoiceRow(
+    filter: NotificationFilter,
+    selected: Boolean,
+    onSelect: (NotificationFilter) -> Unit,
+) {
+    val colors = LocalVeloColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = { onSelect(filter) },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp),
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = colors.accent,
+                unselectedColor = colors.hairline,
+            ),
+        )
+        Text(
+            text = filter.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.text,
+        )
+    }
+}
+
+@Composable
+private fun FavouritesEditor(
+    favourites: List<String>,
+    onAddFavourite: (String) -> Boolean,
+    onRemoveFavourite: (String) -> Unit,
+) {
+    val colors = LocalVeloColors.current
+    var input by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp)) {
+        Text(
+            text = NotificationsSectionCopy.FAVOURITES_LABEL,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        Text(
+            text = NotificationsSectionCopy.FAVOURITES_HINT,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp),
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f),
+                label = { Text(text = NotificationsSectionCopy.FAVOURITE_INPUT_LABEL) },
+                singleLine = true,
+            )
+            Button(
+                onClick = {
+                    if (onAddFavourite(input)) input = ""
+                },
+                enabled = input.isNotBlank(),
+                modifier = Modifier.defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                    disabledContainerColor = colors.surfaceSunken,
+                    disabledContentColor = colors.textMuted,
+                ),
+            ) {
+                Text(text = NotificationsSectionCopy.ACTION_ADD_FAVOURITE)
+            }
+        }
+        favourites.forEach { entry ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_2_DP.dp),
+            ) {
+                Text(
+                    text = entry,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = { onRemoveFavourite(entry) },
+                    modifier = Modifier.defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp),
+                    border = BorderStroke(VeloDimens.CARD_BORDER_DP.dp, colors.hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+                ) {
+                    Text(text = NotificationsSectionCopy.ACTION_REMOVE_FAVOURITE)
+                }
+            }
+        }
     }
 }
 

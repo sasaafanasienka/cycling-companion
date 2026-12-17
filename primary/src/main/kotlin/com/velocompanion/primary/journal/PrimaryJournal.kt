@@ -17,6 +17,8 @@ class PrimaryJournal(
     private var sessionStartMono: Long? = null
     private val sessionDropCounts: MutableMap<String, Int> = mutableMapOf()
     private val outsideDropCounts: MutableMap<String, Int> = mutableMapOf()
+    private var sessionFilteredCount: Int = 0
+    private var outsideFilteredCount: Int = 0
 
     /** The open ride session, or `null` when no ride is open. */
     val sessionId: ULong?
@@ -29,6 +31,7 @@ class PrimaryJournal(
         currentSessionId = id
         sessionStartMono = monoMillis
         sessionDropCounts.clear()
+        sessionFilteredCount = 0
         journal.record(
             session = id,
             event = JournalEvent.SESSION_START,
@@ -87,6 +90,30 @@ class PrimaryJournal(
         journal.record(
             session = currentSessionId,
             event = event,
+            metrics = listOf(JournalMetric("count", count.toString())),
+            monoMillis = monoMillis,
+        )
+    }
+
+    /**
+     * One notification rejected by the active filter (E04-REQ-31..32, ADR-009).
+     *
+     * The line carries only the cumulative `count`: reset on `session_start`
+     * inside a ride, and counted since process start with `session=none`
+     * outside an open ride. No sender, text or filter name reaches the journal.
+     */
+    @Synchronized
+    fun onFiltered(monoMillis: Long = clock.nowMillis()) {
+        val count = if (currentSessionId != null) {
+            sessionFilteredCount += 1
+            sessionFilteredCount
+        } else {
+            outsideFilteredCount += 1
+            outsideFilteredCount
+        }
+        journal.record(
+            session = currentSessionId,
+            event = JournalEvent.FILTERED,
             metrics = listOf(JournalMetric("count", count.toString())),
             monoMillis = monoMillis,
         )

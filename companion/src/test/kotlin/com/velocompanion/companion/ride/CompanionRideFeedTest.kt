@@ -227,12 +227,34 @@ class CompanionRideFeedTest {
         assertEquals("Все приложения", RideSettingsCopy.filterLabel(feed.filterVerdict.value))
     }
 
-    private fun notification(seq: Int, verdict: Int): Frame = Frame(
+    @Test
+    fun `removed for an unknown notifId is ignored and a known removal updates the row`() = runTest {
+        val feed = CompanionRideFeed()
+
+        feed.onFrame(notification(seq = 1, event = NotificationEvent.REMOVED, notifId = 99, verdict = 3))
+        runCurrent()
+        assertNull(feed.filterVerdict.value, "E04-REQ-37: unknown removed is ignored")
+
+        feed.onFrame(notification(seq = 2, verdict = 2))
+        runCurrent()
+        assertEquals(2, feed.filterVerdict.value)
+
+        feed.onFrame(notification(seq = 3, event = NotificationEvent.REMOVED, notifId = 2, verdict = 3))
+        runCurrent()
+        assertEquals(3, feed.filterVerdict.value, "a known removed frame is the last frame")
+    }
+
+    private fun notification(
+        seq: Int,
+        verdict: Int,
+        event: Int = NotificationEvent.POSTED,
+        notifId: Int = seq,
+    ): Frame = Frame(
         seq = seq,
         payload = NotificationPayload(
-            event = NotificationEvent.POSTED,
+            event = event,
             verdict = verdict,
-            notifId = seq,
+            notifId = notifId,
             iconId = 0,
             sender = "Отправитель",
             text = "Текст",

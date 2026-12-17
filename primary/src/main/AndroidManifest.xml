@@ -23,12 +23,12 @@
       ADVERTISE и CONNECT его не принимают, и добавлять им флаг нельзя — атрибут
       относится к разрешению, а не к приложению.
 
-      Уведомления (s06): только `POST_NOTIFICATIONS` — обычное runtime-разрешение
-      с API 33 (E01-REQ-71). Слушатель уведомлений здесь НЕ объявлен (решение
-      2026-12-13): `NotificationListenerService` относится к категории
-      чувствительных доступов, из-за которой установщик отказывает в установке
-      APK из неизвестного источника, а сам конвейер уведомлений — история E04.
-      Слушатель, экран special access и строка онбординга приезжают вместе с ним.
+      Уведомления (s06 + E04 s01): только `POST_NOTIFICATIONS` — обычное runtime-разрешение
+      с API 33 (E01-REQ-71). Слушатель уведомлений возвращён в E04 решением E01 s06
+      от 2026-12-13: он объявлен с `BIND_NOTIFICATION_LISTENER_SERVICE` и
+      rider-visible меткой, потому что доступ к уведомлениям — special access,
+      а не runtime-разрешение, и системный список должен содержать реальную строку.
+      Конвейер событий и кадры приезжают в E04 s02/s03.
     -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
@@ -75,6 +75,22 @@
             android:name=".app.RideSessionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
+
+        <!--
+          Notification listener (E04-REQ-01..02, returned from E01 s06):
+          special access, not a runtime permission. The system binds this
+          service only with BIND_NOTIFICATION_LISTENER_SERVICE; the label is the
+          rider-visible row in the system access list.
+        -->
+        <service
+            android:name=".notifications.PrimaryNotificationListener"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Manual journal export only (E01-REQ-92, INV-6): app-private cache, not exported. -->
         <provider

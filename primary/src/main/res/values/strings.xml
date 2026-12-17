@@ -53,6 +53,9 @@
     <string name="action_open_app_settings">Открыть настройки приложения</string>
     <string name="action_enable_bluetooth">Включить Bluetooth</string>
 
+    <!-- Доступ к уведомлениям (E04-REQ-02, E04-REQ-11): метка слушателя в системном списке. -->
+    <string name="notification_listener_label">Velocompanion: уведомления на руле</string>
+
     <!-- Батарея (E01-REQ-87/89): шаг онбординга, только системный экран и текст. -->
     <string name="battery_title">Батарея</string>
     <string name="battery_text">Чтобы поездка не обрывалась в фоне, откройте настройки батареи и разрешите приложению работать без ограничений. На Xiaomi, Huawei и Samsung этот пункт может называться «Работа в фоне» или «Автозапуск» — приложение только показывает, где искать, и само настройки не меняет.</string>

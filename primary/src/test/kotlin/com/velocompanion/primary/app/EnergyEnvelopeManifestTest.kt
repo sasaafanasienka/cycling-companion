@@ -25,8 +25,11 @@ class EnergyEnvelopeManifestTest {
     @Test
     fun `the manifest declares exactly one ride foreground service with both types`() {
         val services = document.getElementsByTagName("service")
-        assertEquals(1, services.length, "primary runs exactly one foreground service (E01-REQ-82)")
-        val service = services.item(0) as Element
+        val foreground = (0 until services.length)
+            .map { services.item(it) as Element }
+            .filter { it.hasAttributeNS(androidNamespace, "foregroundServiceType") }
+        assertEquals(1, foreground.size, "primary runs exactly one foreground service (E01-REQ-82)")
+        val service = foreground.single()
         assertEquals(".app.RideSessionService", service.getAttributeNS(androidNamespace, "name"))
         assertEquals("false", service.getAttributeNS(androidNamespace, "exported"))
         assertEquals(
