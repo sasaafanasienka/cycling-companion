@@ -3,7 +3,7 @@ title: 'Energy envelope: two foreground services without long wakelocks'
 type: feature
 ticket: '7'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: 'd37d94a910d1c5b1eab4085a02048c91b3008b6c'
 route: full
 route_source: auto

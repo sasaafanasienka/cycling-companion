@@ -3,7 +3,7 @@ title: 'Access onboarding a rider can actually walk through'
 type: feature
 ticket: '6'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: 'b2ac9a213cd196ab9cffc42871203ac4db7dcdf1'
 route: full
 route_source: auto

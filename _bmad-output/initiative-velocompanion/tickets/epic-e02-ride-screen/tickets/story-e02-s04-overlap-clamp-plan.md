@@ -3,7 +3,7 @@ title: 'Card overlap: one limit of floor(0.27 × band) and the puck never covere
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '6a37077693e051aba5c9fbfba417e7073f2eadb2'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Session journals and the OKR-1 and OKR-4 measurement'
 type: feature
 ticket: '9'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: '150d74f11f7398c00f12b5fb34b02daf91eb4b80'
 route: full
 route_source: auto

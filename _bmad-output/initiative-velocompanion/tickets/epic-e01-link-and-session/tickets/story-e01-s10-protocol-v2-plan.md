@@ -3,7 +3,7 @@ title: 'Protocol schema v2: ten types without the pairing frames'
 type: feature
 ticket: '10'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: '4ae24990172adb6e67ab88752aa58291fcd8e76c'
 route: full
 route_source: auto

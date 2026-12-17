@@ -3,7 +3,7 @@ title: 'Companion pairing on the Android system bond'
 type: feature
 ticket: '4'
 created: '2026-12-14'
-status: built
+status: done
 baseline_revision: '754c3703b0f0de4feb4c2219bff31c769ce4baa4'
 route: full
 route_source: auto
@@ -18,6 +18,8 @@ context:
   - '_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md'
   - '_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md'
   - 'protocol/SCHEMA-v2.md'
+  - '_bmad-output/prd-velocompanion/prd-velocompanion.md'
+  - '_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md'
   - 'AGENTS.md'
 ---
 

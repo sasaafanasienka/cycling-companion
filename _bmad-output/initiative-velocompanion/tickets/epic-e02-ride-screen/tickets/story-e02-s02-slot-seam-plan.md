@@ -3,7 +3,7 @@ title: 'Center-stage seam: one resident request, the size class and the media st
 type: feature
 ticket: '2'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'ad29c1e4f39664597a460e2ab8e4c294dae4a3ba'
 route: full
 route_source: auto

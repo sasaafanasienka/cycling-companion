@@ -3,7 +3,7 @@ title: 'Energy envelope, first frame and the draw journal'
 type: feature
 ticket: '8'
 created: '2026-12-16'
-status: built
+status: done
 baseline_revision: '02bf06788b6e7b9efe39e14bd51757fe1b30cdf7'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Ride shell and stage: four bands, two speed stages and one resident'
 type: feature
 ticket: '1'
 created: '2026-12-11'
-status: in-review
+status: done
 baseline_revision: '4d2a9077bb7a08449f4f3807090968e3eb0bf629'
 route: full
 route_source: auto

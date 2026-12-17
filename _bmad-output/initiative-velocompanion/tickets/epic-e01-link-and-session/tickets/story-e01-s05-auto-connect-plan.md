@@ -3,7 +3,7 @@ title: 'Auto-connect and auto-restore after pairing'
 type: feature
 ticket: '5'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '7e1bcb8ddc2585386b57f3b1d0d7e2c05769ee18'
 route: full
 route_source: auto
@@ -18,6 +18,8 @@ context:
   - '_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md'
   - '_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md'
   - '_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md'
+  - '_bmad-output/prd-velocompanion/prd-velocompanion.md'
+  - '_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md'
   - 'AGENTS.md'
 ---
 
