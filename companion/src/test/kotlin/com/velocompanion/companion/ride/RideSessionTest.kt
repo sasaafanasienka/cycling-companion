@@ -1492,18 +1492,408 @@ class RideSessionTest {
     }
 
     @Test
-    fun `call and missed call signals are values only in s02`() = runTest {
+    fun `a call preempts the current card within 120 ms and holds until it ends`() = runTest {
         val frames = TestFrameSource()
         val session = newSession(frames)
         session.start(backgroundScope)
         runCurrent()
 
-        frames.emitNotification(call(7))
-        frames.emitNotification(missed(8))
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(call(7, "Мама"))
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Exiting)
+
+        advanceTimeBy(119)
+        runCurrent()
+        assertEquals(
+            ResidentKind.Notification,
+            session.state.value.resident.kind,
+            "the old card is still painted just before 120 ms",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind, "E04-REQ-104: preempted within 120 ms")
+        assertEquals("Мама", session.state.value.call?.sender)
+        assertEquals(SpeedStage.B, session.state.value.stage, "E02 stage follows the full-size call resident")
+
+        advanceTimeBy(10_000)
+        runCurrent()
+        val phase = session.state.value.phase
+        assertTrue(
+            phase is StagePhase.Steady && phase.resident.kind == ResidentKind.Call,
+            "E04-REQ-106: the call holds until it ends",
+        )
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind)
+    }
+
+    @Test
+    fun `the queue freezes under a call and the interrupted card returns first with a fresh three seconds`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
         runCurrent()
 
+        frames.emitNotification(posted(1, sender = "Аня"))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2, sender = "Боря"))
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        frames.emitNotification(call(7))
+        runCurrent()
+        advanceToSteadyCall(session)
+        advanceTimeBy(10_000)
+        runCurrent()
+        val held = session.state.value.phase
+        assertTrue(
+            held is StagePhase.Steady && held.resident.kind == ResidentKind.Call,
+            "E04-REQ-105, 108: the queue timer is cancelled and never auto-advances under the call",
+        )
+
+        frames.emitNotification(removed(7))
+        runCurrent()
+        advanceToSteadyNotification(session)
+        assertEquals(1, session.state.value.notification?.notifId, "E04-REQ-107: the interrupted card returns to the head")
+        assertEquals(1, session.state.value.notification?.waiting, "the second card still waits")
+
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Steady, "the returned card gets a fresh 3 s")
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Exiting, "the returned card hides after its fresh 3 s")
+        advanceToSteadyNotification(session)
+        assertEquals(2, session.state.value.notification?.notifId, "the queue continues after the returned card")
+    }
+
+    @Test
+    fun `updates of the ringing notif id refresh the caller and keep the call card`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(call(7, "Мама"))
+        runCurrent()
+        advanceToSteadyCall(session)
+        frames.emitNotification(call(7, "Мама Петровна"))
+        runCurrent()
+
+        assertEquals("Мама Петровна", session.state.value.call?.sender)
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind, "E04-REQ-106: updates do not end the call")
+    }
+
+    @Test
+    fun `a missed call shows its card for eight seconds and then becomes the chip`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        assertEquals(ResidentKind.MissedCall, session.state.value.resident.kind)
+        assertEquals("Мама", session.state.value.missedCall?.sender)
+        assertEquals(SpeedStage.B, session.state.value.stage)
+
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Steady, "E04-REQ-109: still the missed card before 8 s")
+        assertNull(session.state.value.rail.chip, "the chip appears only when the 8 s card hides")
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip, "E04-REQ-110: 8 s -> chip")
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertNull(session.state.value.missedCall)
         assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
-        assertNull(session.state.value.notification)
+        assertEquals(SpeedStage.A, session.state.value.stage)
+
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(
+            RailChip.MissedCall,
+            session.state.value.rail.chip,
+            "E04-REQ-111, 114: the chip stays until a tap or a new call",
+        )
+    }
+
+    @Test
+    fun `a missed call during a ringing call waits for the call to end and then the queue continues`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1, sender = "Аня"))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2, sender = "Боря"))
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        frames.emitNotification(call(7))
+        runCurrent()
+        advanceToSteadyCall(session)
+        frames.emitNotification(missed(8, "Мама"))
+        runCurrent()
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind, "the 900 call is not cut by a miss")
+        assertNull(session.state.value.missedCall)
+        assertNull(session.state.value.rail.chip)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind)
+
+        frames.emitNotification(removed(7))
+        runCurrent()
+        advanceToSteadyMissedCall(session, maxMillis = 5_000)
+        assertEquals("Мама", session.state.value.missedCall?.sender)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        advanceToSteadyNotification(session, maxMillis = 5_000)
+        assertEquals(1, session.state.value.notification?.notifId, "E04-REQ-107, 119: the interrupted card returns first")
+        assertEquals(1, session.state.value.notification?.waiting)
+        advanceTimeBy(3_000)
+        runCurrent()
+        advanceToSteadyNotification(session, maxMillis = 5_000)
+        assertEquals(2, session.state.value.notification?.notifId, "the queue continues after the missed card")
+    }
+
+    @Test
+    fun `a missed call with the ringing notif id ends the call and shows the missed card`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(call(7, "Мама"))
+        runCurrent()
+        advanceToSteadyCall(session)
+        frames.emitNotification(missed(7, "Мама"))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+
+        assertEquals(ResidentKind.MissedCall, session.state.value.resident.kind)
+        assertEquals("Мама", session.state.value.missedCall?.sender)
+        assertNull(session.state.value.call)
+    }
+
+    @Test
+    fun `the chip tap reopens the last missed card for eight seconds and returns to the chip`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        assertTrue(session.openLastMissedCall(), "E04-REQ-113")
+        runCurrent()
+        assertNull(session.state.value.rail.chip, "the chip is hidden while the last missed card is reopened")
+        advanceToSteadyMissedCall(session)
+        assertEquals("Мама", session.state.value.missedCall?.sender)
+
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Steady)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip, "the reopened card returns to the chip")
+    }
+
+    @Test
+    fun `a new missed call replaces the stored one and only the latest is reopened`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8, "Мама"))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        frames.emitNotification(missed(9, "Боря"))
+        runCurrent()
+        assertNull(session.state.value.rail.chip, "the new missed call hides the old chip")
+        advanceToSteadyMissedCall(session)
+        assertEquals("Боря", session.state.value.missedCall?.sender)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        assertTrue(session.openLastMissedCall())
+        advanceToSteadyMissedCall(session)
+        assertEquals("Боря", session.state.value.missedCall?.sender, "E04-REQ-115: only the last missed call is stored")
+    }
+
+    @Test
+    fun `a new missed call while the card is visible replaces it and restarts its eight seconds`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8, "Мама"))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        frames.emitNotification(missed(9, "Боря"))
+        runCurrent()
+        assertEquals("Боря", session.state.value.missedCall?.sender, "E04-REQ-116: the new missed call replaces the card")
+        assertTrue(session.state.value.phase is StagePhase.Steady)
+
+        advanceTimeBy(7_999)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Steady, "the replacement restarts the 8 s")
+        assertNull(session.state.value.rail.chip)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+    }
+
+    @Test
+    fun `a new call hides the chip and an answered call does not bring it back`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        frames.emitNotification(call(7))
+        runCurrent()
+        assertNull(session.state.value.rail.chip, "E04-REQ-116: a new call hides the missed chip")
+        advanceToSteadyCall(session)
+        assertEquals("Мама", session.state.value.call?.sender)
+        frames.emitNotification(removed(7))
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
+        assertNull(session.state.value.missedCall)
+        assertNull(session.state.value.rail.chip, "E04-REQ-114: the chip stays gone after an answered call")
+    }
+
+    @Test
+    fun `the chip does not occupy the center stage or change the speed stage`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(8_000)
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+        assertNull(session.state.value.missedCall)
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
+        assertEquals(SpeedStage.A, session.state.value.stage, "E04-REQ-117: the chip is not a stage resident")
+    }
+
+    @Test
+    fun `while values are stale the stale chip wins and the missed chip returns with the first fresh frame`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+        advanceTimeBy(8_000)
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        frames.emit(TelemetryFrame(37, 1_000.0, 60_000, 0))
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+        assertFalse(session.state.value.stale)
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertTrue(session.state.value.stale)
+        assertEquals(RailChip.Stale(3), session.state.value.rail.chip, "E04-REQ-118: stale temporarily wins")
+
+        frames.emit(TelemetryFrame(24, 1_200.0, 62_000, 0))
+        runCurrent()
+        assertFalse(session.state.value.stale)
+        assertEquals(
+            RailChip.MissedCall,
+            session.state.value.rail.chip,
+            "the missed chip returns with the first fresh frame",
+        )
+    }
+
+    @Test
+    fun `a missed call arriving over a notification returns it to the queue head after the missed card`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1, sender = "Аня"))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2, sender = "Боря"))
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session, maxMillis = 5_000)
+        assertEquals("Мама", session.state.value.missedCall?.sender)
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertEquals(RailChip.MissedCall, session.state.value.rail.chip)
+
+        advanceToSteadyNotification(session, maxMillis = 5_000)
+        assertEquals(1, session.state.value.notification?.notifId, "the interrupted notification returns first")
+        assertEquals(1, session.state.value.notification?.waiting)
+    }
+
+    @Test
+    fun `swipe does not target a missed-call resident`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(missed(8))
+        runCurrent()
+        advanceToSteadyMissedCall(session)
+
+        assertFalse(session.swipeDismissNotification(), "E04-REQ-103, 120: no swipe on a missed card")
+        assertEquals(ResidentKind.MissedCall, session.state.value.resident.kind)
     }
 
     private fun posted(
@@ -1541,20 +1931,20 @@ class RideSessionTest {
         resident = null,
     )
 
-    private fun call(id: Int): NotificationSignal.Event = NotificationSignal.Event(
+    private fun call(id: Int, sender: String = "Мама"): NotificationSignal.Event = NotificationSignal.Event(
         kind = NotificationSignalKind.Call,
         notifId = id,
         iconId = 0,
-        sender = "Мама",
+        sender = sender,
         text = "",
         resident = ResidentRequest(ResidentKind.Call, source = ResidentSource.CallPipeline),
     )
 
-    private fun missed(id: Int): NotificationSignal.Event = NotificationSignal.Event(
+    private fun missed(id: Int, sender: String = "Мама"): NotificationSignal.Event = NotificationSignal.Event(
         kind = NotificationSignalKind.MissedCall,
         notifId = id,
         iconId = 0,
-        sender = "Мама",
+        sender = sender,
         text = "",
         resident = ResidentRequest(ResidentKind.MissedCall, source = ResidentSource.NotificationPipeline),
     )
@@ -1580,6 +1970,36 @@ class RideSessionTest {
             if (phase is StagePhase.Steady && phase.resident.kind == ResidentKind.Notification) return
         }
         error("no steady notification within $maxMillis ms")
+    }
+
+    private fun TestScope.advanceToSteadyCall(
+        session: RideSession,
+        maxMillis: Long = 3_000,
+    ) {
+        var elapsed = 0L
+        while (elapsed < maxMillis) {
+            advanceTimeBy(1)
+            runCurrent()
+            elapsed += 1
+            val phase = session.state.value.phase
+            if (phase is StagePhase.Steady && phase.resident.kind == ResidentKind.Call) return
+        }
+        error("no steady call within $maxMillis ms")
+    }
+
+    private fun TestScope.advanceToSteadyMissedCall(
+        session: RideSession,
+        maxMillis: Long = 3_000,
+    ) {
+        var elapsed = 0L
+        while (elapsed < maxMillis) {
+            advanceTimeBy(1)
+            runCurrent()
+            elapsed += 1
+            val phase = session.state.value.phase
+            if (phase is StagePhase.Steady && phase.resident.kind == ResidentKind.MissedCall) return
+        }
+        error("no steady missed call within $maxMillis ms")
     }
 
     private fun TestScope.newSession(

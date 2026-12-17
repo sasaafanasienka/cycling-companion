@@ -1,5 +1,7 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.CallCardUi
+import com.velocompanion.companion.notifications.MissedCallCardUi
 import com.velocompanion.companion.notifications.NotificationCardUi
 
 /** Значение скорости: цифры или честный прочерк «нет данных» (DESIGN, `no-data`). */
@@ -90,6 +92,17 @@ data class RideUiState(
      * `RideSession` only from the allowed frame fields and the icon cache.
      */
     val notification: NotificationCardUi? = null,
+    /**
+     * The call card painted in the center stage while the call resident (900)
+     * is visible, or `null` otherwise (E04-REQ-101, 104). The card is only a
+     * statement that the primary is ringing.
+     */
+    val call: CallCardUi? = null,
+    /**
+     * The missed-call card painted in the center stage while the missed
+     * resident (800) is visible, or `null` otherwise (E04-REQ-102, 109).
+     */
+    val missedCall: MissedCallCardUi? = null,
     /** Возраст последнего применённого кадра в целых секундах для строки «Связь». */
     val frameAgeSeconds: Long? = null,
 ) {

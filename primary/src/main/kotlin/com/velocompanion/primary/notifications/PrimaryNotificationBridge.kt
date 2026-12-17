@@ -18,6 +18,7 @@ object PrimaryNotificationBridge {
             sender: String,
             text: String,
             icon: () -> ByteArray?,
+            call: CallSignalFacts,
         )
 
         fun onRemoved(key: String, packageName: String)

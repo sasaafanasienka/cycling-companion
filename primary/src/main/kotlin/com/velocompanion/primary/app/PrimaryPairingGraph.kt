@@ -26,6 +26,7 @@ import com.velocompanion.primary.pairing.PeerBond
 import com.velocompanion.primary.pairing.PeerAnnouncement
 import com.velocompanion.primary.pairing.IdentityValue
 import com.velocompanion.primary.pairing.primaryRequiredPermissions
+import com.velocompanion.primary.notifications.CallSignalFacts
 import com.velocompanion.primary.notifications.NotificationFilter
 import com.velocompanion.primary.notifications.NotificationFilterEngine
 import com.velocompanion.primary.notifications.NotificationFilterResult
@@ -200,8 +201,9 @@ class PrimaryPairingGraph(context: Context) {
             sender: String,
             text: String,
             icon: () -> ByteArray?,
+            call: CallSignalFacts,
         ) {
-            notificationPipeline.onPosted(key, packageName, sender, text, icon)
+            notificationPipeline.onPosted(key, packageName, sender, text, icon, call)
         }
 
         override fun onRemoved(key: String, packageName: String) {
