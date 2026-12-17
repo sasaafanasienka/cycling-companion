@@ -59,6 +59,10 @@ data class VeloTypography(
     val navAttribution: TextStyle,
     val mapTitle: TextStyle,
     val mapHint: TextStyle,
+    val cardSender: TextStyle,
+    val cardText: TextStyle,
+    val cardMeta: TextStyle,
+    val cardGlyph: TextStyle,
 )
 
 /** Единственный экземпляр тёмной палитры: светлого варианта в продукте нет. */
@@ -170,6 +174,32 @@ fun veloTypography(digits: FontFamily, text: FontFamily): VeloTypography = VeloT
         fontSize = VeloType.MAP_HINT_SP.sp,
         fontWeight = FontWeight(400),
         lineHeight = VeloType.MAP_HINT_LINE_SP.sp,
+    ),
+    cardSender = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CARD_SENDER_SP.sp,
+        fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
+        lineHeight = VeloType.CARD_SENDER_LINE_SP.sp,
+        letterSpacing = VeloType.CARD_SENDER_TRACKING_SP.sp,
+    ),
+    cardText = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CARD_TEXT_SP.sp,
+        fontWeight = FontWeight(500),
+        lineHeight = VeloType.CARD_TEXT_LINE_SP.sp,
+    ),
+    cardMeta = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CARD_META_SP.sp,
+        fontWeight = FontWeight(VeloType.LABEL_WEIGHT),
+        lineHeight = VeloType.CARD_META_LINE_SP.sp,
+        letterSpacing = VeloType.CARD_META_TRACKING_SP.sp,
+    ),
+    cardGlyph = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.CARD_GLYPH_SP.sp,
+        fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
+        lineHeight = VeloType.CARD_GLYPH_LINE_SP.sp,
     ),
 )
 

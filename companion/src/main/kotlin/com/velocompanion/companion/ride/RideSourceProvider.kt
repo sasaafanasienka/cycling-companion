@@ -37,6 +37,13 @@ data class RideSourceOptions(
      * `verdict` до `E04` (E02-REQ-124).
      */
     val demoFilter: Boolean = false,
+    /**
+     * Только debug вместе с [demoStream]: сценарий уведомлений для скриншотов
+     * (`burst`, `updated`, `removed`, `long`, `swipe`). В продуктовой сборке
+     * флаг не читает никто; кадры идут через реальный `:protocol` и
+     * `CompanionRideFeed`, как и в других отладочных сценариях.
+     */
+    val demoNotification: String? = null,
 )
 
 /**

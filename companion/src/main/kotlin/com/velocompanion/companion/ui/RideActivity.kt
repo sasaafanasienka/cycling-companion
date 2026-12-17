@@ -20,6 +20,7 @@ import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.AndroidRideAccessSource
 import com.velocompanion.companion.platform.AndroidRideWindow
+import com.velocompanion.companion.ride.ResidentKind
 import com.velocompanion.companion.ride.RideSettings
 import com.velocompanion.companion.ride.RideSettingsRepository
 import com.velocompanion.companion.ride.RideSourceOptions
@@ -28,6 +29,7 @@ import com.velocompanion.companion.ride.RideWindowPort
 import com.velocompanion.companion.ride.RideWindowRule
 import com.velocompanion.companion.ride.SharedPreferencesRideSettingsStore
 import com.velocompanion.companion.ride.ui.CenterCardStub
+import com.velocompanion.companion.ride.ui.NotificationCard
 import com.velocompanion.companion.ride.ui.RideScreen
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.VelocompanionTheme
@@ -62,6 +64,7 @@ class RideActivity : ComponentActivity() {
             demoStale = intent.getBooleanExtra(EXTRA_DEMO_STALE, false),
             demoEnd = intent.getBooleanExtra(EXTRA_DEMO_END, false),
             demoFilter = intent.getBooleanExtra(EXTRA_DEMO_FILTER, false),
+            demoNotification = intent.getStringExtra(EXTRA_DEMO_NOTIFICATION),
         )
         val frames = RideSourceProvider.create(options)
 
@@ -125,11 +128,20 @@ class RideActivity : ComponentActivity() {
                         actions = ride.actions,
                         onDrawn = ride::onDrawn,
                         onOverlap = ride::onOverlap,
-                        cardContent = {
-                            CenterCardStub(
-                                lines = if (longCard) LONG_CARD_LINES else 0,
-                                highContrast = state.highContrast,
-                            )
+                        cardContent = { resident ->
+                            val notification = state.notification
+                            if (resident.kind == ResidentKind.Notification && notification != null) {
+                                NotificationCard(
+                                    card = notification,
+                                    highContrast = state.highContrast,
+                                    onSwipeDismiss = ride::dismissNotificationBySwipe,
+                                )
+                            } else {
+                                CenterCardStub(
+                                    lines = if (longCard) LONG_CARD_LINES else 0,
+                                    highContrast = state.highContrast,
+                                )
+                            }
                         },
                     )
                 }
@@ -195,6 +207,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: один `notification` с `verdict = 2`. */
         const val EXTRA_DEMO_FILTER: String = "demo_filter"
+
+        /** Только debug вместе с `demo_stream`: сценарий карточки уведомления. */
+        const val EXTRA_DEMO_NOTIFICATION: String = "demo_notification"
 
         /** Только debug: держать нули до первого кадра дольше 1 с для скриншота (E02-REQ-135). */
         const val EXTRA_DEMO_ZEROS: String = "demo_zeros"

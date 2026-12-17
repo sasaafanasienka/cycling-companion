@@ -1,5 +1,8 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.NotificationCardIcon
+import com.velocompanion.companion.notifications.NotificationSignal
+import com.velocompanion.companion.notifications.NotificationSignalKind
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.companion.ui.theme.VeloTimings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1202,6 +1205,329 @@ class RideSessionTest {
         assertTrue(session.state.value.rail.fallback.enabled)
     }
 
+    @Test
+    fun `the three second timer starts at full opacity not at arrival`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceTimeBy(299)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Entering,
+            "E04-REQ-80: the card is not yet at full opacity",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        val steady = session.state.value.phase
+        assertTrue(steady is StagePhase.Steady && steady.resident.kind == ResidentKind.Notification)
+
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Steady,
+            "E04-REQ-81: still visible before 3 s from full opacity",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Exiting,
+            "the timer hides the card at 3 s from full opacity",
+        )
+    }
+
+    @Test
+    fun `a new notification waits behind the visible one and the meta counts waiting cards`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1, sender = "Аня"))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2, sender = "Боря"))
+        frames.emitNotification(posted(3, sender = "Вера"))
+        runCurrent()
+
+        val card = session.state.value.notification
+        assertNotNull(card)
+        assertEquals(1, card.notifId)
+        assertEquals(2, card.waiting, "E04-REQ-73: +N equals the waiting count")
+        assertEquals(ResidentKind.Notification, session.state.value.resident.kind)
+    }
+
+    @Test
+    fun `six waiting cards drop the oldest waiting and the next card is the third`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        (2..7).forEach { frames.emitNotification(posted(it)) }
+        runCurrent()
+        assertEquals(5, session.state.value.notification?.waiting, "E04-REQ-84")
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        advanceToSteadyNotification(session)
+        assertEquals(3, session.state.value.notification?.notifId, "E04-REQ-85: the oldest waiting was dropped")
+    }
+
+    @Test
+    fun `updated visible replaces content and restarts the timer`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        advanceTimeBy(1_000)
+        runCurrent()
+        frames.emitNotification(updated(1, text = "new"))
+        runCurrent()
+        assertEquals("new", session.state.value.notification?.text)
+
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Steady,
+            "E04-REQ-86: the old deadline does not hide the updated card",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Exiting)
+    }
+
+    @Test
+    fun `updated waiting changes the card that later shows in place`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2, text = "old"))
+        frames.emitNotification(updated(2, text = "new"))
+        runCurrent()
+        assertEquals(1, session.state.value.notification?.waiting)
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        advanceToSteadyNotification(session)
+        assertEquals(2, session.state.value.notification?.notifId)
+        assertEquals("new", session.state.value.notification?.text)
+    }
+
+    @Test
+    fun `removed visible hides at once and the next waiting card follows`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2))
+        runCurrent()
+        frames.emitNotification(removed(1))
+        runCurrent()
+
+        assertTrue(session.state.value.phase is StagePhase.Exiting, "E04-REQ-88: no 3 s wait")
+        advanceToSteadyNotification(session)
+        assertEquals(2, session.state.value.notification?.notifId)
+    }
+
+    @Test
+    fun `removed waiting is dropped without ever being shown`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2))
+        frames.emitNotification(posted(3))
+        runCurrent()
+        frames.emitNotification(removed(2))
+        runCurrent()
+        assertEquals(1, session.state.value.notification?.waiting, "E04-REQ-89")
+
+        advanceTimeBy(3_000)
+        runCurrent()
+        advanceToSteadyNotification(session)
+        assertEquals(3, session.state.value.notification?.notifId)
+    }
+
+    @Test
+    fun `swipe dismisses the local notification and shows the next waiting card`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceToSteadyNotification(session)
+        frames.emitNotification(posted(2))
+        runCurrent()
+
+        assertTrue(session.swipeDismissNotification(), "E04-REQ-90")
+        assertTrue(session.state.value.phase is StagePhase.Exiting)
+        advanceToSteadyNotification(session)
+        assertEquals(2, session.state.value.notification?.notifId, "E04-REQ-92")
+    }
+
+    @Test
+    fun `swipe does not target a call resident`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        assertTrue(
+            session.request(
+                ResidentRequest(ResidentKind.Call, source = ResidentSource.CallPipeline),
+            ),
+        )
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind)
+        assertFalse(session.swipeDismissNotification(), "E04-REQ-93")
+        assertEquals(ResidentKind.Call, session.state.value.resident.kind)
+    }
+
+    @Test
+    fun `a cached icon is used and a missing one falls back to the sender glyph or bell`() = runTest {
+        val mask = List(32) { it.toByte() }
+        val withIcon = TestFrameSource()
+        val iconSession = newSession(withIcon)
+        iconSession.start(backgroundScope)
+        runCurrent()
+        withIcon.emitNotification(iconSignal(iconId = 5, bitmap = mask))
+        withIcon.emitNotification(posted(1, sender = "Аня", iconId = 5))
+        advanceToSteadyNotification(iconSession)
+        assertEquals(
+            mask,
+            (iconSession.state.value.notification?.icon as NotificationCardIcon.Mask).bytes,
+        )
+
+        val glyphSource = TestFrameSource()
+        val glyphSession = newSession(glyphSource)
+        glyphSession.start(backgroundScope)
+        runCurrent()
+        glyphSource.emitNotification(posted(2, sender = "Боря", iconId = 0))
+        advanceToSteadyNotification(glyphSession)
+        assertEquals(
+            "Б",
+            (glyphSession.state.value.notification?.icon as NotificationCardIcon.Glyph).letter,
+        )
+
+        val bellSource = TestFrameSource()
+        val bellSession = newSession(bellSource)
+        bellSession.start(backgroundScope)
+        runCurrent()
+        bellSource.emitNotification(posted(3, sender = "", iconId = 0))
+        advanceToSteadyNotification(bellSession)
+        assertTrue(bellSession.state.value.notification?.icon is NotificationCardIcon.Bell)
+    }
+
+    @Test
+    fun `call and missed call signals are values only in s02`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(call(7))
+        frames.emitNotification(missed(8))
+        runCurrent()
+
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
+        assertNull(session.state.value.notification)
+    }
+
+    private fun posted(
+        id: Int,
+        sender: String = "Аня",
+        text: String = "Привет",
+        iconId: Int = 0,
+    ): NotificationSignal.Event = NotificationSignal.Event(
+        kind = NotificationSignalKind.Posted,
+        notifId = id,
+        iconId = iconId,
+        sender = sender,
+        text = text,
+        resident = ResidentRequest(
+            kind = ResidentKind.Notification,
+            source = ResidentSource.NotificationPipeline,
+        ),
+    )
+
+    private fun updated(
+        id: Int,
+        sender: String = "Аня",
+        text: String = "Привет",
+        iconId: Int = 0,
+    ): NotificationSignal.Event = posted(id, sender, text, iconId).copy(
+        kind = NotificationSignalKind.Updated,
+    )
+
+    private fun removed(id: Int): NotificationSignal.Event = NotificationSignal.Event(
+        kind = NotificationSignalKind.Removed,
+        notifId = id,
+        iconId = 0,
+        sender = "",
+        text = "",
+        resident = null,
+    )
+
+    private fun call(id: Int): NotificationSignal.Event = NotificationSignal.Event(
+        kind = NotificationSignalKind.Call,
+        notifId = id,
+        iconId = 0,
+        sender = "Мама",
+        text = "",
+        resident = ResidentRequest(ResidentKind.Call, source = ResidentSource.CallPipeline),
+    )
+
+    private fun missed(id: Int): NotificationSignal.Event = NotificationSignal.Event(
+        kind = NotificationSignalKind.MissedCall,
+        notifId = id,
+        iconId = 0,
+        sender = "Мама",
+        text = "",
+        resident = ResidentRequest(ResidentKind.MissedCall, source = ResidentSource.NotificationPipeline),
+    )
+
+    private fun iconSignal(iconId: Int, bitmap: List<Byte>): NotificationSignal.Icon =
+        NotificationSignal.Icon(
+            iconId = iconId,
+            packageDigest = 0x1234,
+            format = 1,
+            bitmap = bitmap,
+        )
+
+    private fun TestScope.advanceToSteadyNotification(
+        session: RideSession,
+        maxMillis: Long = 3_000,
+    ) {
+        var elapsed = 0L
+        while (elapsed < maxMillis) {
+            advanceTimeBy(1)
+            runCurrent()
+            elapsed += 1
+            val phase = session.state.value.phase
+            if (phase is StagePhase.Steady && phase.resident.kind == ResidentKind.Notification) return
+        }
+        error("no steady notification within $maxMillis ms")
+    }
+
     private fun TestScope.newSession(
         frames: TestFrameSource,
         clock: MonotonicClock = VirtualClock(testScheduler),
@@ -1278,6 +1604,14 @@ class RideSessionTest {
         private val _filterVerdict = MutableStateFlow<Int?>(null)
 
         override val filterVerdict: StateFlow<Int?> = _filterVerdict
+
+        private val _notifications = MutableSharedFlow<NotificationSignal>(extraBufferCapacity = 32)
+
+        override val notifications: Flow<NotificationSignal> = _notifications
+
+        fun emitNotification(signal: NotificationSignal) {
+            _notifications.tryEmit(signal)
+        }
 
         fun emit(frame: TelemetryFrame) {
             _telemetry.tryEmit(frame)

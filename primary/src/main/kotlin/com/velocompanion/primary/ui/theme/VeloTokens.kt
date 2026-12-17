@@ -72,6 +72,18 @@ object VeloType {
     const val METRIC_LABEL_LINE_SP = 16f
     const val METRIC_LABEL_TRACKING_SP = 1f
 
+    /** Notification card (DESIGN.md, typography card-sender/card-text/card-meta). */
+    const val CARD_SENDER_SP = 30f
+    const val CARD_SENDER_LINE_SP = 38f
+    const val CARD_SENDER_TRACKING_SP = -0.4f
+    const val CARD_TEXT_SP = 28f
+    const val CARD_TEXT_LINE_SP = 38f
+    const val CARD_META_SP = 16f
+    const val CARD_META_LINE_SP = 20f
+    const val CARD_META_TRACKING_SP = 0.6f
+    const val CARD_GLYPH_SP = 24f
+    const val CARD_GLYPH_LINE_SP = 36f
+
     const val STATUS_SP = 14f
     const val STATUS_LINE_SP = 18f
     const val STATUS_TRACKING_SP = 0.4f

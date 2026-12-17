@@ -19,6 +19,7 @@ import com.velocompanion.primary.link.LinkSlot
 import com.velocompanion.primary.link.LinkStartResult
 import com.velocompanion.primary.pairing.DiagnosticIdentity
 import com.velocompanion.primary.pairing.GatedSender
+import com.velocompanion.primary.pairing.SendOutcome
 import com.velocompanion.primary.pairing.PairingCoordinator
 import com.velocompanion.primary.pairing.PairingState
 import com.velocompanion.primary.pairing.PeerBond
@@ -30,6 +31,8 @@ import com.velocompanion.primary.notifications.NotificationFilterEngine
 import com.velocompanion.primary.notifications.NotificationFilterResult
 import com.velocompanion.primary.notifications.NotificationSettings
 import com.velocompanion.primary.notifications.NotificationSettingsRepository
+import com.velocompanion.primary.notifications.PrimaryNotificationBridge
+import com.velocompanion.primary.notifications.PrimaryNotificationPipeline
 import com.velocompanion.primary.notifications.SharedPreferencesNotificationSettingsStore
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
 import com.velocompanion.primary.platform.AndroidBatterySource
@@ -174,6 +177,36 @@ class PrimaryPairingGraph(context: Context) {
     )
 
     /**
+     * The real notification stream of E04 s02: the listener's extracted title,
+     * text and icon go through the s01 filter first and only then become the
+     * existing `notification`/`icon` frames. The frames use the same outbound
+     * transport as every other frame, so the identity gate applies unchanged.
+     */
+    private val notificationPipeline = PrimaryNotificationPipeline(
+        filter = { event, notifId, sender ->
+            notificationFilter.onNotification(event, notifId, sender)
+        },
+        nextSeq = { coordinator.nextSeq() },
+        send = { frames -> enqueue(frames) },
+    )
+
+    private val notificationBridgeSink = object : PrimaryNotificationBridge.Sink {
+        override fun onPosted(
+            key: String,
+            packageName: String,
+            sender: String,
+            text: String,
+            icon: () -> ByteArray?,
+        ) {
+            notificationPipeline.onPosted(key, packageName, sender, text, icon)
+        }
+
+        override fun onRemoved(key: String) {
+            notificationPipeline.onRemoved(key)
+        }
+    }
+
+    /**
      * The only 1 Hz owner of the ride stream and its per-ride id (E01-REQ-108).
      * It starts on a confirmed, negotiated live link, duplicates immediately
      * after a reconnect and stops on End ride.
@@ -283,6 +316,9 @@ class PrimaryPairingGraph(context: Context) {
         // The notification action reports the rider's tap back to this graph;
         // the graph owns the link and the stream (E01-REQ-105/106).
         PrimaryRideSessionBridge.onEndRide = { endRide(notifyPeer = true) }
+        // The listener is system-owned; the graph lends it the filter and the
+        // live transport while this process is running the primary screen.
+        PrimaryNotificationBridge.sink = notificationBridgeSink
         // A confirmed identity opens the ride stream at once: no waiting for
         // the next stream tick or the identity ticker (E01-REQ-63..65).
         if (rideWatchJob == null) {
@@ -507,6 +543,9 @@ class PrimaryPairingGraph(context: Context) {
     fun stop() {
         stopRide(notifyPeer = false)
         PrimaryRideSessionBridge.onEndRide = null
+        if (PrimaryNotificationBridge.sink === notificationBridgeSink) {
+            PrimaryNotificationBridge.sink = null
+        }
         rideWatchJob?.cancel()
         rideWatchJob = null
         advertisingJob?.cancel()
@@ -614,7 +653,10 @@ class PrimaryPairingGraph(context: Context) {
                 // One gate for every frame: a closed identity gate means the frame
                 // does not reach the transport at all (ADR-006).
                 val link = linkSlot.link ?: continue
-                GatedSender(coordinator, link).send(frame)
+                val outcome = GatedSender(coordinator, link).send(frame)
+                // A confirmed icon frame is what lets the next notification of
+                // the same package omit the icon (E04-REQ-59..61, 63).
+                if (outcome == SendOutcome.Sent) notificationPipeline.onFrameSent(frame)
             }
         }
     }
