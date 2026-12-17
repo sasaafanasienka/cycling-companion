@@ -1,0 +1,14 @@
+RPA monitor start: 2026-12-17 23:50:10 local; baseline primary_conn=<rpa> companion_conn=<rpa>
+CHECK utc=2026-12-17T20:50:10Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:51:02Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:51:53Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:52:44Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:53:35Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:54:26Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:55:17Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:56:09Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:57:00Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:57:51Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:58:42Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T20:59:34Z local=2026-12-17 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>
+CHECK utc=2026-12-17T21:00:25Z local=2026-12-18 primary_conn=<rpa> companion_conn=<rpa> primary_bonds=[<identity>,<rpa>] companion_bonds=[<identity>,<rpa>] primary_peer_address=<rpa> companion_peer_address=<rpa>

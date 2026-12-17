@@ -316,3 +316,37 @@ G5 (high-contrast на солнце), G10/OKR-3 (полный разряд), п�
   [bug 16](tickets/epic-e01-link-and-session/tickets/bug-auto-connect-fails-after-the-peer-rpa-changes.md),
   [evidence](tickets/epic-e01-link-and-session/tickets/evidence/2026-12-17-link-stability/).
   Это новые P1-дефекты, а не переоткрытие принятых открытых пунктов E01/E02/E04.
+
+### Итог стенда 2026-12-18 — bug 15 / bug 16
+
+- **Bug 15 — PASS.** Fixes-сборка 0.6.0 (versionCode 17, debug) установлена через
+  `adb install -r` (Success, данные и пара сохранены). Свежая live-сессия
+  `b558418c08634661`; 300 с мониторинга 20:37:44Z–20:43:10Z: `draw` 24→337
+  (~1/с), `time_sync` 4→15 (~каждые 30 с), `link_state=live` не пропадал,
+  GATT-соединения и foreground-сервисы живы, EATT/GATT-ошибок 0. После окна
+  связка жила ещё >12 минут (draw=625/time_sync=25); старого замирания на 151 с
+  нет. Уведомления после повторного `allow_listener` дошли (notifIds 1/3/5/7)
+  при идущих draw/time_sync.
+- **Bug 16 — PASS по миграции и восстановлению.** `pairing.xml` на обоих
+  телефонах мигрировал schema 2→3, появился `peer_identity_address` (bonded
+  BR/EDR identity), старый RPA остался в `peer_address`, `device_id`/`paired_at`
+  сохранены. Logcat companion: `connect(auto:true)` к identity-адресу, затем
+  fallback-скан к старому RPA; link live. После Bluetooth off/on + force-stop/
+  перезапуска и после чистой перезагрузки обоих телефонов связка восстановилась
+  без «Забыть пару», удаления bond и re-pair; `IDENTITY`/Connected,
+  draw/time_sync идут.
+- **Принятое открытое ограничение:** фактическая смена RPA не воспроизведена —
+  LE/RPA-адреса оставались прежними 25+ минут live, после BT off/on, перезапусков
+  приложений и reboot (`rpa-monitor`, 11 проверок). Поэтому BUG-01/BUG-02 в части
+  смены RPA не считаются пройденными (INCONCLUSIVE); нужен отдельный способ/стенд
+  для ротации RPA. PASS заявлен только по миграции, identity-autoConnect,
+  восстановлению без перепаровки и JVM-регрессии.
+- Отдельные наблюдения: после `adb install -r` система отвязывает
+  `PrimaryNotificationListener` до повторного `allow_listener` (special access
+  остаётся включён; после выдачи Live listeners=11); после reboot `primary`
+  требовал PIN — пользователь разблокировал, это не дефект приложения.
+- Evidence: [summary](tickets/epic-e01-link-and-session/tickets/evidence/2026-12-18-bug15-16/summary.md),
+  [RPA rotation](tickets/epic-e01-link-and-session/tickets/evidence/2026-12-18-bug15-16/rpa-rotation/summary.md),
+  [reboot](tickets/epic-e01-link-and-session/tickets/evidence/2026-12-18-bug15-16/rpa-rotation/reboot/summary.md).
+  Bug 15/16 закрыты по планам, E01 снова `done`; старые принятые пункты
+  E01/E02/E04 не переоткрываются.

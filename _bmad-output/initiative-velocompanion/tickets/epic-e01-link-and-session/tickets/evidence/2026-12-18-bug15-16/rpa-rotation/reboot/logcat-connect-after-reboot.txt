@@ -1,0 +1,22 @@
+=== companion connect() after reboot/unlock ===
+12-18 00:22:18.915 17305 17305 D BluetoothGatt: connect() - device: <identity>, auto: true, eattSupport: false
+12-18 00:22:18.935  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<identity> is_direct 0
+12-18 00:22:19.963 17305 17337 D BluetoothGatt: connect() - device: <identity>, auto: true, eattSupport: false
+12-18 00:22:19.971  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<identity> is_direct 0
+12-18 00:22:22.292 17305 17337 D BluetoothGatt: connect() - device: <identity>, auto: true, eattSupport: false
+12-18 00:22:22.301  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<identity> is_direct 0
+12-18 00:22:26.414 17305 17338 D BluetoothGatt: connect() - device: <identity>, auto: true, eattSupport: false
+12-18 00:22:26.427  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<identity> is_direct 0
+12-18 00:22:34.135 17305 17338 D BluetoothGatt: connect() - device: <identity>, auto: true, eattSupport: false
+12-18 00:22:34.145  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<identity> is_direct 0
+12-18 00:22:49.275 17305 17305 D BluetoothGatt: connect() - device: <rpa>, auto: false, eattSupport: false
+12-18 00:22:49.288  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=10, address=<rpa> is_direct 1
+12-18 00:22:49.675  2874  3497 I bt_stack: [INFO:gatt_api.cc(1478)] GATT_Connect gatt_if=1, address=<rpa> is_direct 1
+12-18 00:22:49.698 17305 17359 D BluetoothGatt: onClientConnectionState() - status=0 clientIf=10 device=<rpa>
+=== primary GATT server server/client connection lines ===
+12-18 00:22:49.847  3884  4145 D BtGatt.GattService: onClientConnected() connId=7, address=<rpa>, connected=true
+12-18 00:22:49.878  3884  4145 D BtGatt.GattService: onClientConnected() connId=10, address=<rpa>, connected=true
+12-18 00:22:49.878  9156  9192 D BluetoothGattServer: onServerConnectionState() - status=0 serverIf=7 device=<rpa>
+12-18 00:22:49.883  3884  4145 D BtGatt.GattService: onClientConnected() connId=12, address=<rpa>, connected=true
+12-18 00:22:49.883 11494 11632 D BluetoothGattServer: onServerConnectionState() - status=0 serverIf=10 device=<rpa>
+12-18 00:22:49.887 16250 17985 D BluetoothGattServer: onServerConnectionState() - status=0 serverIf=12 device=<rpa>

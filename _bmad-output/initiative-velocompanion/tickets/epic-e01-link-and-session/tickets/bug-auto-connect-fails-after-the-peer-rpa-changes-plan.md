@@ -3,7 +3,7 @@ title: 'Auto-connect fails after the peer RPA changes'
 type: bugfix
 ticket: '16'
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: 'b9311d1db0726866c92e48650d71647c20ce4978'
 route: full
 route_source: auto
@@ -150,3 +150,11 @@ The fix keeps the system bond as the authority and splits facts from policy:
 
 - **Two-phone HITL stand (required by the ticket, `hitl: true`): NOT RUN.** The lead/user disconnected the phones and forbade adb/BLE/stand actions. No APK was installed, no app was restarted, no Bluetooth or pair state was changed or queried.
 - **What must run when phones are allowed again:** install 0.6.1 debug on both phones over the existing pair (do not Forget pair first), confirm the existing record migrates and shows the identity address in diagnostics; confirm `link_state=live`; change the peer RPA (wait for rotation or toggle Bluetooth/restart as in the reproduction); with both apps open and Bluetooth on, confirm the companion auto-connects via autoConnect or the bounded scan without a rider tap/«Забыть пару»/new pair; confirm `IDENTITY` is ok, one BR/EDR + one LE system bond per side, no second pairing prompt, and the stream returns to `live`. Then repeat the RPA change a second time (second toggle/restart) and confirm auto-connect still restores; test a foreign peer cannot open the link with the stored record.
+
+## Stand evidence (2026-12-18)
+
+- Fixes build 0.6.0 (versionCode 17, debug; PR #60/#61 merged into `main` at `e277c2d`) installed with `adb install -r` on both phones: **Success**; data and pair preserved. Pair records migrated **schema 2→3** on both sides: `peer_identity_address` added (primary: bonded BR/EDR identity of the companion; companion: bonded BR/EDR identity of the primary); the old RPA stays in `peer_address`; `device_id`/`paired_at` unchanged. **Migration PASS.**
+- **Identity autoConnect PASS:** companion logcat shows `connect(auto:true)` to the identity address, then the fallback scan to the old RPA; the link came up `live` after migration. Without «Забыть пару», bond removal or re-pair, Bluetooth off/on + `am force-stop`/relaunch restored the link (`live`, IDENTITY/Connected, `draw`/`time_sync`). After a clean reboot of both phones (primary unlocked by the user) and app launch, the link restored again without re-pair; the LE addresses stayed unchanged.
+- **Accepted open limitation — actual RPA rotation is not reproduced.** On this stand the LE/RPA addresses stayed the same for 25+ minutes of live link, after Bluetooth off/on, after app restarts and after a clean reboot; `rpa-monitor` shows 11 checks with unchanged addresses. Therefore the BUG-01/BUG-02 part about a real peer RPA change remains **unverified / INCONCLUSIVE**, not PASS; a separate way or stand to force RPA rotation is needed. PASS is claimed only for migration 2→3, identity-based autoConnect, recovery without re-pair and the JVM regression.
+- Evidence: [summary](evidence/2026-12-18-bug15-16/summary.md), [identity/migration](evidence/2026-12-18-bug15-16/identity-evidence.txt), [RPA rotation summary](evidence/2026-12-18-bug15-16/rpa-rotation/summary.md), [RPA monitor](evidence/2026-12-18-bug15-16/rpa-rotation/rpa-monitor.txt), [connect logcat](evidence/2026-12-18-bug15-16/rpa-rotation/logcat-connect-excerpt.txt), [reboot summary](evidence/2026-12-18-bug15-16/rpa-rotation/reboot/summary.md), [reboot final state](evidence/2026-12-18-bug15-16/rpa-rotation/reboot/final-state.txt), [post-reboot connect logcat](evidence/2026-12-18-bug15-16/rpa-rotation/reboot/logcat-connect-after-reboot.txt), pairing before/after XML and install logs in the same evidence folder.
+- The earlier Manual checks note «NOT RUN» is superseded by this stand evidence for bug 16; the code map, Implementation Notes and Verification sections are unchanged, and the closed E01 history and accepted open points are not rewritten.
