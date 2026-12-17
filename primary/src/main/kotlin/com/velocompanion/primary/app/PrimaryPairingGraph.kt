@@ -188,6 +188,9 @@ class PrimaryPairingGraph(context: Context) {
         },
         nextSeq = { coordinator.nextSeq() },
         send = { frames -> enqueue(frames) },
+        // The primary's own ongoing ride notification is its own FSM, not an
+        // app notification to mirror on the handlebar.
+        ownPackage = appContext.packageName,
     )
 
     private val notificationBridgeSink = object : PrimaryNotificationBridge.Sink {
@@ -201,8 +204,8 @@ class PrimaryPairingGraph(context: Context) {
             notificationPipeline.onPosted(key, packageName, sender, text, icon)
         }
 
-        override fun onRemoved(key: String) {
-            notificationPipeline.onRemoved(key)
+        override fun onRemoved(key: String, packageName: String) {
+            notificationPipeline.onRemoved(key, packageName)
         }
     }
 

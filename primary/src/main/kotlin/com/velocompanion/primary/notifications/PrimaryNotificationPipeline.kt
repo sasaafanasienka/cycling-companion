@@ -18,12 +18,17 @@ import com.velocompanion.protocol.payload.NotificationPayload
  *
  * `call` and `missed_call` are accepted as values by [onNotification] for the
  * call story; this story never classifies them and never shows their UI.
+ *
+ * The primary's own package is ignored before the filter, id allocation and
+ * frames: the ongoing `RideSessionService` notification is the primary's own
+ * FSM, not an app notification the handlebar should mirror.
  */
 class PrimaryNotificationPipeline(
     private val filter: (event: Int, notifId: Int, sender: String) -> NotificationFilterResult,
     private val nextSeq: () -> Int,
     private val send: (List<Frame>) -> Unit,
     private val packageDigest: (String) -> Int = NotificationIconMask::digest,
+    private val ownPackage: String = "",
 ) {
 
     private data class IconEntry(
@@ -72,7 +77,7 @@ class PrimaryNotificationPipeline(
         icon: () -> ByteArray?,
     ) {
         if (event == NotificationEvent.REMOVED) {
-            onRemoved(key)
+            onRemoved(key, packageName)
             return
         }
         handle(key, packageName, event, sender, text, icon)
@@ -85,7 +90,8 @@ class PrimaryNotificationPipeline(
      * companion's unknown-id gate ignores it (E04-REQ-37).
      */
     @Synchronized
-    fun onRemoved(key: String) {
+    fun onRemoved(key: String, packageName: String = "") {
+        if (isOwnPackage(packageName)) return
         val notifId = keys.remove(key) ?: allocateNotifId()
         val result = filter(NotificationEvent.REMOVED, notifId, "")
         if (result is NotificationFilterResult.Send) {
@@ -112,6 +118,7 @@ class PrimaryNotificationPipeline(
         text: String,
         icon: () -> ByteArray?,
     ) {
+        if (isOwnPackage(packageName)) return
         val notifId = keys.getOrPut(key) { allocateNotifId() }
         val result = filter(event, notifId, sender)
         if (result !is NotificationFilterResult.Send) return
@@ -205,6 +212,9 @@ class PrimaryNotificationPipeline(
         }
         return Frame(seq = nextSeq(), flags = flags, payload = payload)
     }
+
+    private fun isOwnPackage(packageName: String): Boolean =
+        ownPackage.isNotEmpty() && packageName == ownPackage
 
     /** Stable local id; it never wraps onto an id still held by an active key. */
     private fun allocateNotifId(): Int {

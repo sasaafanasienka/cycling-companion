@@ -38,6 +38,6 @@ class PrimaryNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
-        PrimaryNotificationBridge.sink?.onRemoved(key)
+        PrimaryNotificationBridge.sink?.onRemoved(key, sbn.packageName)
     }
 }

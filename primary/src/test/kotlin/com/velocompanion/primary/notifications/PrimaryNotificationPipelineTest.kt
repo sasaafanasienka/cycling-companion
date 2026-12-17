@@ -24,6 +24,7 @@ class PrimaryNotificationPipelineTest {
         filter: NotificationFilter = NotificationFilter.ALL_APPS,
         favourites: List<String> = emptyList(),
         digest: Int = 0x1234,
+        ownPackage: String = "",
     ) {
         var settings: NotificationSettings = NotificationSettings(filter, favourites)
         var filteredCount: Int = 0
@@ -42,6 +43,7 @@ class PrimaryNotificationPipelineTest {
             nextSeq = { seq++ and 0xFF },
             send = { frames += it },
             packageDigest = { digest },
+            ownPackage = ownPackage,
         )
 
         /** Simulates the graph's sender confirming every frame as Sent. */
@@ -238,6 +240,34 @@ class PrimaryNotificationPipelineTest {
         assertEquals(1, fixture.frames.size)
         assertEquals(FrameType.NOTIFICATION, fixture.frames.single().type)
         assertEquals(0, (fixture.frames.single().payload as NotificationPayload).iconId)
+    }
+
+    @Test
+    fun `the primary's own package is ignored before the filter and occupies no notifId`() {
+        val own = "com.velocompanion.primary"
+        val fixture = Fixture(ownPackage = own)
+        val mask = ByteArray(32) { 1 }
+
+        fixture.pipeline.onPosted("own", own, "Velocompanion", "Поездка", { mask })
+        fixture.pipeline.onNotification(
+            "own",
+            own,
+            NotificationEvent.UPDATED,
+            "Velocompanion",
+            "Поездка",
+            { mask },
+        )
+        fixture.pipeline.onRemoved("own", own)
+
+        assertTrue(fixture.frames.isEmpty(), "own package gives no notification and no icon frame")
+        assertEquals(0, fixture.filteredCount, "own package never reaches the filter")
+
+        // A foreign notification still goes through and gets the first id:
+        // the own package occupied neither the filter nor the id allocator.
+        fixture.pipeline.onPosted("foreign", "com.example.chat", "Аня", "Привет", { null })
+        val payload = fixture.frames.single().payload as NotificationPayload
+        assertEquals(NotificationEvent.POSTED, payload.event)
+        assertEquals(1, payload.notifId)
     }
 
     @Test

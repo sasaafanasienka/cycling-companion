@@ -20,7 +20,7 @@ object PrimaryNotificationBridge {
             icon: () -> ByteArray?,
         )
 
-        fun onRemoved(key: String)
+        fun onRemoved(key: String, packageName: String)
     }
 
     @Volatile

@@ -63,6 +63,19 @@ class NotificationPrivacyTest {
         assertTrue(graph.contains("send = { frames -> enqueue(frames) }"))
     }
 
+    @Test
+    fun `the listener and graph exclude the primary's own package before the pipeline`() {
+        val listener = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt",
+        ).readText()
+        val graph = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt",
+        ).readText()
+
+        assertTrue(graph.contains("ownPackage = appContext.packageName"))
+        assertTrue(listener.contains("onRemoved(key, sbn.packageName)"))
+    }
+
     private fun projectFile(relative: String): File {
         var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (true) {

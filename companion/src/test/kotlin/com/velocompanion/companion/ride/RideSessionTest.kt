@@ -1304,6 +1304,60 @@ class RideSessionTest {
     }
 
     @Test
+    fun `updated visible with identical content still restarts the timer`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1, sender = "Аня", text = "same"))
+        advanceToSteadyNotification(session)
+        advanceTimeBy(1_000)
+        runCurrent()
+        frames.emitNotification(updated(1, sender = "Аня", text = "same"))
+        runCurrent()
+
+        assertEquals("same", session.state.value.notification?.text)
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Steady,
+            "E04-REQ-86: the old deadline at 3 s from the first show must not hide the card",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Exiting,
+            "the identical update gets a fresh 3 s",
+        )
+    }
+
+    @Test
+    fun `an update before full opacity does not start the timer before Steady`() = runTest {
+        val frames = TestFrameSource()
+        val session = newSession(frames)
+        session.start(backgroundScope)
+        runCurrent()
+
+        frames.emitNotification(posted(1))
+        advanceTimeBy(100)
+        runCurrent()
+        frames.emitNotification(updated(1))
+        runCurrent()
+
+        advanceToSteadyNotification(session)
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertTrue(
+            session.state.value.phase is StagePhase.Steady,
+            "E04-REQ-80: the timer runs from full opacity, not from the update",
+        )
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(session.state.value.phase is StagePhase.Exiting)
+    }
+
+    @Test
     fun `updated waiting changes the card that later shows in place`() = runTest {
         val frames = TestFrameSource()
         val session = newSession(frames)

@@ -235,6 +235,13 @@ class RideSession(
         }
         if (notificationQueue.visible?.notifId == card.notifId) {
             displayedNotification = card
+            if (signal.kind == NotificationSignalKind.Updated) {
+                // Every update of the visible card restarts its 3 s timer, even
+                // when the new content equals the old content (E04-REQ-86).
+                // The timer still starts only at Steady(Notification): publish()
+                // sees no active timer until the card is at full opacity.
+                clearNotificationTimer()
+            }
         }
         publish()
     }
