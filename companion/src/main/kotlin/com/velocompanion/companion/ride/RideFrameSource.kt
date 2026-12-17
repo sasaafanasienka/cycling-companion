@@ -1,7 +1,9 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.NotificationSignal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Один принятый кадр телеметрии `primary` — уже разобранный, без собственных
@@ -53,6 +55,14 @@ interface RideFrameSource {
      * строки «Фильтр: …» на руле; сам фильтр живёт только на `primary`.
      */
     val filterVerdict: StateFlow<Int?>
+
+    /**
+     * Domain notification/icon signals of E04 s02. The live feed emits them
+     * after the unknown-removed gate; fakes and sources without notifications
+     * default to an empty flow, so no existing source has to change.
+     */
+    val notifications: Flow<NotificationSignal>
+        get() = emptyFlow()
 
     /**
      * Measurement sink of this source (`E02-REQ-145..151`). The live

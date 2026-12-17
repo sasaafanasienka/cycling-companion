@@ -1,7 +1,10 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.NotificationSignal
+import com.velocompanion.companion.notifications.NotificationSignalKind
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.RideAction
@@ -242,6 +245,77 @@ class CompanionRideFeedTest {
         feed.onFrame(notification(seq = 3, event = NotificationEvent.REMOVED, notifId = 2, verdict = 3))
         runCurrent()
         assertEquals(3, feed.filterVerdict.value, "a known removed frame is the last frame")
+    }
+
+    @Test
+    fun `notification frames become domain signals with the reader resident`() = runTest {
+        val feed = CompanionRideFeed()
+        val signals = collectNotifications(feed)
+
+        feed.onFrame(notification(seq = 1, verdict = 1, notifId = 1))
+        feed.onFrame(
+            notification(seq = 2, verdict = 1, event = NotificationEvent.UPDATED, notifId = 1),
+        )
+        feed.onFrame(
+            notification(seq = 3, verdict = 1, event = NotificationEvent.REMOVED, notifId = 1),
+        )
+        feed.onFrame(
+            notification(seq = 4, verdict = 1, event = NotificationEvent.REMOVED, notifId = 99),
+        )
+        feed.onFrame(
+            notification(seq = 5, verdict = 2, event = NotificationEvent.CALL, notifId = 7),
+        )
+        runCurrent()
+
+        val events = signals.filterIsInstance<NotificationSignal.Event>()
+        assertEquals(
+            listOf(
+                NotificationSignalKind.Posted,
+                NotificationSignalKind.Updated,
+                NotificationSignalKind.Removed,
+                NotificationSignalKind.Call,
+            ),
+            events.map { it.kind },
+            "the unknown removal never reaches the queue",
+        )
+        assertEquals(ResidentKind.Notification, events[0].resident?.kind)
+        assertEquals(ResidentKind.Notification, events[1].resident?.kind)
+        assertNull(events[2].resident)
+        assertEquals(ResidentKind.Call, events[3].resident?.kind)
+    }
+
+    @Test
+    fun `icon frames become icon signals with the digest format and bitmap`() = runTest {
+        val feed = CompanionRideFeed()
+        val signals = collectNotifications(feed)
+        val mask = ByteArray(32) { (it + 1).toByte() }
+
+        feed.onFrame(
+            Frame(
+                seq = 1,
+                payload = IconPayload(
+                    iconId = 3,
+                    packageDigest = 0xBEEF,
+                    format = IconPayload.FORMAT_MONOCHROME_16X16,
+                    bitmap = mask,
+                ),
+            ),
+        )
+        runCurrent()
+
+        val icon = signals.filterIsInstance<NotificationSignal.Icon>().single()
+        assertEquals(3, icon.iconId)
+        assertEquals(0xBEEF, icon.packageDigest)
+        assertEquals(IconPayload.FORMAT_MONOCHROME_16X16, icon.format)
+        assertEquals(mask.toList(), icon.bitmap)
+    }
+
+    private fun TestScope.collectNotifications(feed: CompanionRideFeed): MutableList<NotificationSignal> {
+        val received = mutableListOf<NotificationSignal>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            feed.notifications.collect { received += it }
+        }
+        return received
     }
 
     private fun notification(

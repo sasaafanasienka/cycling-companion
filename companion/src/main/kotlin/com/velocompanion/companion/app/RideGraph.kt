@@ -105,6 +105,9 @@ class RideGraph(
         session.refreshAccess()
     }
 
+    /** Local swipe of the visible notification card; never tells the primary. */
+    fun dismissNotificationBySwipe(): Boolean = session.swipeDismissNotification()
+
     /** Кадр состояния дорисован Compose: журнал получает `draw`/`first_draw`. */
     fun onDrawn() {
         session.onDrawn()

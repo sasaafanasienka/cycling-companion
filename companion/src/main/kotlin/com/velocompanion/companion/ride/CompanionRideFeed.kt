@@ -1,7 +1,11 @@
 package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.journal.CompanionJournal
+import com.velocompanion.companion.notifications.NotificationResidentReader
+import com.velocompanion.companion.notifications.NotificationSignal
+import com.velocompanion.companion.notifications.toSignal
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
@@ -54,6 +58,14 @@ class CompanionRideFeed : RideFrameSource {
     override val filterVerdict: StateFlow<Int?> = _filterVerdict.asStateFlow()
 
     /**
+     * Notification/icon signals for the ride session (E04 s02). Emitted after
+     * the unknown-removed gate and the reader mapping; the ride session owns
+     * the queue and the stage.
+     */
+    private val _notifications = MutableSharedFlow<NotificationSignal>(extraBufferCapacity = 32)
+    override val notifications: Flow<NotificationSignal> = _notifications
+
+    /**
      * Событие конца поездки для экрана (E02-REQ-109..111). Один кадр
      * `ride_control(end)` из линка приходит сюда; поздние `telemetry` до
      * `ride_control(start)` сюда не доходят, как и раньше.
@@ -86,6 +98,9 @@ class CompanionRideFeed : RideFrameSource {
      * E04 s02; this set is only the frame-level identity check.
      */
     private val knownNotifIds: MutableSet<Int> = mutableSetOf()
+
+    /** The wire reader of E02: event byte -> resident request, unknown counter. */
+    private val notificationReader = NotificationResidentReader()
 
     /**
      * The journal of this device (story 1.9), attached by the graph. It sees
@@ -151,6 +166,7 @@ class CompanionRideFeed : RideFrameSource {
             is RideControlPayload -> onRideControl(payload)
             is RideSessionPayload -> onRideSession(payload)
             is NotificationPayload -> onNotification(payload)
+            is IconPayload -> onIcon(payload)
             else -> Unit
         }
     }
@@ -198,11 +214,10 @@ class CompanionRideFeed : RideFrameSource {
     }
 
     /**
-     * The only thing `companion` takes from a `notification` frame until E04 s02:
-     * the `verdict` byte for the read-only filter row (ADR-009, E02-REQ-124).
-     * A removal of an unknown id is ignored completely — it neither updates the
-     * row nor reaches the future queue (E04-REQ-37). Content and card/queue
-     * rules are E04 s02; the companion never re-filters (E04-REQ-42).
+     * The verdict byte stays the only source of the read-only filter row
+     * (ADR-009, E02-REQ-124). A removal of an unknown id is ignored completely
+     * (E04-REQ-37). Accepted events are also forwarded to the notification
+     * queue of E04 s02; the companion never re-filters (E04-REQ-42).
      */
     private fun onNotification(payload: NotificationPayload) {
         if (ended) return
@@ -213,6 +228,19 @@ class CompanionRideFeed : RideFrameSource {
             knownNotifIds.add(payload.notifId)
         }
         _filterVerdict.value = payload.verdict
+        _notifications.tryEmit(payload.toSignal(notificationReader))
+    }
+
+    /** Icon frames feed the companion cache; they carry no notification content. */
+    private fun onIcon(payload: IconPayload) {
+        _notifications.tryEmit(
+            NotificationSignal.Icon(
+                iconId = payload.iconId,
+                packageDigest = payload.packageDigest,
+                format = payload.format,
+                bitmap = payload.bitmap.toList(),
+            ),
+        )
     }
 
     private fun onRideControl(payload: RideControlPayload) {

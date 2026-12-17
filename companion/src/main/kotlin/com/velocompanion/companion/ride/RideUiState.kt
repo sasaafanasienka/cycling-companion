@@ -1,5 +1,7 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.NotificationCardUi
+
 /** Значение скорости: цифры или честный прочерк «нет данных» (DESIGN, `no-data`). */
 sealed interface SpeedValue {
 
@@ -82,6 +84,12 @@ data class RideUiState(
     val settingsVisible: Boolean = false,
     /** Байт `verdict` последнего кадра `notification` в сессии, если он был (ADR-009). */
     val filterVerdict: Int? = null,
+    /**
+     * The notification card painted in the center stage, or `null` when the
+     * painted resident is not a notification (E04-REQ-69..73). It is built by
+     * `RideSession` only from the allowed frame fields and the icon cache.
+     */
+    val notification: NotificationCardUi? = null,
     /** Возраст последнего применённого кадра в целых секундах для строки «Связь». */
     val frameAgeSeconds: Long? = null,
 ) {

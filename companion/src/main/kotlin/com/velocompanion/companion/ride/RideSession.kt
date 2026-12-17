@@ -1,5 +1,13 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.notifications.CachedNotificationIcon
+import com.velocompanion.companion.notifications.NotificationCard
+import com.velocompanion.companion.notifications.NotificationCardUi
+import com.velocompanion.companion.notifications.NotificationIconCache
+import com.velocompanion.companion.notifications.NotificationIconResolver
+import com.velocompanion.companion.notifications.NotificationQueue
+import com.velocompanion.companion.notifications.NotificationSignal
+import com.velocompanion.companion.notifications.NotificationSignalKind
 import com.velocompanion.companion.platform.MonotonicClock
 import com.velocompanion.companion.ui.theme.VeloTimings
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +61,20 @@ class RideSession(
     private var started: Boolean = false
     private var stripRequested: Boolean = false
 
+    /** Notification queue, icon cache and card timer of E04 s02 (E04-REQ-64..93). */
+    private val notificationQueue = NotificationQueue()
+    private val notificationIcons = NotificationIconCache()
+    private var displayedNotification: NotificationCard? = null
+    private var notificationTimerJob: Job? = null
+    private var notificationTimerCard: NotificationCard? = null
+
+    /**
+     * A call/missed-call card owns the stage: the notification queue waits for
+     * the arbiter's exit and return deadline before requesting anything, so s02
+     * never cuts the s03 card or the 600ms return of the interrupted card.
+     */
+    private var notificationPausedByHigherCard: Boolean = false
+
     /** Screen/host visibility: while off no ride state is published or drawn. */
     private var screenOn: Boolean = true
     private var frameSerial: Long = 0L
@@ -92,6 +114,9 @@ class RideSession(
             frames.filterVerdict.collect { publish() }
         }
         scope.launch {
+            frames.notifications.collect { signal -> onNotificationSignal(signal) }
+        }
+        scope.launch {
             while (isActive) {
                 delay(VeloTimings.RIDE_TICK_MS)
                 publish()
@@ -113,6 +138,12 @@ class RideSession(
     }
 
     fun dismiss(kind: ResidentKind, reason: DismissReason): Boolean {
+        // Dismissing a notification through the E02 seam also consumes the
+        // visible queue entry; otherwise the queue would request it again.
+        if (kind == ResidentKind.Notification && notificationQueue.visible != null) {
+            notificationQueue.dismissVisible()
+            clearNotificationTimer()
+        }
         val accepted = arbiter.dismiss(kind, reason)
         // -1 clear: даже отклонённый dismiss мог снять вытесненного жильца.
         publish()
@@ -150,6 +181,192 @@ class RideSession(
             pendingDraws.addLast(PendingDraw(serial = frameSerial, frame = frame, appliedAtMillis = now))
             publish()
         }
+    }
+
+    /**
+     * E04 s02: icon frames feed the cache; notification frames feed the queue.
+     * Both arrive as domain signals, so the stage stays free of `:protocol`.
+     */
+    private fun onNotificationSignal(signal: NotificationSignal) {
+        when (signal) {
+            is NotificationSignal.Icon -> {
+                notificationIcons.put(
+                    CachedNotificationIcon(
+                        iconId = signal.iconId,
+                        packageDigest = signal.packageDigest,
+                        format = signal.format,
+                        bitmap = signal.bitmap,
+                    ),
+                )
+                publish()
+            }
+
+            is NotificationSignal.Event -> onNotificationEvent(signal)
+        }
+    }
+
+    private fun onNotificationEvent(signal: NotificationSignal.Event) {
+        val resident = signal.resident
+        if (resident == null || signal.kind == NotificationSignalKind.Removed) {
+            val wasVisible = notificationQueue.visible?.notifId == signal.notifId
+            notificationQueue.remove(signal.notifId)
+            if (wasVisible) {
+                // The stage owns the 180ms exit; the queue advances after it.
+                // The arbiter also drops a displaced copy when a call is on top.
+                arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
+            }
+            publish()
+            return
+        }
+        if (resident.kind != ResidentKind.Notification) {
+            // call / missed_call are values here; their card, chip and timings are s03.
+            return
+        }
+        val card = NotificationCard(
+            notifId = signal.notifId,
+            iconId = signal.iconId,
+            sender = signal.sender,
+            text = signal.text,
+        )
+        if (signal.kind == NotificationSignalKind.Updated) {
+            notificationQueue.onUpdated(card)
+        } else {
+            notificationQueue.onPosted(card)
+        }
+        if (notificationQueue.visible?.notifId == card.notifId) {
+            displayedNotification = card
+            if (signal.kind == NotificationSignalKind.Updated) {
+                // Every update of the visible card restarts its 3 s timer, even
+                // when the new content equals the old content (E04-REQ-86).
+                // The timer still starts only at Steady(Notification): publish()
+                // sees no active timer until the card is at full opacity.
+                clearNotificationTimer()
+            }
+        }
+        publish()
+    }
+
+    /**
+     * Keep the stage and the queue in step. The next card is requested only
+     * after the previous notification is no longer painted, so the E02
+     * exit/enter sequence is never replaced by a second resident.
+     */
+    private fun syncNotificationStage() {
+        // Call and missed-call cards belong to s03; the notification queue must
+        // not cut their exit/return sequence while they own the stage.
+        if (arbiter.holder.kind == ResidentKind.Call ||
+            arbiter.visible.kind == ResidentKind.Call ||
+            arbiter.holder.kind == ResidentKind.MissedCall ||
+            arbiter.visible.kind == ResidentKind.MissedCall
+        ) {
+            notificationPausedByHigherCard = true
+            return
+        }
+        if (notificationPausedByHigherCard) {
+            // Wait through the stage transition and the arbiter's 600ms return
+            // deadline; only then may the queue request the next card again.
+            if (arbiter.nextDeadlineMillis() != null) return
+            if (arbiter.snapshot.phase !is StagePhase.Steady) return
+            notificationPausedByHigherCard = false
+        }
+        val showsNotification = arbiter.holder.kind == ResidentKind.Notification ||
+            arbiter.visible.kind == ResidentKind.Notification
+        val wanted = notificationQueue.visible
+        if (wanted != null) {
+            if (!showsNotification) {
+                if (arbiter.request(notificationRequest())) {
+                    displayedNotification = wanted
+                }
+            } else if (displayedNotification?.notifId == wanted.notifId) {
+                displayedNotification = wanted
+            }
+            return
+        }
+        if (showsNotification) return
+        displayedNotification = null
+        val next = notificationQueue.takeNext() ?: return
+        if (arbiter.request(notificationRequest())) {
+            displayedNotification = next
+        }
+    }
+
+    private fun notificationRequest(): ResidentRequest = ResidentRequest(
+        kind = ResidentKind.Notification,
+        source = ResidentSource.NotificationPipeline,
+    )
+
+    /**
+     * The 3 s timer starts only when the card is at full opacity: the E02
+     * transition owns the entry, and its Steady phase is that moment. An update
+     * changes the displayed card, which restarts the timer (E04-REQ-80, 81, 86).
+     */
+    private fun updateNotificationTimer(phase: StagePhase) {
+        val steady = phase as? StagePhase.Steady
+        val card = displayedNotification
+        val active = steady != null &&
+            steady.resident.kind == ResidentKind.Notification &&
+            card != null &&
+            notificationQueue.visible?.notifId == card.notifId
+        if (!active) {
+            clearNotificationTimer()
+            return
+        }
+        if (notificationTimerCard == card) return
+        clearNotificationTimer()
+        notificationTimerCard = card
+        val currentScope = scope ?: return
+        notificationTimerJob = currentScope.launch {
+            delay(NOTIFICATION_DURATION_MS)
+            onNotificationTimer(card.notifId)
+        }
+    }
+
+    private fun clearNotificationTimer() {
+        notificationTimerJob?.cancel()
+        notificationTimerJob = null
+        notificationTimerCard = null
+    }
+
+    private fun onNotificationTimer(notifId: Int) {
+        notificationTimerJob = null
+        notificationTimerCard = null
+        if (notificationQueue.visible?.notifId != notifId) return
+        if (displayedNotification?.notifId != notifId) return
+        val phase = arbiter.snapshot.phase
+        if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.Notification) return
+        notificationQueue.dismissVisible()
+        arbiter.dismiss(ResidentKind.Notification, DismissReason.TimerExpired)
+        publish()
+    }
+
+    /**
+     * Local swipe (E04-REQ-90..93). Only a steady notification card can be
+     * swiped; the primary is never told and no cancel command exists. E02 has
+     * no swipe reason, so the stage's source-removed transition is used.
+     */
+    fun swipeDismissNotification(): Boolean {
+        val phase = arbiter.snapshot.phase as? StagePhase.Steady ?: return false
+        if (phase.resident.kind != ResidentKind.Notification) return false
+        val card = notificationQueue.visible ?: return false
+        if (displayedNotification?.notifId != card.notifId) return false
+        notificationQueue.dismissVisible()
+        clearNotificationTimer()
+        arbiter.dismiss(ResidentKind.Notification, DismissReason.RemovedBySource)
+        publish()
+        return true
+    }
+
+    private fun notificationUi(snapshot: StageSnapshot): NotificationCardUi? {
+        if (snapshot.visible.kind != ResidentKind.Notification) return null
+        val card = displayedNotification ?: return null
+        return NotificationCardUi(
+            notifId = card.notifId,
+            iconId = card.iconId,
+            sender = card.sender,
+            text = card.text,
+            waiting = notificationQueue.waitingCount,
+            icon = NotificationIconResolver.resolve(notificationIcons.lookup(card.iconId), card.sender),
+        )
     }
 
     /**
@@ -324,6 +541,10 @@ class RideSession(
         lastFrameAtMillis = null
         staleJob?.cancel()
         staleJob = null
+        notificationQueue.clear()
+        displayedNotification = null
+        notificationPausedByHigherCard = false
+        clearNotificationTimer()
         arbiter.reset()
         publish()
     }
@@ -397,7 +618,11 @@ class RideSession(
     private fun publish() {
         if (!screenOn) return
         arbiter.advance()
+        syncNotificationStage()
+        arbiter.advance()
         val snapshot = arbiter.snapshot
+        updateNotificationTimer(snapshot.phase)
+        val notification = notificationUi(snapshot)
         // Видимость полоски выводится из намерения и сцены: полноразмерный
         // победитель прячет её тем же кадром (E02-REQ-51), а пока полноразмерный
         // проигравший ещё гаснет — тоже нет, чтобы полоска не легла под карточку.
@@ -488,6 +713,7 @@ class RideSession(
             brightnessPercent = settings.brightnessPercent,
             settingsVisible = settingsVisible,
             filterVerdict = frames.filterVerdict.value,
+            notification = notification,
             frameAgeSeconds = rawFrameAgeSeconds,
         )
 
@@ -533,4 +759,10 @@ class RideSession(
 
     /** Для тестов: идёт ли сейчас переход. Их не бывает больше одного. */
     internal fun transitioning(): Boolean = arbiter.snapshot.phase !is StagePhase.Steady
+
+    private companion object {
+
+        /** E04-REQ-80..81: the notification card lives 3 s from full opacity. */
+        const val NOTIFICATION_DURATION_MS: Long = 3_000L
+    }
 }

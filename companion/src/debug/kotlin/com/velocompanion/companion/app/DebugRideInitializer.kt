@@ -11,6 +11,7 @@ import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.ride.FakeRideFrameSource
 import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
@@ -48,6 +49,15 @@ class DebugRideInitializer : ContentProvider() {
                     // read-only filter row can be screenshotted before E04 exists.
                     DebugStationaryPrimary.start(DebugRideScenario.Stationary)
                     DebugStationaryPrimary.emitFilterVerification()
+                    CompanionRideRuntime.feed
+                }
+
+                options.demoStream && options.demoNotification != null -> {
+                    // Debug-only: the card/queue screenshots of E04 s02 go through
+                    // the real protocol parser and `CompanionRideFeed`, like the
+                    // other emulator scenarios.
+                    DebugStationaryPrimary.start(DebugRideScenario.Stationary)
+                    DebugStationaryPrimary.emitNotificationScenario(options.demoNotification)
                     CompanionRideRuntime.feed
                 }
 
@@ -188,6 +198,145 @@ private object DebugStationaryPrimary {
         )
     }
 
+    /**
+     * Debug-only notification scenarios for the E04 s02 emulator screenshots.
+     * Every frame goes through `CompanionRideFeed` and the real protocol
+     * parser; only the "primary" is simulated.
+     */
+    fun emitNotificationScenario(mode: String) {
+        val start = NOTIFICATION_DEMO_DELAY_MS
+        when (mode) {
+            "burst" -> handler.postDelayed({
+                emitIcon()
+                emitPosted(1, "Аня", "Привет! Как ты?", 1)
+                emitPosted(2, "Работа", "Совещание в 15:00", 1)
+                emitPosted(3, "Семья", "Позвони маме", 1)
+            }, start)
+
+            "updated" -> {
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Привет!", 1)
+                }, start)
+                handler.postDelayed({
+                    emitUpdated(1, "Аня", "Обновлённый текст сообщения", 1)
+                }, start + NOTIFICATION_DEMO_UPDATE_MS)
+            }
+
+            "removed" -> {
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Первое сообщение", 1)
+                    emitPosted(2, "Работа", "Второе сообщение", 1)
+                }, start)
+                handler.postDelayed({
+                    emitRemoved(1)
+                }, start + NOTIFICATION_DEMO_UPDATE_MS)
+            }
+
+            "long" -> handler.postDelayed({
+                emitIcon()
+                emitPosted(
+                    1,
+                    "Очень длинное имя отправителя",
+                    "Длинный текст уведомления, который занимает четыре строки на руле и проверяет предел налезания на карту без потери точки положения и атрибуции.",
+                    1,
+                )
+            }, start)
+
+            "swipe" -> handler.postDelayed({
+                emitIcon()
+                emitPosted(1, "Аня", "Смахни меня влево", 1)
+                emitPosted(2, "Работа", "Следующая карточка", 1)
+            }, start)
+
+            "filter" -> handler.postDelayed({
+                emitIcon()
+                emitPosted(1, "Проверка", "Только звонки", 2)
+            }, start)
+        }
+    }
+
+    private fun emitIcon() {
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = IconPayload(
+                    iconId = DEMO_ICON_ID,
+                    packageDigest = DEMO_PACKAGE_DIGEST,
+                    format = IconPayload.FORMAT_MONOCHROME_16X16,
+                    bitmap = demoIconMask(),
+                ),
+            ),
+        )
+    }
+
+    private fun emitPosted(id: Int, sender: String, text: String, verdict: Int) {
+        val payload = NotificationPayload(
+            event = NotificationEvent.POSTED,
+            verdict = verdict,
+            notifId = id,
+            iconId = DEMO_ICON_ID,
+            sender = sender,
+            text = text,
+        )
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                // The emulator primary is simulated, but the card must still see
+                // the same wire limits as a real primary (E04-REQ-52..53).
+                payload = payload.copy(sender = payload.senderOnWire, text = payload.textOnWire),
+            ),
+        )
+    }
+
+    private fun emitUpdated(id: Int, sender: String, text: String, verdict: Int) {
+        val payload = NotificationPayload(
+            event = NotificationEvent.UPDATED,
+            verdict = verdict,
+            notifId = id,
+            iconId = DEMO_ICON_ID,
+            sender = sender,
+            text = text,
+        )
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = payload.copy(sender = payload.senderOnWire, text = payload.textOnWire),
+            ),
+        )
+    }
+
+    private fun emitRemoved(id: Int) {
+        CompanionRideRuntime.feed.onFrame(
+            Frame(
+                seq = seq++,
+                payload = NotificationPayload(
+                    event = NotificationEvent.REMOVED,
+                    verdict = 1,
+                    notifId = id,
+                    iconId = 0,
+                    sender = "",
+                    text = "",
+                ),
+            ),
+        )
+    }
+
+    private fun demoIconMask(): ByteArray {
+        val out = ByteArray(IconPayload.BITMAP_BYTES)
+        DEMO_ICON_ROWS.forEachIndexed { y, row ->
+            row.forEachIndexed { x, char ->
+                if (char == '#') {
+                    val index = y * 2 + x / 8
+                    val bit = 1 shl (7 - (x % 8))
+                    out[index] = (out[index].toInt() or bit).toByte()
+                }
+            }
+        }
+        return out
+    }
+
     private fun emitFrames() {
         val feed = CompanionRideRuntime.feed
         feed.onLinkUp()
@@ -267,6 +416,29 @@ private object DebugStationaryPrimary {
     private const val LIVE_FRAMES = 3
     private const val STALE_PAUSE_MS = 10_000L
     private const val END_DELAY_MS = 2_000L
+    private const val NOTIFICATION_DEMO_DELAY_MS = 3_000L
+    private const val NOTIFICATION_DEMO_UPDATE_MS = 800L
+    private const val DEMO_ICON_ID = 1
+    private const val DEMO_PACKAGE_DIGEST = 0x1234
+
+    private val DEMO_ICON_ROWS: List<String> = listOf(
+        "................",
+        "....########....",
+        "...##########...",
+        "..###......###..",
+        "..##........##..",
+        "..##........##..",
+        "..##........##..",
+        "..##........##..",
+        "..###......###..",
+        "...##########...",
+        "....########....",
+        ".......##.......",
+        ".......##.......",
+        "......####......",
+        "................",
+        "................",
+    )
 
     /** 37 км/ч, 24,8 км, 1:12 — значения из контракта для читаемого скриншота. */
     private const val DEMO_SPEED_CMS = 1_028
