@@ -20,8 +20,8 @@ tester procedure for:
 ### Preparation
 
 - Two real phones (primary in the pocket, companion on the handlebars) with the
-  same build installed and the BLE link paired and live. The companion's
-  special access to notifications is granted on the primary (E04 s01).
+  same build installed and the BLE link paired and live. The primary's special
+  access to notifications is granted (E04 s01).
 - Start a ride on both phones. The companion shows the live ride screen with
   the speed/metrics stage.
 - If you collect files over USB, enable USB debugging and check `adb devices`.
