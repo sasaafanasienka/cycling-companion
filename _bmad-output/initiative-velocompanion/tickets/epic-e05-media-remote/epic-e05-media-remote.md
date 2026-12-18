@@ -5,32 +5,32 @@ title: "Media remote"
 parent: "initiative-velocompanion"
 covers: ["E05", "CAP-6", "INIT-04", "R34", "R35", "R36"]
 okrs: ["OKR-5", "OKR-7"]
-invariants: ["INV-3", "INV-5", "INV-17", "INV-18"]
-sources: ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "AGENTS.md"]
+invariants: ["INV-3", "INV-5", "INV-17", "INV-18", "INV-19"]
+sources: ["_bmad-output/prd-velocompanion/prd-velocompanion.md", "AGENTS.md", "docs/journal-format-v1.md", "docs/notification-evidence-g6-and-okr7.md"]
 companions: ["_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md"]
 after: ["epic-e01-link-and-session", "epic-e02-ride-screen"]
-refined: false
+refined: true
 risk: high
 ---
 
-<!-- Тонкий эпик: Description, Outcome, OKRs, Invariants, границы, известные Done when, References. Requirements и Story Coverage Matrix появятся при refine. -->
+<!-- Refined epic: Description, Outcome, OKRs, Invariants, 82 EARS Requirements (E05-REQ-01..82), Story Coverage Matrix на три истории, Done when, Boundaries, References, Notes. Привязка к R-ids/OKR/INV — в строках требований; полная проза — в PRD, UX-контракте и ADR-008. -->
 
 # E05 — Media remote
 
 ## Description
 
-Пульт на руле: play, pause, следующий и предыдущий трек той сессии, которой принадлежит активное медиа-уведомление на `primary`, плюс название, исполнитель и имя плеера. Карточка живёт, пока медиасессия активна: пауза её не скрывает, полная форма сворачивается в полоску 56dp через 8 с без касаний, касание полоски разворачивает её ещё на 8 с, а уходит плеер только когда сессию уничтожили или сняли медиа-уведомление. Полная карточка и полоска делят один слот центральной сцены с уведомлениями: пришло уведомление или звонок — плеер скрывается целиком, после очереди возвращается в прежнем размере. На `companion` нет ни аудиопотока, ни аудиофокуса, ни списка сессий. Опирается на [Epic map PRD](../../../prd-velocompanion/prd-velocompanion.md), AD-8 в [архитектурном хребте](../../../arch-velocompanion/arch-velocompanion.md) и на [EXPERIENCE.md#media-player](../../ux-system-companion-screen/EXPERIENCE.md#media-player).
+Пульт на руле: play, pause, следующий и предыдущий трек той сессии, которой принадлежит активное медиа-уведомление на `primary`, плюс название, исполнитель и имя плеера. Карточка живёт, пока медиасессия активна: пауза её не скрывает, полная форма сворачивается в полоску 56dp через 8 с без касаний, касание полоски разворачивает её ещё на 8 с, а уходит плеер только когда сессию уничтожили или сняли медиа-уведомление. Полная карточка и полоска делят один слот центральной сцены с уведомлениями: пришло уведомление или звонок — плеер скрывается целиком, после очереди возвращается в прежнем размере. На `companion` нет ни аудиопотока, ни аудиофокуса, ни списка сессий. Special access к уведомлениям остаётся только на `primary` по решению E04: без него медиасессии нет, а на `companion` карточки/чипа доступа нет. Эпик также даёт аддитивные `tap`/`applied` в журнале для OKR-5 и пилота OKR-7. Опирается на [Epic map PRD](../../../prd-velocompanion/prd-velocompanion.md), AD-8 в [архитектурном хребте](../../../arch-velocompanion/arch-velocompanion.md) и на [EXPERIENCE.md#media-player](../../ux-system-companion-screen/EXPERIENCE.md#media-player).
 
 ## Outcome
 
-Райдер в наушниках ставит паузу и переключает трек, не доставая телефон: p95 от нажатия до применения — не выше 500 мс (OKR-5), звук остаётся на `primary` (INV-3), а пульт не превращается в плеер.
+Райдер в наушниках ставит паузу и переключает трек, не доставая телефон, за p95 не выше 500 мс (OKR-5), звук остаётся на `primary` (INV-3), а долю поездок с командой с руля показывает пилот OKR-7.
 
 ## OKRs
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-5 | p95 задержка от нажатия кнопки до применения команды на `primary`, мс | нет продукта | 500 | 300 | 150 | журнал сессии: метка нажатия и метка применения | не нарезаны (тонкий эпик) |
-| OKR-7 | Доля поездок пилота хотя бы с одной командой с руля | 0 | 30% | 50% | 70% | 4 недели пилота, 5–8 райдеров, журналы сессий (решение A-10) | не нарезаны (тонкий эпик) |
+| OKR-5 | p95 задержка от нажатия кнопки до применения команды на `primary`, мс | нет продукта | 500 | 300 | 150 | журнал сессии: `tap` на `companion` и `applied` на `primary` по `cmdId`, пересчёт по `time_sync`; стенд G7 | S1 (команды и `ack`), S3 (журнал, G7) |
+| OKR-7 | Доля поездок пилота хотя бы с одной командой с руля | 0 | 30% | 50% | 70% | 4 недели пилота, 5–8 райдеров, журналы сессий: поездка с `tap` (решение A-10) | S3 (пилот) |
 
 ## Invariants
 
@@ -38,23 +38,124 @@ risk: high
 - **INV-5 — Explicit denied state:** IF a runtime permission is denied, THEN the companion shall show the denied state and keep the ride screen reachable.
 - **INV-17 — No player picker:** The companion shall not offer a list of media sessions.
 - **INV-18 — One stage item:** The center stage shall show no more than one item at any time.
+- **INV-19 — Map floor:** The center stage shall never cover the position puck, the map attribution, or more than 27% of the map band.
+
+## Requirements
+
+- **E05-REQ-01 — Notification-bound session:** The primary shall control the media session that owns the active media notification. (R28, AD-8)
+- **E05-REQ-02 — Media-session token:** The primary shall read the session token from `Notification.EXTRA_MEDIA_SESSION` on the active media notification. (R28, ADR-008)
+- **E05-REQ-03 — Package match:** The primary shall accept a media controller only when its package matches the notification package. (R28, ADR-008)
+- **E05-REQ-04 — One open controller:** The primary shall keep one media controller open until the session is destroyed or its notification is removed. (R28, ADR-008)
+- **E05-REQ-05 — Missing token fallback:** IF `EXTRA_MEDIA_SESSION` is absent, THEN the primary shall resolve only the controller of the same package. (R28, ADR-008)
+- **E05-REQ-06 — Resolver only:** The primary shall confine `getActiveSessions` to the same-package controller resolver and keep its results out of the UI. (R28, INV-17, ADR-008)
+- **E05-REQ-07 — No player picker:** The companion shall not offer a list of media sessions or a player picker. (INV-17, R28)
+- **E05-REQ-08 — Session end frame:** WHEN the bound session is destroyed or its media notification is removed, the primary shall send `media_metadata` with `state = none`. (R28, R34, ADR-008)
+- **E05-REQ-09 — No listener access:** WHILE notification access is missing or revoked, the primary shall create no media bridge and send no media metadata. (INV-5, E04-REQ-08/10)
+- **E05-REQ-10 — Metadata on change:** WHEN the bound session's metadata or playback state changes, the primary shall send `media_metadata`. (R21, ADR-008)
+- **E05-REQ-11 — Metadata on live link:** WHEN the link becomes live with a bound session, the primary shall send the current `media_metadata`. (R21, ADR-008)
+- **E05-REQ-12 — Metadata fields:** The primary shall populate `media_metadata` with state, player name, title, and artist. (R21, ADR-008)
+- **E05-REQ-13 — Playback state values:** The primary shall encode playback state as 1 playing, 2 paused, or 3 none. (ADR-008)
+- **E05-REQ-14 — String limits:** The primary shall encode player up to 48, title up to 48, and artist up to 32 UTF-8 bytes. (R21, ADR-008)
+- **E05-REQ-15 — Truncation flag:** WHEN a metadata string exceeds its limit, the primary shall truncate it on a code point boundary and set `TRUNCATED`. (ADR-008)
+- **E05-REQ-16 — Ellipsis:** WHEN a metadata string arrives with `TRUNCATED`, the companion shall append "…" to that string. (ADR-008)
+- **E05-REQ-17 — Metadata display:** WHILE a media session is active, the companion shall show its title, artist, and player name. (R21)
+- **E05-REQ-18 — Unknown track:** IF an active session has an empty title, THEN the companion shall show "Неизвестный трек" with active transport buttons. (R22)
+- **E05-REQ-19 — Paused icon:** WHILE the active session is paused, the companion shall show the play icon. (R34, UX)
+- **E05-REQ-20 — Playing icon:** WHILE the active session is playing, the companion shall show the pause icon. (R34, UX)
+- **E05-REQ-21 — No session state:** WHEN no media session is active, the companion shall show "Нет активного плеера" for 3 seconds after a player-button tap. (R29)
+- **E05-REQ-22 — Inactive controls:** WHILE "Нет активного плеера" is shown, the companion shall disable the transport buttons. (R29, UX)
+- **E05-REQ-23 — No card without tap:** The companion shall not show a no-active-player card until the rider taps the player button. (R29, UX)
+- **E05-REQ-24 — Player button:** The companion shall show a player button in the status rail. (UX)
+- **E05-REQ-25 — Commands sent:** WHEN the rider taps play, pause, next, or previous, the companion shall send a `media_command` with the command and a `commandId`. (R20)
+- **E05-REQ-26 — Command values:** The companion shall encode play as 1, pause as 2, next as 3, and previous as 4. (R20, SCHEMA)
+- **E05-REQ-27 — Primary applies:** WHEN the primary receives `media_command`, it shall apply the command to the bound media controller. (R20)
+- **E05-REQ-28 — Ack on apply:** WHEN the primary applies a media command, it shall send an `ack` for that command. (R20, ADR-008)
+- **E05-REQ-29 — No second command:** WHILE a command awaits its `ack`, the companion shall not send a second command. (R20, ADR-008)
+- **E05-REQ-30 — Blocked button:** WHILE a command awaits its `ack`, the companion shall block the tapped transport button. (R20, UX)
+- **E05-REQ-31 — Pending label:** WHILE a command awaits its `ack`, the companion shall show "Применяется". (UX)
+- **E05-REQ-32 — Ack timeout:** IF no `ack` arrives within 1.5 seconds, THEN the companion shall unblock the button without resending the command. (ADR-008)
+- **E05-REQ-33 — Reject ack:** IF the primary cannot apply a media command, THEN it shall answer `ack` with a non-ok status. (ADR-008)
+- **E05-REQ-34 — Unblock on reject:** WHEN the companion receives a non-ok `ack`, it shall unblock the button without resending the command. (ADR-008)
+- **E05-REQ-35 — No queue retry:** IF the outbound queue rejects a `media_command`, THEN the companion shall not resend it. (ADR-004)
+- **E05-REQ-36 — No uncontrolled player:** The primary shall not control a player that owns no active media notification. (R28, ADR-008)
+- **E05-REQ-37 — No androidx.media:** The companion shall not depend on `androidx.media` or construct `MediaController`. (INV-3, R24)
+- **E05-REQ-38 — No audio focus:** The companion shall not request audio focus. (INV-3, R24)
+- **E05-REQ-39 — No audio stream:** The companion shall not hold an audio stream or receive audio from the primary. (INV-3, R24)
+- **E05-REQ-40 — Four commands only:** The companion shall offer only play, pause, next, and previous transport commands. (R20, OQ-7)
+- **E05-REQ-41 — Center-stage card:** The full media card shall occupy the center stage at priority 700. (R23, INV-18)
+- **E05-REQ-42 — Card overlap:** The media card shall overlap the map band by at most 27% of its height. (R23, INV-19)
+- **E05-REQ-43 — Card map floor:** The media card shall not cover the position puck or the map attribution. (INV-19)
+- **E05-REQ-44 — Card geometry:** The full media card shall measure 328dp wide and 196dp high with three 64dp transport buttons. (DESIGN.md)
+- **E05-REQ-45 — Button gap:** The transport buttons shall have a 12dp gap. (DESIGN.md)
+- **E05-REQ-46 — Card haptic:** WHEN the rider presses a transport button, the companion shall provide haptic feedback. (UX)
+- **E05-REQ-47 — Card shown on active:** WHEN a media session becomes active, the companion shall show the full media card. (R34)
+- **E05-REQ-48 — Card yields:** The full media card shall yield the center stage to a call or notification. (R34, INV-18)
+- **E05-REQ-49 — State none:** WHEN `media_metadata` reports `state = none`, the companion shall hide the full media card. (R29, R34)
+- **E05-REQ-50 — Collapse after 8 s:** WHEN the full media card stays for 8 seconds without a tap, the companion shall collapse it to the media strip. (R35)
+- **E05-REQ-51 — Timer start:** The companion shall start the 8-second collapse timer when the full card reaches full opacity. (R35, UX)
+- **E05-REQ-52 — Any tap resets:** WHEN the rider taps the full media card, the companion shall restart its 8-second collapse timer. (R35, UX)
+- **E05-REQ-53 — Strip expands:** WHEN the rider taps the media strip, the companion shall expand the full media card for 8 seconds. (R36)
+- **E05-REQ-54 — Strip button works:** WHEN the rider taps the strip play/pause button, the companion shall send the command without expanding the card. (R20, UX)
+- **E05-REQ-55 — Strip content:** The media strip shall show the track, artist, and a 48dp play/pause button. (DESIGN.md)
+- **E05-REQ-56 — Strip separate band:** The media strip shall occupy its own 56dp band above the map and not the center stage. (R35, INV-18)
+- **E05-REQ-57 — Strip placement:** The media strip shall measure 328dp wide and sit 12dp above the map band. (DESIGN.md)
+- **E05-REQ-58 — Strip map floor:** The media strip shall not cover the position puck or the map attribution. (INV-19)
+- **E05-REQ-59 — Strip with metrics:** WHILE the media strip is visible, the companion shall keep the metrics row visible. (UX)
+- **E05-REQ-60 — Strip speed stage:** WHILE the media strip is visible, the companion shall show the speed at stage A. (UX)
+- **E05-REQ-61 — Strip hidden by card:** WHEN the full media card is shown, the companion shall hide the media strip. (INV-18, UX)
+- **E05-REQ-62 — Pause keeps size:** WHEN the active session pauses, the companion shall keep the media surface size and visibility and change only the play/pause icon. (R34, UX)
+- **E05-REQ-63 — Continuous visibility:** WHILE the session is active and no higher resident occupies center stage, the companion shall keep the media surface visible as card or strip. (R34)
+- **E05-REQ-64 — Hide both forms:** WHEN a notification or call occupies the center stage, the companion shall hide the full card and the strip within 120ms. (INV-18, ADR-008)
+- **E05-REQ-65 — No pause on hide:** WHEN a notification or call hides the media surface, the primary shall not pause the media session. (ADR-008)
+- **E05-REQ-66 — Restore after 600ms:** WHEN the last higher-priority card hides, the companion shall restore the media surface after 600ms in its previous form. (ADR-008)
+- **E05-REQ-67 — Restore full timer:** IF the restored form is the full card, THEN the companion shall restart its 8-second timer. (R35, ADR-008)
+- **E05-REQ-68 — Session end hides strip:** WHEN the bound session ends or its media notification is removed, the companion shall hide the media strip. (R34)
+- **E05-REQ-69 — Surface leaves only:** The companion shall permanently remove the media surface only when the session ends or its media notification is removed. (R34, ADR-008)
+- **E05-REQ-70 — Player button collapse:** WHEN the rider taps the player button while the full card is visible, the companion shall collapse the full card to the strip. (UX)
+- **E05-REQ-71 — Player button expand:** WHEN the rider taps the player button while the strip is visible, the companion shall show the full card for 8 seconds. (UX)
+- **E05-REQ-72 — Player button no playback change:** The player button shall not change the playback state. (UX)
+- **E05-REQ-73 — Tap journal:** WHEN the rider sends a transport command in an open ride, the companion shall write one `tap` journal line with that `cmdId`. (OKR-5, OKR-7)
+- **E05-REQ-74 — Applied journal:** WHEN the primary applies a media command in an open ride, it shall write one `applied` journal line with the same `cmdId`. (OKR-5)
+- **E05-REQ-75 — Additive journal:** The `tap` and `applied` events shall extend journal format v1 additively without changing existing lines. (OKR-5, OKR-7)
+- **E05-REQ-76 — OKR-5 arithmetic:** The OKR-5 measurement shall compute nearest-rank p95 from companion `tap` to primary `applied` with the same `cmdId` and `time_sync` offset. (OKR-5, ADR-008)
+- **E05-REQ-77 — G7 three players:** The G7 stand check shall run three popular players through four commands and record p95 ≤ 500 ms by journal. (OKR-5, G7)
+- **E05-REQ-78 — G7 audio focus:** The G7 stand check shall show no audio-focus request for the companion in `dumpsys audio`. (INV-3, R24)
+- **E05-REQ-79 — G7 dependencies:** The G7 check shall show no `androidx.media` dependency in the companion build. (INV-3, R24)
+- **E05-REQ-80 — OKR-7 pilot:** The OKR-7 pilot shall run 5–8 riders for 4 weeks and count rides with at least one companion `tap`. (OKR-7, A-10)
+- **E05-REQ-81 — OKR-7 evidence only:** The OKR-7 result shall come only from the four-week rider journals, not JVM or emulator tests. (OKR-7)
+- **E05-REQ-82 — Lines metadata only:** The `tap` and `applied` lines shall contain `cmdId` and v1 metadata only, never title, artist, or player text. (journal-format-v1)
+
+## Story Coverage Matrix
+
+Три истории; покрытие непрерывное и без пересечений — `E05-REQ-01..82`. Каждая история — Refined Story в [tickets/tickets.toml](tickets/tickets.toml) и своим файлом, с явными `covers`, своим уровнем проверки и своим `after`. Порядок строк — порядок сборки.
+
+| Story | Refined Story | Level | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- | --- |
+| `e05-s01-media-remote-controls-the-active-session` | [story](tickets/story-e05-s01-media-remote-controls-the-active-session.md) | both (jvm + emulator) | E05-REQ-01..49 | INV-3, INV-5, INV-17, INV-18, INV-19 | OKR-5 (команды и `ack`) |
+| `e05-s02-card-collapse-strip-and-stage` | [story](tickets/story-e05-s02-card-collapse-strip-and-stage.md) | both (jvm + emulator) | E05-REQ-50..72 | INV-18, INV-19 | — |
+| `e05-s03-command-journal-g7-and-okr7-pilot` | [story](tickets/story-e05-s03-command-journal-g7-and-okr7-pilot.md) | both + device (HITL) | E05-REQ-73..82 | INV-3 | OKR-5, OKR-7 |
+
+Первая история — `e05-s01-media-remote-controls-the-active-session`: она первой доказывает самый рискованный путь — привязку к сессии активного медиа-уведомления стороннего плеера (F-4) и четыре команды с `ack`; в ней же метаданные, неизвестный трек, «нет активного плеера» и карточка в центре. Вторая — `e05-s02-card-collapse-strip-and-stage`: сворачивание через 8 с, полоска 56dp, разворот касанием, пауза без смены размера, вытеснение уведомлением/звонком и возврат через 600 мс. Третья — `e05-s03-command-journal-g7-and-okr7-pilot`: аддитивные `tap`/`applied`, OKR-5 p95, стенд G7 и четырёхнедельный пилот OKR-7; это HITL-история.
+
+Уровни: `both` — JVM и эмулятор; `device` — два телефона/реальный стенд. G7 и пилот OKR-7 остаются открытыми HITL-пунктами до реального прогона и не закрываются JVM/эмулятором.
 
 ## Scope from the PRD
 
-Требования, которые эпик обязан закрыть (уточняются при refine): R20 (play, pause, next, previous применяются на `primary`), R21 (название, исполнитель и имя плеера, пока сессия активна), R22 (нет метаданных — кнопки и подпись «неизвестный трек»), R23 (карточка в той же центральной сцене с налезанием на карту не больше 27%), R24 (на `companion` нет аудиопотока и аудиофокуса), R28 (управляется сессия активного медиа-уведомления), R29 (нет сессии — состояние «нет активного плеера»), R34 (карточка видна, пока сессия активна), R35 (полная карточка сворачивается в полоску через 8 с), R36 (касание полоски разворачивает полную карточку).
+Требования, которые эпик обязан закрыть: R20 (play, pause, next, previous применяются на `primary`), R21 (название, исполнитель и имя плеера, пока сессия активна), R22 (нет метаданных — кнопки и подпись «неизвестный трек»), R23 (карточка в той же центральной сцене с налезанием на карту не больше 27%), R24 (на `companion` нет аудиопотока и аудиофокуса), R28 (управляется сессия активного медиа-уведомления), R29 (нет сессии — состояние «нет активного плеера» по кнопке плеера на 3 с), R34 (карточка видна, пока сессия активна), R35 (полная карточка сворачивается в полоску через 8 с), R36 (касание полоски разворачивает полную карточку).
 
-Решения и ограничения, на которые эпик опирается: решение владельца 2026-12-11 (пауза не скрывает плеер, уход только по уничтожению сессии или снятию медиа-уведомления, полная карточка 8 с → полоска, полоска и карточка делят один слот с уведомлениями, INV-18); OQ-7 (громкость и обложка — второй этап, пульт остаётся четыре команды), OQ-8 и INV-17 (выбора плеера нет вообще: сессия определяется активным медиа-уведомлением), C-3 и AGENTS.md (без special access к уведомлениям токена сессии не будет), AD-8 (единственный открытый `MediaController`, `getActiveSessions` только как резолвер пакета).
+Решения и ограничения, на которые эпик опирается: решение владельца 2026-12-11 (пауза не скрывает плеер, уход только по уничтожению сессии или снятию медиа-уведомления, полная карточка 8 с → полоска, полоска и карточка делят один слот с уведомлениями, INV-18); OQ-7 (громкость и обложка — второй этап, пульт остаётся четыре команды); OQ-8 и INV-17 (выбора плеера нет вообще: сессия определяется активным медиа-уведомлением); C-3 и AGENTS.md (без special access к уведомлениям токена сессии не будет), AD-8 (единственный открытый `MediaController`, `getActiveSessions` только как резолвер пакета); решение E04 от 2026-12-17 (special access и явное состояние отказа только на `primary`; на `companion` карточки/чипа доступа нет); journal-format-v1 и E04 s04 (E05 — владелец `tap`/`applied` и будущего пилота OKR-7).
 
 ## Done when
 
-- G7: три популярных плеера × четыре команды, p95 ≤ 500 мс по журналу; `dumpsys audio` на `companion` не показывает ни одного запроса аудиофокуса.
-- `gradlew.bat :companion:dependencies` не содержит `androidx.media`; в `:companion` нет `MediaController` и `requestAudioFocus` (INV-3, R24).
-- Карточка видна всё время, пока сессия активна; пауза не меняет ни размер, ни видимость, только иконку (R34).
-- Полная карточка сворачивается в полоску через 8 с без касаний, касание полоски разворачивает её ещё на 8 с, касание карточки сбрасывает отсчёт (R35, R36).
-- Плеер уходит только при уничтожении сессии или снятии медиа-уведомления; уведомление или звонок скрывают обе формы, после очереди плеер возвращается в прежнем размере (R34, INV-18, ADR-008).
-- Плеер без метаданных: карточка показывает подпись «неизвестный трек», кнопки работают (R22); без сессии вовсе — «нет активного плеера» по кнопке плеера на 3 с (R29).
-- Ни одного списка сессий и выбора плеера в UI: проверка экрана и grep по `getActiveSessions` — вызов только в `primary/media/SessionBinder.kt` (INV-17, R28).
-- Доступ к уведомлениям отозван: карточка деградации с переходом в настройки, экран поездки жив (INV-5).
+- G7: три популярных плеера × четыре команды, p95 ≤ 500 мс по журналу (`tap` → `applied` по `cmdId` с `time_sync`); `dumpsys audio` на `companion` не показывает ни одного запроса аудиофокуса; это открытый стендовый HITL-пункт до прогона (R20, OKR-5, E05-REQ-77..79).
+- `gradlew.bat :companion:dependencies` не содержит `androidx.media`; в `:companion` нет `MediaController` и `requestAudioFocus` (INV-3, R24, E05-REQ-37..39).
+- Медиа-поверхность видна, пока сессия активна и центр не занят элементом выше по приоритету; пауза не меняет ни размер, ни видимость, только иконку; полная карточка сворачивается в полоску через 8 с без касаний, касание полоски разворачивает её ещё на 8 с, касание карточки сбрасывает отсчёт (R34, R35, R36, E05-REQ-47..72).
+- Полоска — отдельная полоса 56dp над картой, не жилец центра; при уведомлении или звонке скрываются обе формы, после очереди плеер возвращается через 600 мс в прежнем размере; уходит только при уничтожении сессии или снятии медиа-уведомления (INV-18, ADR-008, E05-REQ-56..69).
+- Плеер без метаданных: карточка показывает подпись «неизвестный трек», кнопки работают (R22); без сессии вовсе — «нет активного плеера» по кнопке плеера на 3 с (R29); ни одного списка сессий и выбора плеера в UI: `getActiveSessions` — только `primary/media/SessionBinder.kt` как резолвер того же пакета (INV-17, R28, E05-REQ-05..07, E05-REQ-18..24).
+- Карточка в центральной сцене с приоритетом 700, налезание на карту не больше 27%, точка положения и атрибуция видны; команда уходит одной `media_command`, кнопка блокируется до `ack` или 1,5 с, повторное нажатие не шлёт вторую команду (R20, R23, INV-18, INV-19, E05-REQ-25..36, E05-REQ-41..45).
+- Журнал: `companion` пишет `tap` с `cmdId`, `primary` — `applied` с тем же `cmdId`; p95 OKR-5 считается по двум журналам с `time_sync` offset; добавление аддитивное, строки/формат v1 не ломаются; OKR-7 может считать поездки с `tap` (OKR-5, OKR-7, E05-REQ-73..76, E05-REQ-80..82).
+- Доступ к уведомлениям отсутствует или отозван: `primary` не создаёт MediaBridge и не шлёт медиакадры; его явное состояние и переход в настройки остаются из E04; на `companion` карточки/чипа доступа нет, экран поездки достижим; «нет активного плеера» — только по кнопке плеера на 3 с (INV-5, E04-REQ-08/10, E05-REQ-09, E05-REQ-21..23).
+- OKR-7 — открытый HITL-пункт: после E05 провести 4 недели с 5–8 райдерами и посчитать долю поездок с командой с руля по локальным журналам; JVM/эмулятор его не закрывают (OKR-7, A-10, E05-REQ-80..81).
 
 ## Boundaries
 
@@ -63,21 +164,38 @@ risk: high
 - Non-goal: аудиопоток, `MediaSessionCompat` и `requestAudioFocus` на `companion` (INV-3, R24).
 - Non-goal: держать плеер в центре, когда его вытеснили уведомление или звонок; второй жилец центра не появляется (INV-18).
 - Non-goal: полоса карты, уведомления в центральной сцене и раскладка экрана — E03/E04/E02; здесь карточка, полоска, их тайминги и команды.
+- Non-goal: карточка или чип «нет доступа к уведомлениям» на `companion`; special access и его явное состояние живут только на `primary` (E04-REQ-08/10, решение 2026-12-17). ADR-008 в этой части устарел и не становится требованием E05.
+- Non-goal: новые или изменённые кадры `:protocol`, новая версия схемы, `pair`/settings/cancel-кадры; `media_metadata` (0x12) и `media_command` (0x20) используются как есть в v2.1.
+- Non-goal: версии, `VeloBuild.kt`, релиз, E06 и E03; они не начинаются здесь.
 - Touch point: `MediaSessionManager` и `MediaController` — ОС и сторонние плееры владеют сессиями и поведением уведомлений.
-- Touch point: канал команд с `ack` и очередь CONTROL — владелец E01.
-- Touch point: слот центральной сцены, высота полосы карты и настройки экрана — владелец E02; уведомления делят этот слот — E04.
+- Touch point: канал команд с `ack` и очередь CONTROL — владелец E01; `media_command` не повторяется при отказе очереди (ADR-004).
+- Touch point: слот центральной сцены, высота полосы карты и настройки экрана — владелец E02; уведомления делят этот слот — E04. `MediaStripBand`, `RideSession.setStripVisible` и арбитр потребляются здесь, а не переписываются.
+- Touch point: special access и слушатель уведомлений — владелец E04; E05 потребляет доступ и не добавляет companion-состояние доступа.
+- Touch point: журнал сессии и формат v1 — владелец E01; E05 добавляет `tap`/`applied` аддитивно, без изменения существующих строк.
 
 ## References
 
 - parent — _bmad-output/initiative-velocompanion/initiative-velocompanion.md, section Capabilities
 - prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Epic map, E05: Media remote
 - prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Requirements, INIT-04 — Media remote (R20..R24, R28, R29, R34, R35, R36)
-- prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Invariants (INV-17, INV-18)
+- prd — _bmad-output/prd-velocompanion/prd-velocompanion.md, section Invariants (INV-3, INV-5, INV-17, INV-18, INV-19)
 - ux — _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md, sections Components (Media card, Media strip), Layout & Spacing
-- ux — _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player, #center-stage, #state-patterns
-- architecture — _bmad-output/arch-velocompanion/arch-velocompanion.md, sections AD-8, AD-4 (Frame catalog: `media_command`, `media_metadata`, `ack`), Операционный конверт (G7)
+- ux — _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player, #center-stage, #state-patterns, #notification-queue, #settings
+- architecture — _bmad-output/arch-velocompanion/arch-velocompanion.md, sections AD-4, AD-5, AD-8, AD-9, AD-10, AD-11, AD-14, Frame catalog v2, Операционный конверт (G7), Consistency conventions
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md
 - architecture — _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
+- architecture — _bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md
+- contract — protocol/SCHEMA-v2.md, sections Registry, media_metadata, media_command
+- contract — docs/journal-format-v1.md, sections 2.1 Events and metrics, 3.1 Merge and OKR arithmetic
+- contract — docs/notification-evidence-g6-and-okr7.md, sections OKR-7 — four-week pilot, Scripts and where they live
+- decision — _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/story-e04-s01-notification-access-and-filter.md, Notes (2026-12-17)
+- decision — _bmad-output/initiative-velocompanion/stand-checks.md, section 2026-12-17 — E04: итог стенда и новые наблюдения
+- handoff — _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/story-e04-s04-evidence-journal-g6-and-okr7-pilot-plan.md, sections Story coverage, Verification
 - policy — AGENTS.md, sections Conventions that differ from defaults, Corrections verified against the architecture spine
 
 ## Notes
@@ -85,5 +203,13 @@ risk: high
 - Decision: 2026-12-09 — эпик ждёт E01 и E02: команде нужен канал с `ack`, карточке — место на экране поездки; в первый релиз эпик входит, ничего не режем (OQ-11, A-6).
 - Decision: 2026-12-09 — селектор сессии — токен из активного медиа-уведомления, а не `getActiveSessions` и не «то, что играет»; список сессий отсутствует структурно (OQ-8, INV-17, ADR-008).
 - Decision: 2026-12-11 — жизненный цикл карточки переписан: она живёт, пока сессия активна, пауза её не скрывает, полная форма сворачивается в полоску через 8 с и разворачивается касанием, уход только при уничтожении сессии или снятии медиа-уведомления; полная карточка и полоска делят слот с уведомлениями (`covers` расширен на R34, R35, R36 и INV-18).
-- Open question: поведение `EXTRA_MEDIA_SESSION` и видимость медиа-уведомлений у сторонних плееров на Android 13+ (F-4); снимается гейтом G7 на трёх плеерах, владелец — истории эпика.
-- Assumption: риск high: совместимость сторонних плееров — одна из двух зон, в которых PRD меньше всего уверен.
+- Source conflict: тонкий E05 Done when (2026-12-09) и ADR-008 §Доступ и разрешения требуют карточку деградации/«нет доступа к уведомлениям» на `companion`, а закрытые E04-REQ-08/10 и решение владельца 2026-12-17 оставляют special access и явное состояние только на `primary` и запрещают карточку/чип доступа на `companion`.
+- Decision: 2026-12-18 — E05 следует позднейшему закрытому решению E04: special access и его явное состояние остаются только на `primary`; `companion` не показывает карточку/чип доступа; без доступа к слушателю `primary` не создаёт MediaBridge и не шлёт медиакадры, а райдер видит «Нет активного плеера» только по кнопке плеера на 3 с; экран поездки остаётся достижимым. Формулировка ADR-008 устарела и требует отдельной правки архитектора; в E05 она не становится UI-требованием.
+- Decision: 2026-12-18 — PRD judgment gate пройден: PRD, UX-контракт, ADR-008 и сохранённые заметки эпика уже задают поведение райдера, правила, failure paths и доказательства; отдельный `prd-epic` не нужен. F-4/G7 — стендовый вопрос, а не открытая продуктовая или UX-разработка.
+- Decision: 2026-12-18 — нарезка: три Refined Stories `s01 → s02 → s03`; s01 — привязка сессии, метаданные, полная карточка и команды; s02 — сворачивание, полоска, пауза и приоритет сцены; s03 — аддитивный журнал `tap`/`applied`, OKR-5, G7 и пилот OKR-7. `after`: s01 — гейты E01/E02, s02 — [1], s03 — [1,2]; `hitl=true` только у s03 (G7 и OKR-7), s01/s02 — JVM и эмулятор.
+- Decision: 2026-12-18 — журнал: `tap` на `companion` и `applied` на `primary` несут `cmdId`, оба ride-scoped, без строк с `session=none`; добавление аддитивное, существующие строки и формат v1 не меняются. Билдер обновляет `docs/journal-format-v1.md`, golden-line тесты и измерение OKR-5; этот PR нарезки документ, скрипты и код не меняет.
+- Decision: 2026-12-18 — OKR-5/OKR-7 ownership: s01 владеет измеряемым путём команд (`media_command`/`ack`), s03 — журналом, p95, G7 и пилотом. G7 (три плеера × четыре команды, p95 ≤ 500 мс) и четырёхнедельный пилот OKR-7 (5–8 райдеров) остаются открытыми HITL/стенд-пунктами; JVM/эмулятор их не закрывают.
+- Decision: 2026-12-18 — протокол не меняется: `media_metadata` (0x12) и `media_command` (0x20) остаются как есть в v2.1; новых типов, изменений длины/раскладки, `:protocol`, версий и `VeloBuild.kt` нет. `getActiveSessions` разрешён только в `primary/media/SessionBinder.kt` как резолвер того же пакета и никогда не попадает в UI/список.
+- Open question: F-4 — поведение `EXTRA_MEDIA_SESSION` и видимость медиа-уведомлений у сторонних плееров на Android 13+ (стенд, не блокирует нарезку); снимается гейтом G7 на трёх плеерах в s03.
+- Open question: OKR-7 — пилот 4 недели / 5–8 райдеров остаётся открытым HITL-пунктом после E05; `tap` теперь появится в s03, но пилот не закрывается JVM/эмулятором; владелец — s03.
+- Assumption: риск high: совместимость сторонних плееров — одна из двух зон, в которых PRD меньше всего уверен; проверка сверх критериев s01 — при двух установленных плеерах и одном активном медиа-уведомлении `primary` управляет только пакетом этого уведомления, а `companion` не показывает список.
