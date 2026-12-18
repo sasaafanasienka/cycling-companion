@@ -1,5 +1,6 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.media.MediaSignal
 import com.velocompanion.companion.notifications.NotificationSignal
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +64,22 @@ interface RideFrameSource {
      */
     val notifications: Flow<NotificationSignal>
         get() = emptyFlow()
+
+    /**
+     * Media signals of E05 s01: decoded `media_metadata` and `ack` frames from
+     * the primary. The live [CompanionRideFeed] emits them after the
+     * unknown-removed gate; fakes default to an empty flow (E05-REQ-10..16).
+     */
+    val media: Flow<MediaSignal>
+        get() = emptyFlow()
+
+    /**
+     * Send one `media_command` through the live link. `false` means the
+     * outbound queue refused the frame; the rider's tap is not retried
+     * (E05-REQ-35). The default keeps fakes and sources without a link
+     * compiling; only the live feed has a transport.
+     */
+    fun sendMediaCommand(command: Int, commandId: Int): Boolean = false
 
     /**
      * Measurement sink of this source (`E02-REQ-145..151`). The live

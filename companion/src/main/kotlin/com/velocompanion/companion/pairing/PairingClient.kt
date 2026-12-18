@@ -149,6 +149,13 @@ class PairingClient(
     val isSubscribed: Boolean get() = subscribed
 
     /**
+     * The next shared frame sequence number. Media commands are built by the
+     * graph on this same counter, so `hello`/`ack` and `media_command` never
+     * share a sequence by accident (E01-REQ-20, E05-REQ-25).
+     */
+    fun nextSeq(): Int = seq.next()
+
+    /**
      * Effective schema version negotiated with the primary's `hello` (ADR-005,
      * ADR-015); `null` until a compatible primary `hello` arrived on this link.
      */

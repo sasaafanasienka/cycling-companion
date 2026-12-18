@@ -46,6 +46,7 @@ import com.velocompanion.companion.platform.PermissionState
 import com.velocompanion.companion.platform.SystemMonotonicClock
 import com.velocompanion.companion.platform.SystemWallClock
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
 import kotlinx.coroutines.CoroutineScope
@@ -233,6 +234,10 @@ class CompanionPairingGraph(context: Context) {
         if (started) return
         started = true
         CompanionRideRuntime.feed.attachJournal(companionJournal)
+        // E05 s01: media commands leave through the same outbound channel and
+        // identity gate as every other frame; the feed is the seam the ride
+        // screen calls.
+        CompanionRideRuntime.feed.mediaCommandSink = ::sendMediaCommand
         startSender()
         refreshNotification(force = true)
         refreshPlatformStatus()
@@ -421,6 +426,7 @@ class CompanionPairingGraph(context: Context) {
     fun stop() {
         started = false
         CompanionRideRuntime.feed.attachJournal(null)
+        CompanionRideRuntime.feed.mediaCommandSink = null
         CompanionRideRuntime.feed.onLinkDown()
         CompanionLinkService.stop(appContext)
         autoJob?.cancel()
@@ -938,6 +944,22 @@ class CompanionPairingGraph(context: Context) {
             }
         }
         companionJournal.onLinkState(name, reason)
+    }
+
+    /**
+     * Build one `media_command` on the shared sequence counter and hand it to
+     * the existing outbound channel. A full channel is a rejection: the rider's
+     * tap is not queued again (E05-REQ-25, 26, 35).
+     */
+    private fun sendMediaCommand(command: Int, commandId: Int): Boolean {
+        val link = linkSlot.link ?: return false
+        if (link.state.value !is LinkState.Live) return false
+        if (!client.isIdentityConfirmed) return false
+        val frame = Frame(
+            seq = client.nextSeq(),
+            payload = MediaCommandPayload(command = command, commandId = commandId),
+        )
+        return outbound.trySend(frame).isSuccess
     }
 
     private fun enqueue(frames: List<Frame>) {

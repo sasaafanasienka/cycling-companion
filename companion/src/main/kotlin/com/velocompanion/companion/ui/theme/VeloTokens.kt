@@ -84,6 +84,16 @@ object VeloType {
     const val CARD_GLYPH_SP = 24f
     const val CARD_GLYPH_LINE_SP = 36f
 
+    /** Media card (DESIGN.md, typography track-title/track-artist/track-player). */
+    const val TRACK_TITLE_SP = 28f
+    const val TRACK_TITLE_LINE_SP = 32f
+    const val TRACK_TITLE_TRACKING_SP = -0.4f
+    const val TRACK_ARTIST_SP = 20f
+    const val TRACK_ARTIST_LINE_SP = 26f
+    const val TRACK_PLAYER_SP = 14f
+    const val TRACK_PLAYER_LINE_SP = 18f
+    const val TRACK_PLAYER_TRACKING_SP = 0.6f
+
     /** Call card (DESIGN.md, typography caller): 32/38, weight 700. */
     const val CALLER_SP = 32f
     const val CALLER_LINE_SP = 38f
@@ -257,6 +267,13 @@ object VeloDimens {
     const val MEDIA_STRIP_GAP_DP = 12
     const val MEDIA_STRIP_CORNER_DP = 16
     const val METRICS_RAISE_WITH_STRIP_DP = 68
+
+    /** Media card of E05 s01 (DESIGN, `media-card`): 328×196dp, three 64dp buttons, 12dp gaps. */
+    const val MEDIA_CARD_HEIGHT_DP = 196
+    const val MEDIA_BUTTON_DP = 64
+    const val MEDIA_BUTTON_GAP_DP = 12
+    const val MEDIA_BUTTON_RADIUS_DP = 16
+    const val MEDIA_GLYPH_DP = 24
 }
 
 /** Прозрачности и производные доли из DESIGN.md (`opacity`). */
@@ -317,4 +334,10 @@ object VeloTimings {
 
     /** Кнопка резерва предлагается, когда связи нет дольше 5 с (E02-REQ-138). */
     const val FALLBACK_OFFER_AFTER_MS = 5_000L
+
+    /** Media command wait for its `ack`; a timeout unblocks without resending (E05-REQ-32). */
+    const val MEDIA_COMMAND_TIMEOUT_MS = 1_500L
+
+    /** «Нет активного плеера» after a player-button tap without a session (E05-REQ-21). */
+    const val MEDIA_NO_PLAYER_MS = 3_000L
 }

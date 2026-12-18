@@ -1,11 +1,18 @@
 package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.journal.CompanionJournal
+import com.velocompanion.companion.media.MediaMetadata
+import com.velocompanion.companion.media.MediaPlayback
+import com.velocompanion.companion.media.MediaSignal
 import com.velocompanion.companion.notifications.NotificationResidentReader
 import com.velocompanion.companion.notifications.NotificationSignal
 import com.velocompanion.companion.notifications.toSignal
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.FrameFlags
+import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.IconPayload
+import com.velocompanion.protocol.payload.MediaMetadataPayload
+import com.velocompanion.protocol.payload.MediaPlaybackState
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
@@ -18,6 +25,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 /** Состояние сессии на руле: ещё не начиналась, жива или закрыта концом поездки. */
 enum class CompanionSessionState {
@@ -64,6 +74,31 @@ class CompanionRideFeed : RideFrameSource {
      */
     private val _notifications = MutableSharedFlow<NotificationSignal>(extraBufferCapacity = 32)
     override val notifications: Flow<NotificationSignal> = _notifications
+
+    /**
+     * Media signals of E05 s01: `media_metadata` and `ack` frames from the
+     * primary. The current metadata is a conflated state so a ride screen
+     * opened while the session is already active still receives the current
+     * track; acks are one-shot events. The ride session owns the card, the
+     * no-player state and the command pending/ack tracking.
+     */
+    private val _mediaMetadata = MutableStateFlow<MediaMetadata?>(null)
+    private val _mediaAcks = MutableSharedFlow<MediaSignal.Ack>(extraBufferCapacity = 16)
+    override val media: Flow<MediaSignal> = merge(
+        _mediaMetadata.filterNotNull().map { metadata -> MediaSignal.Metadata(metadata) },
+        _mediaAcks,
+    )
+
+    /**
+     * Live transport for `media_command`, installed by [CompanionPairingGraph]
+     * while its link is alive and by a debug scenario in `src/debug`. `false`
+     * means the outbound queue refused the frame (E05-REQ-35).
+     */
+    @Volatile
+    var mediaCommandSink: ((command: Int, commandId: Int) -> Boolean)? = null
+
+    override fun sendMediaCommand(command: Int, commandId: Int): Boolean =
+        mediaCommandSink?.invoke(command, commandId) ?: false
 
     /**
      * Событие конца поездки для экрана (E02-REQ-109..111). Один кадр
@@ -180,6 +215,8 @@ class CompanionRideFeed : RideFrameSource {
             is RideSessionPayload -> onRideSession(payload)
             is NotificationPayload -> onNotification(payload)
             is IconPayload -> onIcon(payload)
+            is MediaMetadataPayload -> onMediaMetadata(payload, frame.flags.has(FrameFlags.TRUNCATED))
+            is AckPayload -> onAck(payload)
             else -> Unit
         }
     }
@@ -254,6 +291,38 @@ class CompanionRideFeed : RideFrameSource {
                 bitmap = payload.bitmap.toList(),
             ),
         )
+    }
+
+    /**
+     * E05 s01: one `media_metadata` becomes one metadata signal. Unknown
+     * future state values are ignored instead of being guessed. The frame's
+     * TRUNCATED bit is carried to the card mapping; state `none` keeps the
+     * same signal and the session hides the card (E05-REQ-13, 15, 16, 49).
+     */
+    private fun onMediaMetadata(payload: MediaMetadataPayload, truncated: Boolean) {
+        if (ended) return
+        val playback = when (payload.state) {
+            MediaPlaybackState.PLAYING -> MediaPlayback.PLAYING
+            MediaPlaybackState.PAUSED -> MediaPlayback.PAUSED
+            MediaPlaybackState.NONE -> MediaPlayback.NONE
+            else -> return
+        }
+        _mediaMetadata.value = MediaMetadata(
+            playback = playback,
+            player = payload.player,
+            title = payload.title,
+            artist = payload.artist,
+            truncated = truncated,
+        )
+    }
+
+    /**
+     * E05-REQ-28..34: any `ack` is forwarded with its `ackedSeq`/status; the
+     * ride session accepts only the one matching its pending `commandId`.
+     */
+    private fun onAck(payload: AckPayload) {
+        if (ended) return
+        _mediaAcks.tryEmit(MediaSignal.Ack(commandId = payload.ackedSeq, status = payload.status))
     }
 
     private fun onRideControl(payload: RideControlPayload) {

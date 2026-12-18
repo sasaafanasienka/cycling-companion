@@ -1,0 +1,31 @@
+E05 s01 — media remote, emulator evidence (not a physical phone)
+Date: 2026-12-18
+AVD: Pixel_9, Android 17 (API 37), override size 945x2185 px, physical density 420 (2.625 px/dp)
+APK: companion-debug.apk built from branch feat/e05-s01-media-remote-controls-the-active-session
+Scenario: debug-only demo_media through CompanionRideFeed and real v2.1 payloads; no real player
+Serial used for all commands: emulator-5554
+
+Geometry (scenario "card" UI dump, e05-s01-media-card-playing-ui.xml):
+- stage-card outer card: [42,1030][903,1545] -> 861 x 515 px = 328.0 x 196.2 dp
+- media-card inner content after 20dp card padding: [95,1083][850,1492]
+- map-band: [0,1571][945,2185] -> map top 1571 px
+- map-puck-zone: [326,1805][620,2099]
+- map-attribution: [672,2065][924,2102]
+- card bottom 1545 px < map top 1571 px -> overlap 0 px (0.0%); E02 limit is floor(0.27 x 614) = 165 px
+- transport buttons: previous [95,1324][263,1492], play/pause [295,1324][463,1492], next [495,1324][663,1492]
+  each 168 x 168 px = 64.0 dp; gaps 32 px = 12.19 dp (the 12dp token)
+- player button target in the rail: resource-id player-toggle [498,116][624,226]
+
+Scenarios captured:
+- e05-s01-media-card-playing.png: Spotify / Плот / Земфира; pause glyph while playing.
+- e05-s01-media-card-paused.png: same track; play glyph while paused (card stays full).
+- e05-s01-media-card-unknown-track.png (+ -ui.xml): player Плеер, title «Неизвестный трек», artist empty, buttons active.
+- e05-s01-media-card-truncated.png (+ -ui.xml, -text.txt): player/title/artist all over their wire limits; TRUNCATED frame; companion appends «…» to fields at their byte-close limit. UI semantics text is the wire-limited string plus the ellipsis, e.g. media-player `Очень длинное имя музыкал…`.
+- e05-s01-media-no-player.png (+ -ui.xml): after tapping player-toggle with no session; «Нет активного плеера» + «Запусти музыку на основном телефоне», transport buttons enabled="false".
+- e05-s01-media-no-player-gone.png: the no-player card is gone later (3 s timer; the UI probe found no stage-card/media-card after waiting).
+- e05-s01-media-command-pending.png: after tapping the middle transport button in the "pending" debug scenario; «Применяется» visible and the three buttons are muted/disabled; no second tap is sent (1.5 s timeout state).
+- e05-s01-media-preempted-by-notification.png (+ -ui.xml): notification card in the center stage; media card is not painted as a second item.
+- e05-s01-media-restored-after-notification.png: media card returns through the existing E02 arbiter after the notification card's 3 s + 600 ms return.
+- e05-s01-media-before-state-none.png / e05-s01-media-after-state-none.png: `media_metadata state=none` hides the card (UI dump loses media-card/stage-card).
+
+Open: this run proves the companion card/states with a debug simulated primary. The real primary listener/media binding and the three-player G7 stand are not claimed by the emulator run; they stay open for s03 (F-4, OKR-5/G7). The emulator is an AVD, not a physical phone.

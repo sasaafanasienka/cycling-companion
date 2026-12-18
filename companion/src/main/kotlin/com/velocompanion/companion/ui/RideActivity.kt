@@ -30,6 +30,7 @@ import com.velocompanion.companion.ride.RideWindowRule
 import com.velocompanion.companion.ride.SharedPreferencesRideSettingsStore
 import com.velocompanion.companion.ride.ui.CallCard
 import com.velocompanion.companion.ride.ui.CenterCardStub
+import com.velocompanion.companion.ride.ui.MediaCard
 import com.velocompanion.companion.ride.ui.MissedCallCard
 import com.velocompanion.companion.ride.ui.NotificationCard
 import com.velocompanion.companion.ride.ui.RideScreen
@@ -67,6 +68,7 @@ class RideActivity : ComponentActivity() {
             demoEnd = intent.getBooleanExtra(EXTRA_DEMO_END, false),
             demoFilter = intent.getBooleanExtra(EXTRA_DEMO_FILTER, false),
             demoNotification = intent.getStringExtra(EXTRA_DEMO_NOTIFICATION),
+            demoMedia = intent.getStringExtra(EXTRA_DEMO_MEDIA),
         )
         val frames = RideSourceProvider.create(options)
 
@@ -134,6 +136,7 @@ class RideActivity : ComponentActivity() {
                             val notification = state.notification
                             val call = state.call
                             val missed = state.missedCall
+                            val media = state.media
                             when {
                                 resident.kind == ResidentKind.Notification && notification != null ->
                                     NotificationCard(
@@ -147,6 +150,15 @@ class RideActivity : ComponentActivity() {
 
                                 resident.kind == ResidentKind.MissedCall && missed != null ->
                                     MissedCallCard(card = missed, highContrast = state.highContrast)
+
+                                resident.kind == ResidentKind.Media && media != null ->
+                                    MediaCard(
+                                        card = media,
+                                        highContrast = state.highContrast,
+                                        onCommand = { command ->
+                                            ride.actions.onMediaCommand?.invoke(command)
+                                        },
+                                    )
 
                                 else -> CenterCardStub(
                                     lines = if (longCard) LONG_CARD_LINES else 0,
@@ -221,6 +233,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: сценарий карточки уведомления. */
         const val EXTRA_DEMO_NOTIFICATION: String = "demo_notification"
+
+        /** Только debug вместе с `demo_stream`: сценарий карточки плеера E05 s01. */
+        const val EXTRA_DEMO_MEDIA: String = "demo_media"
 
         /** Только debug: держать нули до первого кадра дольше 1 с для скриншота (E02-REQ-135). */
         const val EXTRA_DEMO_ZEROS: String = "demo_zeros"

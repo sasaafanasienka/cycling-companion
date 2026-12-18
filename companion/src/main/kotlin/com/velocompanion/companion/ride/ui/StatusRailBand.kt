@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -424,6 +425,7 @@ private fun PlayerButton(onClick: () -> Unit) {
         modifier = Modifier
             .width(VeloDimens.PLAYER_BUTTON_DP.dp)
             .fillMaxHeight()
+            .testTag(PLAYER_BUTTON_TAG)
             .semantics {
                 role = Role.Button
                 onClick(label = RideCopy.TALKBACK_PLAYER) {
@@ -443,3 +445,6 @@ private fun PlayerButton(onClick: () -> Unit) {
 }
 
 private const val MISSED_CHIP_BORDER_DP = 2
+
+/** Tag for the emulator tap/dump; the player button is the only rail target of E05 s01. */
+internal const val PLAYER_BUTTON_TAG: String = "player-toggle"

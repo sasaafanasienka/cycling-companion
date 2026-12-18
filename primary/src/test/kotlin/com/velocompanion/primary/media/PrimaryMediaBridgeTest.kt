@@ -1,0 +1,486 @@
+package com.velocompanion.primary.media
+
+import com.velocompanion.protocol.DecodeResult
+import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.FrameCodec
+import com.velocompanion.protocol.FrameFlags
+import com.velocompanion.protocol.Utf8
+import com.velocompanion.protocol.payload.AckPayload
+import com.velocompanion.protocol.payload.AckStatus
+import com.velocompanion.protocol.payload.MediaCommand
+import com.velocompanion.protocol.payload.MediaMetadataPayload
+import com.velocompanion.protocol.payload.MediaPlaybackState
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * JVM proof of the primary media remote (E05-REQ-01..15, 27, 28, 33, 36):
+ * a fake media manager/resolver and fake controllers replace the framework;
+ * the producer runs the same pure bridge the listener feeds on a device.
+ */
+class PrimaryMediaBridgeTest {
+
+    @Test
+    fun `token binds the same-package controller and sends metadata on binding`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Плот", artist = "Земфира")
+        harness.resolver.tokenControllers["token-1"] = controller
+
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "token-1", isMedia = true)
+
+        assertEquals(1, harness.resolver.tokenCalls)
+        assertEquals(0, harness.resolver.packageCalls)
+        assertEquals(1, controller.callbacks.size)
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.PLAYING, payload.state)
+        assertEquals("Player com.spotify", payload.player)
+        assertEquals("Плот", payload.title)
+        assertEquals("Земфира", payload.artist)
+    }
+
+    @Test
+    fun `a controller from a different package is rejected and released`() {
+        val harness = Harness()
+        val foreign = FakeController("com.other")
+        harness.resolver.tokenControllers["token-foreign"] = foreign
+
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "token-foreign", isMedia = true)
+
+        assertTrue(foreign.released)
+        assertTrue(foreign.callbacks.isEmpty())
+        assertTrue(harness.frames.isEmpty(), "E05-REQ-03: no frame from a foreign controller")
+    }
+
+    @Test
+    fun `missing token uses the same-package resolver and a present token does not`() {
+        val harness = Harness()
+        val byPackage = FakeController("com.spotify")
+        harness.resolver.packageControllers["com.spotify"] = byPackage
+
+        harness.bridge.onMediaNotification("key-1", "com.spotify", null, isMedia = true)
+
+        assertEquals(0, harness.resolver.tokenCalls)
+        assertEquals(1, harness.resolver.packageCalls)
+        assertEquals(1, byPackage.callbacks.size)
+        assertEquals(1, harness.frames.size)
+
+        val second = Harness()
+        val byToken = FakeController("com.spotify")
+        second.resolver.tokenControllers["t"] = byToken
+        second.resolver.packageControllers["com.spotify"] = FakeController("com.spotify")
+        second.bridge.onMediaNotification("key-2", "com.spotify", "t", isMedia = true)
+        assertEquals(1, second.resolver.tokenCalls)
+        assertEquals(0, second.resolver.packageCalls, "E05-REQ-05: resolver only without a token")
+    }
+
+    @Test
+    fun `a token without a controller resolves nothing and sends nothing`() {
+        val harness = Harness()
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "missing", isMedia = true)
+        assertTrue(harness.frames.isEmpty())
+        assertEquals(0, harness.resolver.packageCalls)
+    }
+
+    @Test
+    fun `a same-key same-token update keeps one controller and does not resend`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "t", isMedia = true)
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "t", isMedia = true)
+
+        assertEquals(1, harness.resolver.tokenCalls)
+        assertEquals(1, controller.callbacks.size)
+        assertEquals(1, harness.frames.size, "an update of the same media notification keeps the binding")
+    }
+
+    @Test
+    fun `a new media notification replaces the old controller and old removal cannot clear it`() {
+        val harness = Harness()
+        val first = FakeController("com.spotify")
+        val second = FakeController("com.other", title = "Другой трек")
+        harness.resolver.tokenControllers["first"] = first
+        harness.resolver.tokenControllers["second"] = second
+
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "first", isMedia = true)
+        harness.bridge.onMediaNotification("key-2", "com.other", "second", isMedia = true)
+        harness.frames.clear()
+
+        assertTrue(first.released)
+        assertFalse(second.released)
+        harness.bridge.onNotificationRemoved("key-1", "com.spotify")
+        assertFalse(second.released, "E05-REQ-04: one open controller, keyed to the active notification")
+        assertTrue(harness.frames.isEmpty())
+    }
+
+    @Test
+    fun `metadata and playback callbacks each send media_metadata`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Первый", artist = "Автор")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        controller.title = "Второй"
+        controller.artist = "Другой автор"
+        controller.metadataChanged()
+        val first = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals("Второй", first.title)
+        assertEquals("Другой автор", first.artist)
+        assertEquals(MediaPlaybackState.PLAYING, first.state)
+
+        harness.frames.clear()
+        controller.playback = MediaPlayback.PAUSED
+        controller.playbackChanged()
+        val paused = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.PAUSED, paused.state, "E05-REQ-13: paused is 2")
+    }
+
+    @Test
+    fun `a new live link resends the current metadata and no access sends nothing`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Плот", artist = "Земфира")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onLinkLive()
+        assertEquals(1, harness.frames.size)
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals("Плот", payload.title)
+
+        harness.frames.clear()
+        harness.access = false
+        harness.bridge.onLinkLive()
+        assertTrue(harness.frames.isEmpty(), "E05-REQ-09/11: no metadata without listener access")
+    }
+
+    @Test
+    fun `notification removal sends state none once and releases the controller`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("another-key", "com.spotify")
+        assertTrue(harness.frames.isEmpty())
+        assertFalse(controller.released)
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.NONE, none.state, "E05-REQ-08: state none is 3")
+        assertTrue(controller.released)
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        assertEquals(1, harness.frames.size, "the end frame is sent once")
+    }
+
+    @Test
+    fun `session destruction sends state none and releases the controller`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        controller.destroyed()
+
+        assertTrue(controller.released)
+        val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.NONE, none.state)
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        assertEquals(1, harness.frames.size, "removal after destroy does not repeat the end frame")
+    }
+
+    @Test
+    fun `without access no controller is resolved and no frame is sent`() {
+        val harness = Harness(access = false)
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+
+        assertEquals(0, harness.resolver.tokenCalls)
+        assertTrue(harness.frames.isEmpty())
+        assertFalse(controller.released)
+    }
+
+    @Test
+    fun `revoked access releases without a media frame and blocks further changes`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.access = false
+        controller.title = "Поздний трек"
+        controller.metadataChanged()
+
+        assertTrue(harness.frames.isEmpty(), "E05-REQ-09: revoked access sends no media frame")
+        assertTrue(controller.released)
+    }
+
+    @Test
+    fun `own package and non-media notifications are ignored before any resolution`() {
+        val harness = Harness(ownPackage = "com.velocompanion.primary")
+        harness.resolver.tokenControllers["t"] = FakeController("com.velocompanion.primary")
+        harness.resolver.packageControllers["com.spotify"] = FakeController("com.spotify")
+
+        harness.bridge.onMediaNotification("own", "com.velocompanion.primary", "t", isMedia = true)
+        harness.bridge.onMediaNotification("chat", "com.spotify", "t", isMedia = false)
+
+        assertEquals(0, harness.resolver.tokenCalls)
+        assertEquals(0, harness.resolver.packageCalls)
+        assertTrue(harness.frames.isEmpty())
+    }
+
+    @Test
+    fun `oversized fields are truncated on code-point boundaries and the frame is 136 bytes`() {
+        val harness = Harness()
+        val title = "ж".repeat(100)
+        val artist = "a".repeat(100)
+        val player = "p".repeat(100)
+        val controller = FakeController("com.spotify", title = title, artist = artist)
+        harness.playerName = { player }
+        harness.resolver.tokenControllers["t"] = controller
+
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        val frame = harness.frames.single()
+        val payload = assertIs<MediaMetadataPayload>(frame.payload)
+        assertTrue(payload.wasTruncated, "E05-REQ-15: the producer knows the payload was cut")
+
+        val bytes = FrameCodec.encode(frame)
+        assertEquals(MediaMetadataPayload.MAX_FRAME_BYTES, bytes.size)
+        assertEquals(136, bytes.size)
+        val decoded = assertIs<DecodeResult.Decoded>(FrameCodec.decode(bytes)).frame
+        assertTrue(decoded.flags.has(FrameFlags.TRUNCATED))
+        val wire = assertIs<MediaMetadataPayload>(decoded.payload)
+        assertEquals(48, Utf8.byteLength(wire.title))
+        assertEquals("ж".repeat(24), wire.title, "truncation never splits a code point")
+        assertEquals(32, Utf8.byteLength(wire.artist))
+        assertEquals(48, Utf8.byteLength(wire.player))
+    }
+
+    @Test
+    fun `each of the four commands is applied and acked with its commandId`() {
+        val expected = mapOf(
+            MediaCommand.PLAY to "play",
+            MediaCommand.PAUSE to "pause",
+            MediaCommand.NEXT to "next",
+            MediaCommand.PREVIOUS to "previous",
+        )
+        expected.forEach { (command, transportCall) ->
+            val harness = Harness()
+            val controls = FakeTransportControls()
+            val controller = FakeController("com.spotify", controls = controls)
+            harness.resolver.tokenControllers["t"] = controller
+            harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+            harness.frames.clear()
+
+            harness.bridge.onCommand(command, commandId = 42)
+
+            assertEquals(listOf(transportCall), controls.calls, "E05-REQ-27: command $command")
+            val ack = assertIs<AckPayload>(harness.frames.single().payload)
+            assertEquals(AckStatus.OK, ack.status)
+            assertEquals(42, ack.ackedSeq, "E05-REQ-28: ack answers the command's commandId")
+        }
+    }
+
+    @Test
+    fun `a command without a bound notification-owned controller is not applied and gets a non-ok ack`() {
+        val harness = Harness()
+        val controls = FakeTransportControls()
+        val unbound = FakeController("com.spotify", controls = controls)
+        // The controller exists in the resolver but no media notification owns it.
+        harness.resolver.tokenControllers["t"] = unbound
+
+        harness.bridge.onCommand(MediaCommand.PLAY, commandId = 7)
+
+        assertTrue(controls.calls.isEmpty(), "E05-REQ-36: no control without an active media notification")
+        val ack = assertIs<AckPayload>(harness.frames.single().payload)
+        assertEquals(7, ack.ackedSeq)
+        assertTrue(ack.status != AckStatus.OK)
+    }
+
+    @Test
+    fun `an unknown command and a refused transport call both get a non-ok ack`() {
+        val harness = Harness()
+        val controls = FakeTransportControls()
+        val controller = FakeController("com.spotify", controls = controls)
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onCommand(99, commandId = 8)
+        val unknown = assertIs<AckPayload>(harness.frames.single().payload)
+        assertEquals(AckStatus.UNKNOWN_COMMAND, unknown.status)
+        assertTrue(controls.calls.isEmpty())
+
+        harness.frames.clear()
+        controls.result = false
+        harness.bridge.onCommand(MediaCommand.PLAY, commandId = 9)
+        val refused = assertIs<AckPayload>(harness.frames.single().payload)
+        assertEquals(AckStatus.REJECTED_BY_STATE, refused.status)
+        assertEquals(9, refused.ackedSeq)
+    }
+
+    @Test
+    fun `a command without listener access gets a non-ok ack and no media metadata`() {
+        val harness = Harness(access = false)
+        harness.bridge.onCommand(MediaCommand.PLAY, commandId = 3)
+
+        val ack = assertIs<AckPayload>(harness.frames.single().payload)
+        assertEquals(3, ack.ackedSeq)
+        assertTrue(ack.status != AckStatus.OK, "E05-REQ-33: unapplied command is answered non-ok")
+        assertTrue(
+            harness.frames.none { it.payload is MediaMetadataPayload },
+            "E05-REQ-09: access loss sends no media metadata",
+        )
+    }
+
+    @Test
+    fun `a command with no bridge gets a non-ok ack without creating media metadata`() {
+        val frames = mutableListOf<Frame>()
+        var seq = 0
+        PrimaryMediaBridge.handleIncomingCommand(
+            command = MediaCommand.PLAY,
+            commandId = 17,
+            bridge = null,
+            nextSeq = { seq++ },
+            send = { frame -> frames += frame },
+        )
+
+        val ack = assertIs<AckPayload>(frames.single().payload)
+        assertEquals(17, ack.ackedSeq)
+        assertTrue(ack.status != AckStatus.OK, "E05-REQ-33: no bridge still answers")
+        assertTrue(frames.none { it.payload is MediaMetadataPayload })
+    }
+
+    @Test
+    fun `an unknown command with no bridge gets the unknown-command ack`() {
+        val frames = mutableListOf<Frame>()
+        PrimaryMediaBridge.handleIncomingCommand(
+            command = 99,
+            commandId = 18,
+            bridge = null,
+            nextSeq = { 0 },
+            send = { frame -> frames += frame },
+        )
+
+        val ack = assertIs<AckPayload>(frames.single().payload)
+        assertEquals(18, ack.ackedSeq)
+        assertEquals(AckStatus.UNKNOWN_COMMAND, ack.status)
+    }
+
+    private class Harness(
+        access: Boolean = true,
+        ownPackage: String = "",
+    ) {
+        val resolver = FakeResolver()
+        val frames = mutableListOf<Frame>()
+        var access: Boolean = access
+        var playerName: (String) -> String = { "Player $it" }
+        private var seq: Int = 0
+
+        val bridge = PrimaryMediaBridge(
+            resolver = resolver,
+            nextSeq = { seq++ },
+            send = { frame -> frames += frame },
+            playerName = { packageName -> playerName(packageName) },
+            hasAccess = { this.access },
+            ownPackage = ownPackage,
+        )
+    }
+
+    private class FakeResolver : MediaSessionResolver {
+        val tokenControllers = mutableMapOf<Any, MediaSessionController>()
+        val packageControllers = mutableMapOf<String, MediaSessionController>()
+        var tokenCalls: Int = 0
+        var packageCalls: Int = 0
+
+        override fun controllerForToken(token: Any): MediaSessionController? {
+            tokenCalls += 1
+            return tokenControllers[token]
+        }
+
+        override fun controllerForPackage(packageName: String): MediaSessionController? {
+            packageCalls += 1
+            return packageControllers[packageName]
+        }
+    }
+
+    private class FakeTransportControls(
+        var result: Boolean = true,
+    ) : MediaTransportControls {
+        val calls: MutableList<String> = mutableListOf()
+
+        override fun play(): Boolean {
+            calls += "play"
+            return result
+        }
+
+        override fun pause(): Boolean {
+            calls += "pause"
+            return result
+        }
+
+        override fun skipToNext(): Boolean {
+            calls += "next"
+            return result
+        }
+
+        override fun skipToPrevious(): Boolean {
+            calls += "previous"
+            return result
+        }
+    }
+
+    private class FakeController(
+        override val packageName: String,
+        var title: String = "",
+        var artist: String = "",
+        var playback: MediaPlayback = MediaPlayback.PLAYING,
+        var controls: MediaTransportControls? = FakeTransportControls(),
+    ) : MediaSessionController {
+        val callbacks: MutableList<MediaSessionCallback> = mutableListOf()
+        var released: Boolean = false
+
+        override fun metadata(): MediaMetadataFacts = MediaMetadataFacts(title = title, artist = artist)
+
+        override fun playback(): MediaPlayback = playback
+
+        override fun transportControls(): MediaTransportControls? = controls
+
+        override fun registerCallback(callback: MediaSessionCallback) {
+            callbacks += callback
+        }
+
+        override fun unregisterCallback(callback: MediaSessionCallback) {
+            callbacks -= callback
+        }
+
+        override fun release() {
+            released = true
+            callbacks.clear()
+        }
+
+        fun metadataChanged() {
+            callbacks.toList().forEach { it.onMetadataChanged() }
+        }
+
+        fun playbackChanged() {
+            callbacks.toList().forEach { it.onPlaybackStateChanged() }
+        }
+
+        fun destroyed() {
+            callbacks.toList().forEach { it.onSessionDestroyed() }
+        }
+    }
+}

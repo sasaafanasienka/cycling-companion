@@ -44,6 +44,13 @@ data class RideSourceOptions(
      * `CompanionRideFeed`, как и в других отладочных сценариях.
      */
     val demoNotification: String? = null,
+    /**
+     * Только debug вместе с [demoStream]: сценарий карточки плеера E05 s01
+     * (`card`, `paused`, `unknown`, `none`, `long`, `preempt`, `pending`).
+     * В продуктовой сборке флаг не читает никто; кадры идут через реальный
+     * `:protocol` и `CompanionRideFeed`.
+     */
+    val demoMedia: String? = null,
 )
 
 /**

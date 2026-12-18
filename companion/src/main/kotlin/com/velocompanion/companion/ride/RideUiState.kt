@@ -1,5 +1,7 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.media.MediaCardUi
+import com.velocompanion.companion.media.MediaRemoteCommand
 import com.velocompanion.companion.notifications.CallCardUi
 import com.velocompanion.companion.notifications.MissedCallCardUi
 import com.velocompanion.companion.notifications.NotificationCardUi
@@ -103,6 +105,13 @@ data class RideUiState(
      * resident (800) is visible, or `null` otherwise (E04-REQ-102, 109).
      */
     val missedCall: MissedCallCardUi? = null,
+    /**
+     * The full media card painted in the center stage while the media resident
+     * (700) is visible, or `null` otherwise. Built by `RideSession` only from
+     * `media_metadata` and companion-local no-player/pending state
+     * (E05-REQ-17..23, 31, 41..49).
+     */
+    val media: MediaCardUi? = null,
     /** Возраст последнего применённого кадра в целых секундах для строки «Связь». */
     val frameAgeSeconds: Long? = null,
 ) {
@@ -127,6 +136,12 @@ data class RideUiState(
 data class RideActions(
     val onClockClick: (() -> Unit)? = null,
     val onPlayerClick: (() -> Unit)? = null,
+    /**
+     * One of the four transport commands from the full media card. `null`
+     * leaves the buttons out (the card uses `MediaCardUi.buttonsEnabled` for
+     * the pending/no-player states).
+     */
+    val onMediaCommand: ((MediaRemoteCommand) -> Unit)? = null,
     val onChipClick: (() -> Unit)? = null,
     val onFallbackClick: (() -> Unit)? = null,
     val onDegradationAction: (() -> Unit)? = null,

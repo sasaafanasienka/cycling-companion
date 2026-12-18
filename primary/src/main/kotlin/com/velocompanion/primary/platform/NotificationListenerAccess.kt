@@ -1,7 +1,10 @@
 package com.velocompanion.primary.platform
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.media.session.MediaSession
+import android.os.Build
 import android.provider.Settings
 import com.velocompanion.primary.notifications.PrimaryNotificationListener
 
@@ -37,5 +40,32 @@ class AndroidNotificationListenerAccess(private val context: Context) : Notifica
     private companion object {
         /** System secure setting whose colon-separated value lists enabled listeners. */
         const val ENABLED_NOTIFICATION_LISTENERS: String = "enabled_notification_listeners"
+    }
+}
+
+/**
+ * Media-session facts of one notification (E05-REQ-02, 05; ADR-008).
+ *
+ * A media notification is either a transport-category notification or one that
+ * carries the system's `EXTRA_MEDIA_SESSION` key. The token read is the only
+ * selector; the capability guard for the typed `getParcelable` overload stays
+ * inside `platform/` (AD-11, ADR-011).
+ */
+fun Notification.hasMediaSessionExtra(): Boolean =
+    extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+
+fun Notification.isMediaNotification(): Boolean =
+    category == Notification.CATEGORY_TRANSPORT || hasMediaSessionExtra()
+
+fun Notification.mediaSessionToken(): MediaSession.Token? {
+    val notificationExtras = extras ?: return null
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        notificationExtras.getParcelable(
+            Notification.EXTRA_MEDIA_SESSION,
+            MediaSession.Token::class.java,
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        (notificationExtras.getParcelable(Notification.EXTRA_MEDIA_SESSION) as? MediaSession.Token)
     }
 }

@@ -63,6 +63,9 @@ data class VeloTypography(
     val cardText: TextStyle,
     val cardMeta: TextStyle,
     val cardGlyph: TextStyle,
+    val trackTitle: TextStyle,
+    val trackArtist: TextStyle,
+    val trackPlayer: TextStyle,
     val caller: TextStyle,
     val callSubline: TextStyle,
 )
@@ -202,6 +205,26 @@ fun veloTypography(digits: FontFamily, text: FontFamily): VeloTypography = VeloT
         fontSize = VeloType.CARD_GLYPH_SP.sp,
         fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
         lineHeight = VeloType.CARD_GLYPH_LINE_SP.sp,
+    ),
+    trackTitle = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.TRACK_TITLE_SP.sp,
+        fontWeight = FontWeight(VeloType.METRIC_VALUE_WEIGHT),
+        lineHeight = VeloType.TRACK_TITLE_LINE_SP.sp,
+        letterSpacing = VeloType.TRACK_TITLE_TRACKING_SP.sp,
+    ),
+    trackArtist = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.TRACK_ARTIST_SP.sp,
+        fontWeight = FontWeight(500),
+        lineHeight = VeloType.TRACK_ARTIST_LINE_SP.sp,
+    ),
+    trackPlayer = TextStyle(
+        fontFamily = text,
+        fontSize = VeloType.TRACK_PLAYER_SP.sp,
+        fontWeight = FontWeight(VeloType.LABEL_WEIGHT),
+        lineHeight = VeloType.TRACK_PLAYER_LINE_SP.sp,
+        letterSpacing = VeloType.TRACK_PLAYER_TRACKING_SP.sp,
     ),
     caller = TextStyle(
         fontFamily = text,

@@ -11,7 +11,11 @@ import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.ride.FakeRideFrameSource
 import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.protocol.Frame
+import com.velocompanion.protocol.FrameFlags
+import com.velocompanion.protocol.payload.AckPayload
 import com.velocompanion.protocol.payload.IconPayload
+import com.velocompanion.protocol.payload.MediaMetadataPayload
+import com.velocompanion.protocol.payload.MediaPlaybackState
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
 import com.velocompanion.protocol.payload.PositionPayload
@@ -49,6 +53,17 @@ class DebugRideInitializer : ContentProvider() {
                     // read-only filter row can be screenshotted before E04 exists.
                     DebugStationaryPrimary.start(DebugRideScenario.Stationary)
                     DebugStationaryPrimary.emitFilterVerification()
+                    CompanionRideRuntime.feed
+                }
+
+                options.demoStream && options.demoMedia != null -> {
+                    // Debug-only: E05 s01 media card/state screenshots go through
+                    // the real protocol parser and `CompanionRideFeed`, like the
+                    // other emulator scenarios. The command sink simulates the
+                    // primary's transport/ack without a real player.
+                    DebugStationaryPrimary.start(DebugRideScenario.Stationary)
+                    DebugStationaryPrimary.emitMediaScenario(options.demoMedia)
+                    DebugStationaryPrimary.installMediaCommandSink()
                     CompanionRideRuntime.feed
                 }
 
@@ -139,6 +154,9 @@ private object DebugStationaryPrimary {
     private var seq: Int = 0
     private var elapsedSeconds: Long = 0L
     private var ticks: Int = 0
+
+    /** How long the simulated primary waits before acking a media command (debug only). */
+    private var mediaAckDelayMs: Long = MEDIA_ACK_DELAY_MS
 
     private val resume: Runnable = Runnable {
         if (running) handler.post(tick)
@@ -288,6 +306,103 @@ private object DebugStationaryPrimary {
                 }, start + CALL_DEMO_MISSED_MS)
             }
         }
+    }
+
+    /**
+     * Debug-only media scenarios for the E05 s01 emulator screenshots. Every
+     * frame goes through `CompanionRideFeed` and the real protocol payloads;
+     * only the "primary" is simulated. `long` applies the same wire truncation
+     * as the real primary so the companion sees the TRUNCATED bit.
+     */
+    fun emitMediaScenario(mode: String) {
+        mediaAckDelayMs = if (mode == "pending") MEDIA_PENDING_ACK_DELAY_MS else MEDIA_ACK_DELAY_MS
+        val start = MEDIA_DEMO_DELAY_MS
+        when (mode) {
+            "card" -> handler.postDelayed({
+                emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+            }, start)
+
+            "paused" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PAUSED, "Spotify", "Плот", "Земфира")
+                }, start + MEDIA_DEMO_STATE_MS)
+            }
+
+            "unknown" -> handler.postDelayed({
+                emitMedia(MediaPlaybackState.PAUSED, "Плеер", "", "")
+            }, start)
+
+            "none" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.NONE, "", "", "")
+                }, start + MEDIA_DEMO_NONE_MS)
+            }
+
+            "long" -> handler.postDelayed({
+                emitMedia(
+                    MediaPlaybackState.PLAYING,
+                    "Очень длинное имя музыкального приложения для проверки обрезки",
+                    "Очень длинное название трека, которое не помещается в одну строку карточки",
+                    "Очень длинное имя исполнителя, которое тоже не помещается",
+                )
+            }, start)
+
+            "preempt" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Привет! Как ты?", 1)
+                }, start + MEDIA_DEMO_PREEMPT_MS)
+            }
+
+            "pending" -> handler.postDelayed({
+                emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+            }, start)
+
+            else -> handler.postDelayed({
+                emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+            }, start)
+        }
+    }
+
+    /** Install the debug command sink that answers a media command with an `ack`. */
+    fun installMediaCommandSink() {
+        CompanionRideRuntime.feed.mediaCommandSink = { _, commandId ->
+            handler.postDelayed({
+                CompanionRideRuntime.feed.onFrame(
+                    Frame(seq = seq++, payload = AckPayload(ackedSeq = commandId, status = 0)),
+                )
+            }, mediaAckDelayMs)
+            true
+        }
+    }
+
+    private fun emitMedia(state: Int, player: String, title: String, artist: String) {
+        val original = MediaMetadataPayload(
+            state = state,
+            player = player,
+            title = title,
+            artist = artist,
+        )
+        val wire = original.copy(
+            player = original.playerOnWire,
+            title = original.titleOnWire,
+            artist = original.artistOnWire,
+        )
+        val flags = if (original.wasTruncated) {
+            FrameFlags(FrameFlags.TRUNCATED)
+        } else {
+            FrameFlags.NONE
+        }
+        CompanionRideRuntime.feed.onFrame(Frame(seq = seq++, flags = flags, payload = wire))
     }
 
     private fun emitCall(id: Int, sender: String) {
@@ -485,6 +600,12 @@ private object DebugStationaryPrimary {
     private const val END_DELAY_MS = 2_000L
     private const val NOTIFICATION_DEMO_DELAY_MS = 3_000L
     private const val NOTIFICATION_DEMO_UPDATE_MS = 800L
+    private const val MEDIA_DEMO_DELAY_MS = 3_000L
+    private const val MEDIA_DEMO_STATE_MS = 2_000L
+    private const val MEDIA_DEMO_NONE_MS = 7_000L
+    private const val MEDIA_DEMO_PREEMPT_MS = 2_500L
+    private const val MEDIA_ACK_DELAY_MS = 300L
+    private const val MEDIA_PENDING_ACK_DELAY_MS = 10_000L
     private const val CALL_DEMO_DELAY_MS = 2_000L
     private const val CALL_DEMO_REMOVE_MS = 4_000L
     private const val CALL_DEMO_MISSED_MS = 4_200L
