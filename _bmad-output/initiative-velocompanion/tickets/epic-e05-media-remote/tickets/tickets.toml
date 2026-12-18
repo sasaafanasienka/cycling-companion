@@ -1,4 +1,4 @@
-# E05 — Media remote, stories in build order (ids 1..3). One kind of table only: [[entry]].
+# E05 — Media remote, stories in build order (ids 1..4). One kind of table only: [[entry]].
 # Status never lives here: it goes to the ticket's plan.
 # Covers are explicit: every E05-REQ-* id is listed, never a range or a block.
 
@@ -45,4 +45,19 @@ context = ["_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/
 after = [1, 2]
 hitl = true
 risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Media widget follow-ups: three strip controls, no notification echo, smooth updates"
+description = "The media widget stops echoing the player's own notification into the E04 zone, updates title, artist, player and icon in place, and the 56dp strip gains previous, play/pause and next buttons with animated transitions. A person checks the three-button strip, in-place updates, no extra cards and reduced-motion behavior on two real phones with two players; this acceptance stays open HITL."
+verify = "both (jvm + emulator) + device: JVM tests media-notification classification/routing, no E04 frames/posted/filter for media, in-place metadata updates and replacement notifications, three strip buttons/commands, pending blocking and animation/reduce-motion states; emulator shows the 56dp strip with three 48dp buttons, no extra card on pause/track change and smooth transitions; a person verifies two players on real phones, which stays open HITL."
+covers = ["E05-REQ-83", "E05-REQ-84", "E05-REQ-85", "E05-REQ-86", "E05-REQ-87", "E05-REQ-88", "E05-REQ-89", "E05-REQ-90", "E05-REQ-91", "E05-REQ-92", "E05-REQ-93", "E05-REQ-94", "E05-REQ-95", "E05-REQ-96", "E05-REQ-97", "E05-REQ-98", "E05-REQ-99", "E05-REQ-100", "E05-REQ-101", "E05-REQ-102", "E05-REQ-103", "E05-REQ-104", "E05-REQ-105", "E05-REQ-106", "E05-REQ-107", "E05-REQ-108"]
+okrs = []
+invariants = ["INV-3", "INV-5", "INV-17", "INV-18", "INV-19"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/epic-e05-media-remote.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md", "_bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "protocol/SCHEMA-v2.md", "docs/journal-format-v1.md", "AGENTS.md"]
+after = [1, 2, 3]
+hitl = true
+risk = "high"
 refine = true
