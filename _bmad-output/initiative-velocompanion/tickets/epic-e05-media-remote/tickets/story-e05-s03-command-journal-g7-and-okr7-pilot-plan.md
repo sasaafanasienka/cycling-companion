@@ -154,6 +154,15 @@ Self-review pass (no reviewer subagents available at this delegation depth — `
 - Script fixture: 6 pairs, gaps `100, 120, 180, 250, 400, 400`, p95 400 ms Passable PASS, missing tap/applied/offset reported; empty `n/a`; OKR-7 fixture still 3/3 = 100.0%, declared 6 riders/4 weeks PASS.
 - Emulator (debug simulated primary): companion `tap|cmdId=1` written on `media-strip-play-pause`; saved in `screenshots/e05-s03-emulator-tap.txt`; not G7/OKR-7.
 
+**2026-12-18 — real-phone check (debug builds from main):**
+- Both phones had release 0.6.1 (versionCode 18, Obtainium) installed; its APK contains no E05 classes (`PrimaryMediaBridge`/`MediaCard`/`onMediaTap` absent in the installed dex), so Yandex Music and Spotify could not work. This was not about mail or messages.
+- Current main debug builds (`primary-debug.apk`, `companion-debug.apk`, version 0.6.1/18, with E05) were installed on both phones; special access was re-granted after `adb install -r` (MIUI detaches the listener) and Bluetooth was restarted; the link came up with a live ride/session.
+- On the companion the media card/strip appeared: Yandex Music showed the card with player, track, artist and transport buttons; pause and play applied. Spotify took over the card and its commands applied, with the track changing. The journals contain `tap`/`applied` pairs.
+- Real `scripts/okr5-journal.ps1` run over the exported journals: 12 pairs, p95 = 79 ms (Excellent ≤150 ms, Passable ≤500 ms); preliminary sample, not G7.
+- Companion `dumpsys audio` contains no `com.velocompanion.companion` audio focus; `:companion:dependencies` has no `androidx.media`.
+- The first run after reinstall hit the known E01/E04 stand observation (primary→companion GATT frames froze after a few minutes live; Bluetooth reset/reconnect restored the link); this is not a new E05 code finding.
+- G7 remains open: only Yandex Music and Spotify were checked functionally; no third popular player and no formal three players × four commands run.
+
 **Manual checks (open HITL, not claimed passed):**
-- G7 on two real phones: three players × four commands, journal p95 ≤500 ms, `dumpsys audio` no companion audio focus, `:companion:dependencies` without `androidx.media`.
-- OKR-7: 5–8 riders × 4 weeks of local journals; the pilot is open until then.
+- G7 on two real phones: three players × four commands, journal p95 ≤500 ms, `dumpsys audio` no companion audio focus, `:companion:dependencies` without `androidx.media`. Still open after the 2026-12-18 check: two players functional only, third player and formal 3×4 run absent.
+- OKR-7: 5–8 riders × 4 weeks of local journals; owner decision 2026-12-18 postponed the pilot until at least spring 2027. It remains open, not closed and not passed.
