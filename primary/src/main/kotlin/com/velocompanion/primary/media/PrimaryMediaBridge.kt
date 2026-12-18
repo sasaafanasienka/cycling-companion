@@ -9,6 +9,16 @@ import com.velocompanion.protocol.payload.MediaMetadataPayload
 import com.velocompanion.protocol.payload.MediaPlaybackState
 
 /**
+ * One-shot delayed work for the media-notification replacement grace
+ * (E05-REQ-93..95). The bridge is pure; the graph supplies the coroutine
+ * scheduler and tests supply a fake one.
+ */
+fun interface RemovalTimer {
+    /** Runs [action] once after [delayMs]; the returned function cancels it. */
+    fun schedule(delayMs: Long, action: () -> Unit): () -> Unit
+}
+
+/**
  * Pure primary-side media remote (E05-REQ-01..15, 27, 28, 33, 36; ADR-008).
  *
  * The notification listener hands this bridge the media notification's OS key,
@@ -16,8 +26,9 @@ import com.velocompanion.protocol.payload.MediaPlaybackState
  * for the notification's package, validates the package, subscribes to
  * metadata/playback/session callbacks and emits the existing v2.1
  * `media_metadata` payload on bind, on every change and on a new live link.
- * Notification removal or session destruction releases the controller and
- * emits `state = none`.
+ * A media-notification removal arms a short replacement grace (E05-REQ-93..95):
+ * a re-post/replacement inside the window cancels it, otherwise it releases
+ * the controller and emits `state = none`; session destruction emits it at once.
  *
  * The framework's active-session list call does not appear here: the injected
  * resolver owns it and returns at most the same-package controller
@@ -34,6 +45,12 @@ class PrimaryMediaBridge(
     private val playerName: (String) -> String = { it },
     private val hasAccess: () -> Boolean,
     private val ownPackage: String = "",
+    /**
+     * Schedules the short replacement grace after a media-notification
+     * removal (E05-REQ-93..95). The graph supplies a real coroutine delay;
+     * tests supply a fake. Kept required so no caller silently skips the grace.
+     */
+    private val removalTimer: RemovalTimer,
     /**
      * Additive journal seam of E05 s03: called with the `commandId` only when
      * a command was really applied in the bound controller and will be ACKed
@@ -53,11 +70,18 @@ class PrimaryMediaBridge(
 
     private var binding: Binding? = null
 
+    /** The removed key still waiting out the replacement grace, if any. */
+    private var removalKey: String? = null
+
+    /** Cancel handle of the armed grace task. */
+    private var removalCancel: (() -> Unit)? = null
+
     /**
      * A posted or updated notification from the listener. Non-media
      * notifications are ignored; the primary's own package is ignored before
      * any resolution. A notification without a token uses the same-package
-     * resolver only.
+     * resolver only. A media post during a pending removal grace is the
+     * replacement: it cancels the grace and updates the same binding.
      */
     @Synchronized
     fun onMediaNotification(
@@ -75,8 +99,15 @@ class PrimaryMediaBridge(
 
         val current = binding
         if (current != null && current.key == key && current.packageName == packageName) {
+            // The notification is present again (same key, maybe an updated
+            // token): the session did not end.
+            cancelRemoval()
             if (token == null || token == current.token) return
         }
+        // A different notification only replaces the binding once it resolves
+        // and passes the package check; a failed resolution leaves any pending
+        // removal grace of the old binding untouched. A successful bind cancels
+        // the grace through releaseCurrent (E05-REQ-93).
 
         val controller =
             if (token != null) resolver.controllerForToken(token)
@@ -89,7 +120,14 @@ class PrimaryMediaBridge(
         bind(key, packageName, token, controller)
     }
 
-    /** The media notification disappeared: close the bound session with `state = none`. */
+    /**
+     * The media notification disappeared. A player that re-posts its own
+     * media notification on a track change (cancel + notify, same or new
+     * token) must not be reported as `state = none`; the binding is kept
+     * during [REMOVAL_GRACE_MS] and any replacement cancels the grace. The
+     * final removal, or session destruction (which cancels the grace and
+     * sends at once), closes the session with `state = none`.
+     */
     @Synchronized
     fun onNotificationRemoved(key: String, packageName: String = "") {
         val current = binding ?: return
@@ -99,7 +137,37 @@ class PrimaryMediaBridge(
             releaseCurrent(emitNone = false)
             return
         }
+        if (removalKey == key) return
+        cancelRemoval()
+        removalKey = key
+        val handle = removalTimer.schedule(REMOVAL_GRACE_MS) { onRemovalGraceElapsed(key) }
+        if (removalKey == key) {
+            removalCancel = handle
+        } else {
+            // A synchronous timer already elapsed inside schedule(); nothing to keep.
+            handle()
+        }
+    }
+
+    @Synchronized
+    private fun onRemovalGraceElapsed(key: String) {
+        if (removalKey != key) return
+        removalKey = null
+        removalCancel = null
+        val current = binding ?: return
+        if (current.key != key) return
+        if (!hasAccess()) {
+            releaseCurrent(emitNone = false)
+            return
+        }
         releaseCurrent(emitNone = true)
+    }
+
+    private fun cancelRemoval() {
+        removalKey = null
+        val cancel = removalCancel
+        removalCancel = null
+        cancel?.invoke()
     }
 
     /** A new ready live link: resend the current metadata if a session is bound. */
@@ -209,6 +277,8 @@ class PrimaryMediaBridge(
     }
 
     private fun releaseCurrent(emitNone: Boolean) {
+        // Releasing the binding always ends any pending removal grace.
+        cancelRemoval()
         val current = binding ?: return
         binding = null
         current.controller.unregisterCallback(current.callback)
@@ -261,6 +331,14 @@ class PrimaryMediaBridge(
     }
 
     companion object {
+
+        /**
+         * E05-REQ-93..95: how long a removed media notification is held before
+         * it is reported as `state = none`. A player that re-posts on track
+         * change does so immediately; a final removal still hides the surface
+         * after this short grace. Session destruction does not wait.
+         */
+        const val REMOVAL_GRACE_MS: Long = 400L
 
         private val KNOWN_COMMANDS: Set<Int> = setOf(
             MediaCommand.PLAY,

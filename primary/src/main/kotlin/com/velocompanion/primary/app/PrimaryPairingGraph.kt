@@ -226,12 +226,13 @@ class PrimaryPairingGraph(context: Context) {
             text: String,
             icon: () -> ByteArray?,
             call: CallSignalFacts,
+            isMedia: Boolean,
         ) {
-            notificationPipeline.onPosted(key, packageName, sender, text, icon, call)
+            notificationPipeline.onPosted(key, packageName, sender, text, icon, call, isMedia)
         }
 
-        override fun onRemoved(key: String, packageName: String) {
-            notificationPipeline.onRemoved(key, packageName)
+        override fun onRemoved(key: String, packageName: String, isMedia: Boolean) {
+            notificationPipeline.onRemoved(key, packageName, isMedia)
         }
 
         override fun onMediaPosted(key: String, packageName: String, token: Any?, isMedia: Boolean) {
@@ -264,6 +265,16 @@ class PrimaryPairingGraph(context: Context) {
             playerName = mediaAppLabel::label,
             hasAccess = { listenerAccess.isEnabled() },
             ownPackage = appContext.packageName,
+            // E05-REQ-93..95: the replacement grace runs on the graph's scope;
+            // a track-change re-post cancels the delayed `state = none`.
+            removalTimer = { delayMs, action ->
+                val job = scope.launch {
+                    delay(delayMs)
+                    action()
+                }
+                val cancel: () -> Unit = { job.cancel() }
+                cancel
+            },
             // E05-REQ-74: one `applied` line only for a real OK apply in an
             // open ride; the journal itself gates on the open session.
             onApplied = { commandId -> rideJournal.onMediaApplied(commandId) },

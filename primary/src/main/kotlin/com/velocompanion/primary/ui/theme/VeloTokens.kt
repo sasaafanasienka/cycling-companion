@@ -281,9 +281,6 @@ object VeloDimens {
     const val MEDIA_BUTTON_GAP_DP = 12
     const val MEDIA_BUTTON_RADIUS_DP = 16
     const val MEDIA_GLYPH_DP = 24
-
-    /** Note glyph at the start of the media strip (DESIGN, `media-strip`). */
-    const val MEDIA_STRIP_NOTE_DP = 18
 }
 
 /** Прозрачности и производные доли из DESIGN.md (`opacity`). */
@@ -350,4 +347,10 @@ object VeloTimings {
 
     /** «Нет активного плеера» after a player-button tap without a session (E05-REQ-21). */
     const val MEDIA_NO_PLAYER_MS = 3_000L
+
+    /** E05-REQ-102..104, 107: strip appearance/disappearance and its 68dp metrics lift. */
+    const val MEDIA_STRIP_APPEAR_MS = 120
+
+    /** E05-REQ-105, 107: in-place media text, pending label and glyph crossfade. */
+    const val MEDIA_CONTENT_FADE_MS = 120
 }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.media.session.MediaSession
 import android.os.Build
 import android.provider.Settings
+import com.velocompanion.primary.notifications.NotificationRouting
 import com.velocompanion.primary.notifications.PrimaryNotificationListener
 
 /**
@@ -55,7 +56,7 @@ fun Notification.hasMediaSessionExtra(): Boolean =
     extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
 
 fun Notification.isMediaNotification(): Boolean =
-    category == Notification.CATEGORY_TRANSPORT || hasMediaSessionExtra()
+    NotificationRouting.isMedia(category, hasMediaSessionExtra())
 
 fun Notification.mediaSessionToken(): MediaSession.Token? {
     val notificationExtras = extras ?: return null

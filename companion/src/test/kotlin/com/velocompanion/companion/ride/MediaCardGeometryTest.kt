@@ -38,12 +38,38 @@ class MediaCardGeometryTest {
         assertEquals(56, VeloDimens.MEDIA_STRIP_DP)
         assertEquals(12, VeloDimens.MEDIA_STRIP_GAP_DP)
         assertEquals(16, VeloDimens.MEDIA_STRIP_CORNER_DP)
-        assertEquals(48, VeloDimens.ACTION_DP, "E05-REQ-55: play/pause button 48dp")
-        assertEquals(18, VeloDimens.MEDIA_STRIP_NOTE_DP)
+        assertEquals(48, VeloDimens.ACTION_DP, "E05-REQ-97: each strip control is 48dp")
         assertEquals(20f, VeloType.STRIP_TITLE_SP)
         assertEquals(24f, VeloType.STRIP_TITLE_LINE_SP)
         assertEquals(14f, VeloType.STRIP_ARTIST_SP)
         assertEquals(18f, VeloType.STRIP_ARTIST_LINE_SP)
+    }
+
+    @Test
+    fun `three 48dp strip controls leave room for the track and artist in the 328dp strip`() {
+        val inner = VeloDimens.CARD_WIDTH_DP - 2 * VeloDimens.SPACING_2_DP
+        val buttons = 3 * VeloDimens.ACTION_DP + 2 * VeloDimens.SPACING_1_DP
+        val text = inner - VeloDimens.SPACING_2_DP - buttons
+
+        assertEquals(152, text, "E05-REQ-96..100: 8dp padding, 8dp gap, three 48dp buttons with 4dp gaps")
+        assertTrue(text >= 120, "the two-line title and artist keep a readable column")
+        assertEquals(
+            56,
+            VeloDimens.MEDIA_STRIP_DP,
+            "E05-REQ-98: the 56dp height is unchanged with three controls",
+        )
+        assertEquals(328, VeloDimens.CARD_WIDTH_DP, "E05-REQ-98: the 328dp width is unchanged")
+    }
+
+    @Test
+    fun `media micro-animation tokens are short and the E02 timings are untouched`() {
+        assertEquals(120, VeloTimings.MEDIA_STRIP_APPEAR_MS)
+        assertEquals(120, VeloTimings.MEDIA_CONTENT_FADE_MS)
+        assertTrue(VeloTimings.MEDIA_STRIP_APPEAR_MS <= 240, "E05-REQ-107")
+        assertTrue(VeloTimings.MEDIA_CONTENT_FADE_MS <= 240, "E05-REQ-107")
+        assertEquals(180, VeloTimings.CARD_EXIT_MS)
+        assertEquals(120, VeloTimings.STAGE_ENTER_MS)
+        assertEquals(600, VeloTimings.RETURN_DELAY_MS)
     }
 
     @Test

@@ -14,6 +14,8 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -160,7 +162,7 @@ class PrimaryMediaBridgeTest {
     }
 
     @Test
-    fun `notification removal sends state none once and releases the controller`() {
+    fun `final notification removal sends state none once after the replacement grace`() {
         val harness = Harness()
         val controller = FakeController("com.spotify")
         harness.resolver.tokenControllers["t"] = controller
@@ -171,13 +173,148 @@ class PrimaryMediaBridgeTest {
         assertTrue(harness.frames.isEmpty())
         assertFalse(controller.released)
 
+        // E05-REQ-93..95: a removal first arms the short replacement grace; the
+        // binding stays alive so a track-change re-post cannot be an end.
         harness.bridge.onNotificationRemoved("key", "com.spotify")
+        assertTrue(harness.frames.isEmpty(), "no state none before the grace elapses")
+        assertFalse(controller.released, "the controller stays bound during the grace")
+        assertEquals(PrimaryMediaBridge.REMOVAL_GRACE_MS, harness.timer.pendingDelayMs)
+
+        harness.timer.fire()
         val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
         assertEquals(MediaPlaybackState.NONE, none.state, "E05-REQ-08: state none is 3")
         assertTrue(controller.released)
 
         harness.bridge.onNotificationRemoved("key", "com.spotify")
+        harness.timer.fire()
         assertEquals(1, harness.frames.size, "the end frame is sent once")
+    }
+
+    @Test
+    fun `a re-posted media notification inside the grace cancels none and keeps the binding`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        assertEquals(1, harness.timer.scheduledCount)
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+
+        assertNull(harness.timer.pending, "E05-REQ-93: the re-post cancels the grace")
+        assertTrue(harness.frames.isEmpty(), "no state none for a re-posted notification")
+        assertFalse(controller.released)
+        assertEquals(1, controller.callbacks.size, "the same controller stays bound")
+
+        harness.timer.fire()
+        assertTrue(harness.frames.isEmpty(), "a cancelled timer cannot send none later")
+    }
+
+    @Test
+    fun `a replacement notification with a new token updates in place without state none`() {
+        val harness = Harness()
+        val first = FakeController("com.spotify", title = "Первый")
+        val second = FakeController("com.spotify", title = "Второй", artist = "Другой")
+        harness.resolver.tokenControllers["t1"] = first
+        harness.resolver.tokenControllers["t2"] = second
+        harness.bridge.onMediaNotification("key", "com.spotify", "t1", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        harness.bridge.onMediaNotification("key", "com.spotify", "t2", isMedia = true)
+
+        assertEquals(1, harness.frames.size, "a replacement is one metadata update")
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals("Второй", payload.title)
+        assertEquals("Другой", payload.artist)
+        assertEquals(MediaPlaybackState.PLAYING, payload.state)
+        assertTrue(first.released)
+        assertFalse(second.released)
+        assertNull(harness.timer.pending, "E05-REQ-93: no state none for a replacement")
+
+        harness.timer.fire()
+        assertEquals(1, harness.frames.size, "the cancelled grace never sends none")
+    }
+
+    @Test
+    fun `a replacement notification with a new key cancels the old removal grace`() {
+        val harness = Harness()
+        val first = FakeController("com.spotify", title = "Первый")
+        val second = FakeController("com.spotify", title = "Второй")
+        harness.resolver.tokenControllers["t1"] = first
+        harness.resolver.tokenControllers["t2"] = second
+        harness.bridge.onMediaNotification("key-1", "com.spotify", "t1", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key-1", "com.spotify")
+        harness.bridge.onMediaNotification("key-2", "com.spotify", "t2", isMedia = true)
+
+        assertEquals(1, harness.frames.size, "one metadata update, no state none")
+        assertEquals("Второй", assertIs<MediaMetadataPayload>(harness.frames.single().payload).title)
+        assertTrue(first.released)
+        assertFalse(second.released)
+        assertNull(harness.timer.pending, "the old-key grace is cancelled")
+
+        harness.bridge.onNotificationRemoved("key-1", "com.spotify")
+        harness.timer.fire()
+        assertEquals(1, harness.frames.size, "the old key's removal cannot clear the new binding")
+    }
+
+    @Test
+    fun `session destruction during the grace sends none once and cancels the timer`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        controller.destroyed()
+
+        val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.NONE, none.state, "E05-REQ-95: session end hides at once")
+        assertTrue(controller.released)
+        assertNull(harness.timer.pending, "the grace is cancelled by the destroy")
+
+        harness.timer.fire()
+        assertEquals(1, harness.frames.size, "the end frame is sent once")
+    }
+
+    @Test
+    fun `a failed replacement resolution leaves the removal grace to finish`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        // A media post whose token resolves to nothing is not a replacement.
+        harness.bridge.onMediaNotification("other", "com.other", "missing", isMedia = true)
+        assertNotNull(harness.timer.pending, "the old binding's grace is untouched")
+
+        harness.timer.fire()
+        val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.NONE, none.state)
+        assertTrue(controller.released)
+    }
+
+    @Test
+    fun `a non-media notification does not cancel a pending media removal`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        harness.bridge.onMediaNotification("chat", "com.spotify", null, isMedia = false)
+        assertNotNull(harness.timer.pending, "E05-REQ-89: a non-media event is not a media replacement")
+
+        harness.timer.fire()
+        val none = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.NONE, none.state)
     }
 
     @Test
@@ -414,6 +551,34 @@ class PrimaryMediaBridgeTest {
         assertEquals(AckStatus.UNKNOWN_COMMAND, ack.status)
     }
 
+    private class FakeRemovalTimer : RemovalTimer {
+        var pendingDelayMs: Long? = null
+        var pending: (() -> Unit)? = null
+        var scheduledCount: Int = 0
+        var cancelledCount: Int = 0
+
+        override fun schedule(delayMs: Long, action: () -> Unit): () -> Unit {
+            scheduledCount += 1
+            pendingDelayMs = delayMs
+            pending = action
+            var cancelled = false
+            return {
+                if (!cancelled) {
+                    cancelled = true
+                    cancelledCount += 1
+                    pending = null
+                }
+            }
+        }
+
+        /** Fires the one-shot task as a delayed coroutine would. */
+        fun fire() {
+            val action = pending ?: return
+            pending = null
+            action()
+        }
+    }
+
     private class Harness(
         access: Boolean = true,
         ownPackage: String = "",
@@ -421,6 +586,7 @@ class PrimaryMediaBridgeTest {
         val resolver = FakeResolver()
         val frames = mutableListOf<Frame>()
         val applied = mutableListOf<Int>()
+        val timer = FakeRemovalTimer()
         var access: Boolean = access
         var playerName: (String) -> String = { "Player $it" }
         private var seq: Int = 0
@@ -432,6 +598,7 @@ class PrimaryMediaBridgeTest {
             playerName = { packageName -> playerName(packageName) },
             hasAccess = { this.access },
             ownPackage = ownPackage,
+            removalTimer = timer,
             onApplied = { commandId -> applied += commandId },
         )
     }

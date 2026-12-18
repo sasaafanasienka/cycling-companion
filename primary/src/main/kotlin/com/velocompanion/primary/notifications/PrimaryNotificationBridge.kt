@@ -20,9 +20,16 @@ object PrimaryNotificationBridge {
             text: String,
             icon: () -> ByteArray?,
             call: CallSignalFacts,
+            /**
+             * E05-REQ-83: true when the listener classified this notification
+             * as media (`CATEGORY_TRANSPORT` or `EXTRA_MEDIA_SESSION`). The
+             * E04 pipeline ignores it; the media bridge receives it through
+             * [onMediaPosted].
+             */
+            isMedia: Boolean,
         )
 
-        fun onRemoved(key: String, packageName: String)
+        fun onRemoved(key: String, packageName: String, isMedia: Boolean)
 
         /**
          * A notification that may be a media notification. The listener already

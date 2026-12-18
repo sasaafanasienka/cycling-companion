@@ -50,18 +50,67 @@ class PrimaryMediaSourceTest {
         val platform = projectFile(
             "primary/src/main/kotlin/com/velocompanion/primary/platform/NotificationListenerAccess.kt",
         ).readText()
+        val routing = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/notifications/NotificationRouting.kt",
+        ).readText()
         val listener = projectFile(
             "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt",
         ).readText()
 
         assertTrue(platform.contains("Notification.EXTRA_MEDIA_SESSION"), "E05-REQ-02: token source")
         assertTrue(platform.contains("MediaSession.Token"), "the token type is the platform's")
-        assertTrue(platform.contains("CATEGORY_TRANSPORT"), "media notification classification")
+        assertTrue(
+            routing.contains("CATEGORY_TRANSPORT"),
+            "E05-REQ-83: media notification classification",
+        )
+        assertTrue(
+            platform.contains("NotificationRouting.isMedia("),
+            "the Android predicate delegates to the pure classifier",
+        )
         assertTrue(listener.contains("notification.mediaSessionToken()"))
         assertTrue(listener.contains("notification.isMediaNotification()"))
         assertTrue(listener.contains("sink.onMediaPosted"))
         assertTrue(listener.contains("sink.onMediaRemoved"))
         assertTrue(listener.contains("replayActiveMediaNotifications"), "already-active media is replayed")
+    }
+
+    @Test
+    fun `media classification travels with the E04 event and the pipeline refuses media`() {
+        val listener = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt",
+        ).readText()
+        val pipeline = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationPipeline.kt",
+        ).readText()
+        val graph = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt",
+        ).readText()
+
+        assertTrue(
+            listener.contains("val isMedia = notification.isMediaNotification()"),
+            "E05-REQ-83: the listener classifies each posted notification once",
+        )
+        assertTrue(listener.contains("isMedia = isMedia"), "the flag goes to the E04 sink")
+        assertTrue(
+            listener.contains("removed.notification?.isMediaNotification() == true"),
+            "E05-REQ-88: removals are classified the same way",
+        )
+        assertTrue(
+            pipeline.contains("if (isMedia || call.category == NotificationRouting.CATEGORY_TRANSPORT) return"),
+            "E05-REQ-85..87: media stops before the filter and id allocation",
+        )
+        assertTrue(
+            pipeline.contains("if (isMedia) return"),
+            "E05-REQ-88: a media removal never becomes an E04 frame",
+        )
+        assertTrue(
+            graph.contains("notificationPipeline.onPosted(key, packageName, sender, text, icon, call, isMedia)"),
+            "the graph forwards the E05 flag to the E04 pipeline",
+        )
+        assertTrue(
+            graph.contains("notificationPipeline.onRemoved(key, packageName, isMedia)"),
+            "the graph forwards the removal classification",
+        )
     }
 
     @Test

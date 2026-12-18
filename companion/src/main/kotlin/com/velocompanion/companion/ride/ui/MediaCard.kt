@@ -1,5 +1,9 @@
 package com.velocompanion.companion.ride.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,8 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,17 +42,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.media.MediaCardUi
+import com.velocompanion.companion.media.MediaMotion
 import com.velocompanion.companion.media.MediaRemoteCommand
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.LocalVeloTypography
 import com.velocompanion.companion.ui.theme.VeloDimens
 import com.velocompanion.companion.ui.theme.VeloOpacity
+import com.velocompanion.companion.ui.theme.VeloTimings
 
 /**
  * Full media card of the center stage (E05-REQ-17..20, 22, 30, 31, 41..46).
@@ -97,43 +108,30 @@ fun MediaCard(
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                MediaFadeText(
                     text = card.player,
                     style = type.trackPlayer,
                     color = colors.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(MEDIA_PLAYER_TAG),
+                    tag = MEDIA_PLAYER_TAG,
+                    modifier = Modifier.weight(1f),
                 )
-                card.pendingLabel?.let { label ->
-                    Spacer(Modifier.width(VeloDimens.SPACING_2_DP.dp))
-                    Text(
-                        text = label,
-                        style = type.chip,
-                        color = colors.accent,
-                        maxLines = 1,
-                        modifier = Modifier.testTag(MEDIA_PENDING_TAG),
-                    )
-                }
+                PendingLabel(card.pendingLabel)
             }
             Spacer(Modifier.height(2.dp))
-            Text(
+            MediaFadeText(
                 text = card.title,
                 style = type.trackTitle,
                 color = colors.text,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag(MEDIA_TITLE_TAG),
+                tag = MEDIA_TITLE_TAG,
             )
-            Text(
+            MediaFadeText(
                 text = card.artist,
                 style = if (card.noActivePlayer) type.status else type.trackArtist,
                 color = colors.textSecondary,
                 maxLines = if (card.noActivePlayer) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag(MEDIA_ARTIST_TAG),
+                tag = MEDIA_ARTIST_TAG,
             )
             Spacer(Modifier.weight(1f))
             Row(
@@ -170,6 +168,66 @@ fun MediaCard(
     }
 }
 
+/**
+ * One in-place animated line of media text (E05-REQ-105): the old and the new
+ * value crossfade inside the same composable, so the surface is never hidden
+ * or recreated. The duration is the short media token, zero under reduce motion.
+ */
+@Composable
+private fun MediaFadeText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    maxLines: Int,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = rememberReduceMotion()
+    val fadeMs = MediaMotion.durationMs(VeloTimings.MEDIA_CONTENT_FADE_MS, reduceMotion)
+    Crossfade(
+        targetState = text,
+        animationSpec = tween(durationMillis = fadeMs),
+        label = "media-$tag",
+        modifier = modifier,
+    ) { value ->
+        Text(
+            text = value,
+            style = style,
+            color = color,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag(tag),
+        )
+    }
+}
+
+/** The in-place «Применяется» label next to the player name (E05-REQ-105). */
+@Composable
+private fun PendingLabel(label: String?) {
+    val colors = LocalVeloColors.current
+    val type = LocalVeloTypography.current
+    val reduceMotion = rememberReduceMotion()
+    val fadeMs = MediaMotion.durationMs(VeloTimings.MEDIA_CONTENT_FADE_MS, reduceMotion)
+    Crossfade(
+        targetState = label,
+        animationSpec = tween(durationMillis = fadeMs),
+        label = "media-pending-label",
+    ) { value ->
+        if (value != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(VeloDimens.SPACING_2_DP.dp))
+                Text(
+                    text = value,
+                    style = type.chip,
+                    color = colors.accent,
+                    maxLines = 1,
+                    modifier = Modifier.testTag(MEDIA_PENDING_TAG),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun TransportButton(
     icon: TransportIcon,
@@ -183,6 +241,8 @@ internal fun TransportButton(
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = rememberReduceMotion()
+    val glyphFadeMs = MediaMotion.durationMs(VeloTimings.MEDIA_CONTENT_FADE_MS, reduceMotion)
     val shape = RoundedCornerShape(VeloDimens.MEDIA_BUTTON_RADIUS_DP.dp)
 
     Box(
@@ -201,6 +261,9 @@ internal fun TransportButton(
             .semantics {
                 role = Role.Button
                 contentDescription = description
+                // Explicit for accessibility: pending/no-player must read as
+                // disabled even when the glyph colour is the only visual cue.
+                if (!enabled) disabled()
             }
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -212,10 +275,57 @@ internal fun TransportButton(
                     .background(colors.accent.copy(alpha = VeloOpacity.PRESSED), shape),
             )
         }
-        TransportGlyph(
+        AnimatedTransportGlyph(
             icon = icon,
             color = if (enabled) colors.accent else colors.textMuted,
+            reduceMotion = reduceMotion,
             modifier = Modifier.size(VeloDimens.MEDIA_GLYPH_DP.dp),
+        )
+    }
+}
+
+/**
+ * In-place play/pause glyph switch (E05-REQ-105). A plain [Crossfade] inside
+ * the button's merged semantics node hides the button's role and description
+ * from accessibility, so the two glyphs are crossfaded manually on one canvas
+ * box; the button semantics stay untouched.
+ */
+@Composable
+private fun AnimatedTransportGlyph(
+    icon: TransportIcon,
+    color: Color,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val fadeMs = MediaMotion.durationMs(VeloTimings.MEDIA_CONTENT_FADE_MS, reduceMotion)
+    var current by remember { mutableStateOf(icon) }
+    var previous by remember { mutableStateOf(icon) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(icon) {
+        if (icon != current) {
+            previous = current
+            current = icon
+            if (fadeMs == 0) {
+                progress.snapTo(1f)
+            } else {
+                progress.snapTo(0f)
+                progress.animateTo(1f, tween(durationMillis = fadeMs, easing = LinearEasing))
+            }
+        }
+    }
+    Box(modifier) {
+        val fraction = progress.value
+        if (fraction < 1f) {
+            TransportGlyph(
+                icon = previous,
+                color = color.copy(alpha = color.alpha * (1f - fraction)),
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        TransportGlyph(
+            icon = current,
+            color = color.copy(alpha = color.alpha * fraction),
+            modifier = Modifier.matchParentSize(),
         )
     }
 }
