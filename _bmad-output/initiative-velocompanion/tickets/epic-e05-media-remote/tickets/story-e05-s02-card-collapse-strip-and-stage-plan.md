@@ -17,7 +17,12 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/epic-e05-media-remote.md
   - _bmad-output/prd-velocompanion/prd-velocompanion.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#center-stage
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#notification-queue
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md
   - _bmad-output/arch-velocompanion/adr/ADR-009-notification-zone-payload.md
@@ -26,6 +31,7 @@ context:
   - _bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md
   - _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md
   - _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
+  - protocol/SCHEMA-v2.md
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -57,6 +63,12 @@ context:
 | E05-REQ-70..72 | Player button with session | Tap while full; tap while strip; playback state | Full→strip; strip→full for 8 s; playback state unchanged | Without session the s01 3 s no-player behavior remains |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E05-REQ-50`, `E05-REQ-51`, `E05-REQ-52`, `E05-REQ-53`, `E05-REQ-54`, `E05-REQ-55`, `E05-REQ-56`, `E05-REQ-57`, `E05-REQ-58`, `E05-REQ-59`, `E05-REQ-60`, `E05-REQ-61`, `E05-REQ-62`, `E05-REQ-63`, `E05-REQ-64`, `E05-REQ-65`, `E05-REQ-66`, `E05-REQ-67`, `E05-REQ-68`, `E05-REQ-69`, `E05-REQ-70`, `E05-REQ-71`, `E05-REQ-72`.
+- Invariants: `INV-18`, `INV-19`.
+- OKRs: none.
 
 ## Code Map
 

@@ -16,6 +16,7 @@ context:
   - AGENTS.md
   - _bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/epic-e05-media-remote.md
   - _bmad-output/prd-velocompanion/prd-velocompanion.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player
   - _bmad-output/arch-velocompanion/arch-velocompanion.md
   - _bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md
   - _bmad-output/arch-velocompanion/adr/ADR-005-versioning-and-unknown-frames.md
@@ -62,6 +63,12 @@ context:
 | E05-REQ-80..82 | OKR-7 pilot (HITL) | 5–8 riders, 4 weeks, local journals; tester declares count/weeks | Share of rides with a primary `session_start` and at least one companion `tap`; procedure/script prints the arithmetic; pilot stays open | Fixtures prove arithmetic only; lines carry `cmdId` metadata only |
 
 </frozen-after-approval>
+
+## Story coverage
+
+- Covers: `E05-REQ-73`, `E05-REQ-74`, `E05-REQ-75`, `E05-REQ-76`, `E05-REQ-77`, `E05-REQ-78`, `E05-REQ-79`, `E05-REQ-80`, `E05-REQ-81`, `E05-REQ-82`.
+- Invariants: `INV-3`.
+- OKRs: `OKR-5`, `OKR-7`.
 
 ## Code Map
 
