@@ -195,10 +195,18 @@ fun RideScreen(
             if (state.stripVisible) {
                 MediaStripBand(
                     highContrast = state.highContrast,
+                    onClick = actions.onMediaStripTap,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(stripHeight),
-                )
+                ) {
+                    state.mediaStrip?.let { strip ->
+                        MediaStripContent(
+                            strip = strip,
+                            onCommand = { command -> actions.onMediaCommand?.invoke(command) },
+                        )
+                    }
+                }
             }
             MapBandSlot(
                 state = state.map,

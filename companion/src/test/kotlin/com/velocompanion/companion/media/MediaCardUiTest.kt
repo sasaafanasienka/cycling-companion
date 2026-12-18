@@ -150,6 +150,59 @@ class MediaCardUiTest {
     }
 
     @Test
+    fun `the strip shows track artist and the playing glyph`() {
+        val strip = MediaStripUi.from(
+            MediaMetadata(MediaPlayback.PLAYING, "Spotify", "Плот", "Земфира", truncated = false),
+            pending = false,
+        )
+
+        assertEquals("Плот", strip.title, "E05-REQ-55: strip track")
+        assertEquals("Земфира", strip.artist, "E05-REQ-55: strip artist")
+        assertTrue(strip.playing)
+        assertTrue(strip.buttonEnabled)
+        assertFalse(strip.pending)
+        assertNull(strip.pendingLabel)
+    }
+
+    @Test
+    fun `a paused strip shows the play state`() {
+        val strip = MediaStripUi.from(
+            MediaMetadata(MediaPlayback.PAUSED, "Spotify", "Плот", "Земфира", truncated = false),
+            pending = false,
+        )
+        assertFalse(strip.playing, "E05-REQ-62: pause changes only the glyph")
+        assertEquals("Плот", strip.title)
+    }
+
+    @Test
+    fun `the strip uses the unknown-track fallback and the ellipsis`() {
+        val unknown = MediaStripUi.from(
+            MediaMetadata(MediaPlayback.PLAYING, "Плеер", "", "", truncated = false),
+            pending = false,
+        )
+        assertEquals(MediaCardUi.UNKNOWN_TRACK, unknown.title)
+        assertEquals("", unknown.artist)
+
+        val title = "ж".repeat(24)
+        val truncated = MediaStripUi.from(
+            MediaMetadata(MediaPlayback.PLAYING, "Spotify", title, "Земфира", truncated = true),
+            pending = false,
+        )
+        assertEquals("$title…", truncated.title)
+    }
+
+    @Test
+    fun `a pending strip command shows the applying label and blocks the button`() {
+        val strip = MediaStripUi.from(
+            MediaMetadata(MediaPlayback.PLAYING, "Spotify", "Плот", "Земфира", truncated = false),
+            pending = true,
+        )
+        assertTrue(strip.pending)
+        assertEquals("Применяется", strip.pendingLabel)
+        assertFalse(strip.buttonEnabled, "E05-REQ-54: no second strip command while pending")
+    }
+
+    @Test
     fun `only the four protocol command values exist`() {
         assertEquals(1, MediaRemoteCommand.PLAY.wireValue)
         assertEquals(2, MediaRemoteCommand.PAUSE.wireValue)

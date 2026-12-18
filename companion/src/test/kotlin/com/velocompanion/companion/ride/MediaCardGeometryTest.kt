@@ -33,6 +33,44 @@ class MediaCardGeometryTest {
     }
 
     @Test
+    fun `media strip tokens and layout match DESIGN`() {
+        assertEquals(328, VeloDimens.CARD_WIDTH_DP)
+        assertEquals(56, VeloDimens.MEDIA_STRIP_DP)
+        assertEquals(12, VeloDimens.MEDIA_STRIP_GAP_DP)
+        assertEquals(16, VeloDimens.MEDIA_STRIP_CORNER_DP)
+        assertEquals(48, VeloDimens.ACTION_DP, "E05-REQ-55: play/pause button 48dp")
+        assertEquals(18, VeloDimens.MEDIA_STRIP_NOTE_DP)
+        assertEquals(20f, VeloType.STRIP_TITLE_SP)
+        assertEquals(24f, VeloType.STRIP_TITLE_LINE_SP)
+        assertEquals(14f, VeloType.STRIP_ARTIST_SP)
+        assertEquals(18f, VeloType.STRIP_ARTIST_LINE_SP)
+    }
+
+    @Test
+    fun `the strip is its own 68dp band 12dp above the map with metrics and stage A`() {
+        val contentHeight = 780
+        val bands = BandLayout.bands(contentHeight, SpeedGeometry.A, stripVisible = true)
+        assertEquals(68, bands.stripDp, "E05-REQ-56: 56dp strip + 12dp gap")
+        assertEquals(174, bands.stageDp, "E05-REQ-56: the strip takes 68dp from the centre stage")
+        assertEquals(260, bands.speedDp, "E05-REQ-60: the speed stays at stage A geometry")
+        assertEquals(234, bands.mapDp, "E05-REQ-56: the map stays 30%")
+        assertEquals(contentHeight, bands.totalDp)
+        assertEquals(
+            contentHeight - bands.mapDp - bands.gapDp - VeloDimens.METRICS_RAISE_WITH_STRIP_DP,
+            BandLayout.metricsBottomFromTopDp(contentHeight, stripVisible = true),
+            "E05-REQ-59: metrics stay visible raised 68dp",
+        )
+
+        val stageTop = bands.railDp + bands.gapDp + bands.speedDp
+        val stripTop = stageTop + bands.stageDp
+        val stripBottom = stripTop + VeloDimens.MEDIA_STRIP_DP
+        val mapTop = contentHeight - bands.mapDp
+        assertEquals(12, mapTop - stripBottom, "E05-REQ-57: strip sits 12dp above the map")
+        assertTrue(stripBottom < mapTop, "E05-REQ-58: the strip never covers the map floor")
+        assertEquals(0, CardOverlap.overlapDp(contentHeight, 0, bands.mapDp))
+    }
+
+    @Test
     fun `the 196dp card fits the existing 27 percent budget on supported heights`() {
         listOf(640, 780, 840).forEach { contentHeight ->
             val band = BandLayout.mapHeightDp(contentHeight)

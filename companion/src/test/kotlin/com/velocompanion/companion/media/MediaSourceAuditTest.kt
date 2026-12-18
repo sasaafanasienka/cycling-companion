@@ -93,6 +93,40 @@ class MediaSourceAuditTest {
     }
 
     @Test
+    fun `the strip is content on the existing band and never a second center surface`() {
+        val stripContent = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/ride/ui/MediaStripContent.kt",
+        ).readText()
+        val band = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/ride/ui/MediaStripBand.kt",
+        ).readText()
+        val screen = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/ride/ui/RideScreen.kt",
+        ).readText()
+        val activity = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/ui/RideActivity.kt",
+        ).readText()
+        val graph = projectFile(
+            "companion/src/main/kotlin/com/velocompanion/companion/app/RideGraph.kt",
+        ).readText()
+
+        assertTrue(stripContent.contains("VeloDimens.ACTION_DP"), "E05-REQ-55: 48dp strip button")
+        assertTrue(stripContent.contains("MediaRemoteCommand.PLAY"))
+        assertTrue(stripContent.contains("MediaRemoteCommand.PAUSE"))
+        assertTrue(stripContent.contains("MEDIA_STRIP_TEXT_TAG"))
+        assertFalse(stripContent.contains("MediaRemoteCommand.NEXT"), "E05-REQ-55: next needs the full card")
+        assertFalse(stripContent.contains("MediaRemoteCommand.PREVIOUS"))
+        assertTrue(band.contains("MEDIA_STRIP_TAG"))
+        assertTrue(band.contains("onClick"), "E05-REQ-53: the whole strip expands the card")
+        assertTrue(screen.contains("MediaStripContent("), "the strip content is drawn in the strip band")
+        assertTrue(screen.contains("MediaStripBand("))
+        assertFalse(screen.contains("MediaCard("), "E05-REQ-61: no second media surface in RideScreen")
+        assertTrue(activity.contains("onTap = { ride.actions.onMediaCardTap?.invoke() }"))
+        assertTrue(graph.contains("onMediaCardTap = { session.onMediaCardTap() }"))
+        assertTrue(graph.contains("onMediaStripTap = { session.onMediaStripTap() }"))
+    }
+
+    @Test
     fun `the player button is visible in the rail and wired to the session`() {
         val rail = projectFile(
             "companion/src/main/kotlin/com/velocompanion/companion/ride/ui/StatusRailBand.kt",

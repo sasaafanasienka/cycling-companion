@@ -93,10 +93,12 @@ class RideGraph(
      */
     val actions: RideActions = RideActions(
         onClockClick = { session.openSettings() },
-        // E05 s01: without a session the player button opens the 3 s
-        // no-player card; a session's form toggle is s02.
+        // E05 s02: with an active session the player button toggles the media
+        // form (full ↔ strip); without one it keeps the 3 s no-player card.
         onPlayerClick = { session.onPlayerClick() },
         onMediaCommand = { command -> session.onMediaCommand(command) },
+        onMediaCardTap = { session.onMediaCardTap() },
+        onMediaStripTap = { session.onMediaStripTap() },
         // E04-REQ-113: the missed-call chip reopens the last missed card for 8s
         // through the same missed path the frame uses. The E02 rail only makes
         // the chip a target while it is actually the missed chip.

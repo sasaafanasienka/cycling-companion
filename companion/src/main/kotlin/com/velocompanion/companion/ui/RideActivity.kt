@@ -158,6 +158,7 @@ class RideActivity : ComponentActivity() {
                                         onCommand = { command ->
                                             ride.actions.onMediaCommand?.invoke(command)
                                         },
+                                        onTap = { ride.actions.onMediaCardTap?.invoke() },
                                     )
 
                                 else -> CenterCardStub(

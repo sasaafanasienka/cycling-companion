@@ -94,6 +94,13 @@ object VeloType {
     const val TRACK_PLAYER_LINE_SP = 18f
     const val TRACK_PLAYER_TRACKING_SP = 0.6f
 
+    /** Media strip (DESIGN.md, typography strip-title/strip-artist). */
+    const val STRIP_TITLE_SP = 20f
+    const val STRIP_TITLE_LINE_SP = 24f
+    const val STRIP_TITLE_TRACKING_SP = -0.2f
+    const val STRIP_ARTIST_SP = 14f
+    const val STRIP_ARTIST_LINE_SP = 18f
+
     /** Call card (DESIGN.md, typography caller): 32/38, weight 700. */
     const val CALLER_SP = 32f
     const val CALLER_LINE_SP = 38f
@@ -274,6 +281,9 @@ object VeloDimens {
     const val MEDIA_BUTTON_GAP_DP = 12
     const val MEDIA_BUTTON_RADIUS_DP = 16
     const val MEDIA_GLYPH_DP = 24
+
+    /** Note glyph at the start of the media strip (DESIGN, `media-strip`). */
+    const val MEDIA_STRIP_NOTE_DP = 18
 }
 
 /** Прозрачности и производные доли из DESIGN.md (`opacity`). */

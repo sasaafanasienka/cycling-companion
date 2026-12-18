@@ -367,6 +367,62 @@ private object DebugStationaryPrimary {
                 emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
             }, start)
 
+            // E05 s02 debug-only scenarios: a pause arrives after the card has
+            // already collapsed, so the strip must keep its size and only
+            // change the glyph; a notification/call/state-none arrives after
+            // the 8 s collapse, so the strip is the form that hides/restores.
+            "strip_paused" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PAUSED, "Spotify", "Плот", "Земфира")
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS)
+            }
+
+            "preempt_strip" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitIcon()
+                    emitPosted(1, "Аня", "Привет! Как ты?", 1)
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS)
+            }
+
+            "call_strip" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitCall(7, "Мама")
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS)
+                handler.postDelayed({
+                    emitRemoved(7)
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS + MEDIA_DEMO_CALL_MS)
+            }
+
+            "call_full" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitCall(8, "Мама")
+                }, start + MEDIA_DEMO_CALL_FULL_MS)
+                handler.postDelayed({
+                    emitRemoved(8)
+                }, start + MEDIA_DEMO_CALL_FULL_MS + MEDIA_DEMO_CALL_MS)
+            }
+
+            "none_strip" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.NONE, "", "", "")
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS)
+            }
+
             else -> handler.postDelayed({
                 emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
             }, start)
@@ -604,6 +660,12 @@ private object DebugStationaryPrimary {
     private const val MEDIA_DEMO_STATE_MS = 2_000L
     private const val MEDIA_DEMO_NONE_MS = 7_000L
     private const val MEDIA_DEMO_PREEMPT_MS = 2_500L
+    /** After the 8 s dwell: the full card arrived at 3 s and collapsed at ~11.3 s. */
+    private const val MEDIA_DEMO_AFTER_COLLAPSE_MS = 10_000L
+    /** Before the 8 s dwell ends: the call preempts the full card. */
+    private const val MEDIA_DEMO_CALL_FULL_MS = 2_500L
+    /** A ringing call in the call_strip scenario. */
+    private const val MEDIA_DEMO_CALL_MS = 4_000L
     private const val MEDIA_ACK_DELAY_MS = 300L
     private const val MEDIA_PENDING_ACK_DELAY_MS = 10_000L
     private const val CALL_DEMO_DELAY_MS = 2_000L

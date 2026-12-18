@@ -6,6 +6,7 @@ import com.velocompanion.companion.media.MediaMetadata
 import com.velocompanion.companion.media.MediaPlayback
 import com.velocompanion.companion.media.MediaRemoteCommand
 import com.velocompanion.companion.media.MediaSignal
+import com.velocompanion.companion.media.MediaStripUi
 import com.velocompanion.companion.notifications.CachedNotificationIcon
 import com.velocompanion.companion.notifications.CallCardUi
 import com.velocompanion.companion.notifications.MissedCallCardUi
@@ -77,6 +78,32 @@ class RideSession(
 
     /** Active session metadata of E05 s01, or `null` when no session is active. */
     private var mediaMetadata: MediaMetadata? = null
+
+    /**
+     * The companion-local form of the media surface (E05-REQ-50..72, ADR-008).
+     * `.FULL` is the center-stage Media resident; `.STRIP` is the non-resident
+     * band. The frame carries no form, so this is the only owner.
+     */
+    private enum class MediaForm { FULL, STRIP }
+
+    private var mediaForm: MediaForm = MediaForm.FULL
+
+    /**
+     * A notification or call owns (or is just leaving) the center stage, so
+     * both media forms stay hidden until the 600 ms restore deadline. The
+     * strip's own 600 ms deadline lives in [mediaRestoreJob].
+     */
+    private var mediaHiddenByHigher: Boolean = false
+
+    /** The 8 s full-card dwell timer, started only at full opacity (E05-REQ-51). */
+    private var mediaDwellJob: Job? = null
+
+    /**
+     * The strip's 600 ms return after the last higher card hid (E05-REQ-66).
+     * A full card is restored by the E02 arbiter itself; this job also clears
+     * [mediaHiddenByHigher] at the same deadline.
+     */
+    private var mediaRestoreJob: Job? = null
 
     /** The local 3 s «Нет активного плеера» card state (E05-REQ-21..23). */
     private var noPlayerVisible: Boolean = false
@@ -265,20 +292,34 @@ class RideSession(
             clearMediaState()
             return
         }
+        val newSession = mediaMetadata == null
         mediaMetadata = metadata
         clearNoPlayerTimer()
         noPlayerVisible = false
+        if (newSession) {
+            // A new active session starts as the full card (E05-REQ-47) and
+            // cancels any leftover form/restore state from a previous one.
+            mediaForm = MediaForm.FULL
+            mediaHiddenByHigher = false
+            clearMediaDwell()
+            cancelMediaRestore()
+        }
         publish()
     }
 
-    /** Notification removal/session destruction: hide the card and forget a displaced copy. */
+    /** Notification removal/session destruction: hide both forms and forget a displaced copy. */
     private fun clearMediaState() {
         val hadMedia = mediaMetadata != null || noPlayerVisible
         mediaMetadata = null
+        mediaForm = MediaForm.FULL
+        mediaHiddenByHigher = false
+        clearMediaDwell()
+        cancelMediaRestore()
         clearNoPlayerTimer()
         noPlayerVisible = false
         clearPendingMediaCommand()
         if (hadMedia) {
+            stripRequested = false
             // Dismiss also removes a displaced Media copy while a higher card holds the stage.
             arbiter.dismiss(ResidentKind.Media, DismissReason.RemovedBySource)
         }
@@ -286,12 +327,63 @@ class RideSession(
     }
 
     /**
-     * The status-rail player button of E05 s01. Without a session it opens the
-     * local «Нет активного плеера» card for 3 s (E05-REQ-21..24); with an
-     * active session the form toggle is s02, so this story leaves it alone.
+     * Any tap on the full card's body restarts its 8 s timer (E05-REQ-52).
+     * Only a card that is steady on the stage can receive this tap.
+     */
+    fun onMediaCardTap(): Boolean {
+        if (mediaMetadata == null || mediaForm != MediaForm.FULL || mediaHiddenByHigher) return false
+        val phase = arbiter.snapshot.phase
+        if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.Media) return false
+        scheduleMediaDwell()
+        return true
+    }
+
+    /**
+     * A tap on the strip expands the full card for a fresh 8 s (E05-REQ-53).
+     * The strip itself must be the visible surface, so a hidden or collapsed
+     * state cannot be expanded by a stale tap.
+     */
+    fun onMediaStripTap(): Boolean {
+        if (mediaMetadata == null || mediaForm != MediaForm.STRIP) return false
+        if (!_state.value.stripVisible) return false
+        expandMediaFromStrip()
+        return true
+    }
+
+    /** Full → strip: the card leaves through E02, the strip intent stays true. */
+    private fun collapseMediaToStrip() {
+        if (mediaForm == MediaForm.STRIP) return
+        mediaForm = MediaForm.STRIP
+        clearMediaDwell()
+        // Also forgets a displaced Media copy, so a higher card cannot bring
+        // the full form back after the rider chose the strip (E05-REQ-66).
+        arbiter.dismiss(ResidentKind.Media, DismissReason.RemovedBySource)
+        publish()
+    }
+
+    /** Strip → full: request the Media resident again; the 8 s starts at full opacity. */
+    private fun expandMediaFromStrip() {
+        if (mediaForm != MediaForm.STRIP) return
+        mediaForm = MediaForm.FULL
+        clearMediaDwell()
+        publish()
+    }
+
+    /**
+     * The status-rail player button. Without a session it opens the local
+     * «Нет активного плеера» card for 3 s (E05-REQ-21..24). With an active
+     * session it only changes the media form: full → strip, strip → full for
+     * 8 s, never the playback state (E05-REQ-70..72).
      */
     fun onPlayerClick(): Boolean {
-        if (mediaMetadata != null) return false
+        if (mediaMetadata != null) {
+            if (mediaForm == MediaForm.FULL) {
+                collapseMediaToStrip()
+            } else {
+                expandMediaFromStrip()
+            }
+            return true
+        }
         val snapshot = arbiter.snapshot
         if (snapshot.phase !is StagePhase.Steady) return false
         if (snapshot.visible.kind != ResidentKind.Media) {
@@ -333,6 +425,14 @@ class RideSession(
      */
     fun onMediaCommand(command: MediaRemoteCommand): Boolean {
         if (mediaMetadata == null || pendingMediaCommandId != null) return false
+        // Any tap on the full card — a transport button included — restarts
+        // its 8 s timer (E05-REQ-52). The strip button does not expand it.
+        if (mediaForm == MediaForm.FULL && !mediaHiddenByHigher) {
+            val phase = arbiter.snapshot.phase
+            if (phase is StagePhase.Steady && phase.resident.kind == ResidentKind.Media) {
+                scheduleMediaDwell()
+            }
+        }
         val currentScope = scope ?: return false
         val commandId = allocateMediaCommandId()
         if (!sendMediaCommand(command.wireValue, commandId)) return false
@@ -371,17 +471,129 @@ class RideSession(
     /**
      * Request the existing Media resident only when the stage is steady and
      * nobody higher holds it. E02's arbiter owns the preemption/return order;
-     * this method never rewrites it.
+     * this method never rewrites it and never bypasses its 600 ms return
+     * deadline (E05-REQ-66). A session in the strip form never requests the
+     * full card (E05-REQ-61).
      */
     private fun syncMediaStage() {
         if (mediaMetadata == null && !noPlayerVisible) return
+        if (mediaMetadata != null) {
+            if (mediaForm != MediaForm.FULL) return
+            if (mediaHiddenByHigher || mediaRestoreJob != null) return
+        }
         val snapshot = arbiter.snapshot
         if (snapshot.phase !is StagePhase.Steady) return
         if (snapshot.visible.kind == ResidentKind.Media) return
         if (arbiter.holder.kind == ResidentKind.Media) return
+        if (arbiter.holder.kind != ResidentKind.Metrics) return
+        if (arbiter.nextDeadlineMillis() != null) return
         arbiter.request(
             ResidentRequest(kind = ResidentKind.Media, source = ResidentSource.MediaPipeline),
         )
+    }
+
+    /**
+     * Keep the companion-local media form, the strip intent and the restore
+     * deadline in step with the stage after E02 has advanced. Both media forms
+     * yield to a higher card; the strip's return runs 600 ms from the moment
+     * the last higher card starts leaving, and a new higher card cancels it.
+     */
+    private fun updateMediaVisibilityState(snapshot: StageSnapshot) {
+        if (mediaMetadata == null) return
+        val higherHolder = arbiter.holder.kind in HIGHER_KINDS
+        val higherVisible = snapshot.visible.kind in HIGHER_KINDS
+        val higherInvolved = higherHolder || higherVisible
+        val phase = snapshot.phase
+        val higherDismissed = !higherHolder &&
+            phase is StagePhase.Exiting &&
+            phase.loser.kind in HIGHER_KINDS &&
+            phase.winner.kind == ResidentKind.Metrics
+
+        if (higherInvolved) {
+            mediaHiddenByHigher = true
+            clearMediaDwell()
+            if (higherDismissed) {
+                if (mediaRestoreJob == null) scheduleMediaRestore()
+            } else if (higherHolder) {
+                cancelMediaRestore()
+            }
+        } else if (
+            arbiter.holder.kind == ResidentKind.Media ||
+            snapshot.visible.kind == ResidentKind.Media
+        ) {
+            // The full card is back on the stage (arbiter restored it or the
+            // rider expanded it): it is no longer hidden by a higher card.
+            mediaHiddenByHigher = false
+            cancelMediaRestore()
+        } else if (mediaHiddenByHigher && mediaRestoreJob == null) {
+            // Defensive: the last higher card left but no deadline is armed.
+            scheduleMediaRestore()
+        }
+
+        // E05 owns the strip intent while a session is active: the band itself
+        // is still hidden by E02 whenever a full-size card is painted.
+        stripRequested = mediaForm == MediaForm.STRIP && !mediaHiddenByHigher
+    }
+
+    /**
+     * The 8 s dwell of the full card (E05-REQ-51). The timer exists only while
+     * the card is steady at full opacity; a tap replaces it with a fresh one.
+     */
+    private fun updateMediaDwell(phase: StagePhase) {
+        val steady = phase as? StagePhase.Steady
+        val active = mediaMetadata != null &&
+            mediaForm == MediaForm.FULL &&
+            !mediaHiddenByHigher &&
+            steady?.resident?.kind == ResidentKind.Media &&
+            arbiter.holder.kind == ResidentKind.Media
+        if (!active) {
+            if (mediaDwellJob != null) clearMediaDwell()
+            return
+        }
+        if (mediaDwellJob == null) scheduleMediaDwell()
+    }
+
+    private fun scheduleMediaDwell() {
+        clearMediaDwell()
+        val currentScope = scope ?: return
+        mediaDwellJob = currentScope.launch {
+            delay(MEDIA_FULL_DWELL_MS)
+            onMediaDwellExpired()
+        }
+    }
+
+    private fun clearMediaDwell() {
+        mediaDwellJob?.cancel()
+        mediaDwellJob = null
+    }
+
+    private fun onMediaDwellExpired() {
+        mediaDwellJob = null
+        if (mediaMetadata == null || mediaForm != MediaForm.FULL || mediaHiddenByHigher) return
+        val phase = arbiter.snapshot.phase
+        if (phase !is StagePhase.Steady || phase.resident.kind != ResidentKind.Media) return
+        collapseMediaToStrip()
+    }
+
+    private fun scheduleMediaRestore() {
+        mediaRestoreJob?.cancel()
+        val currentScope = scope ?: return
+        mediaRestoreJob = currentScope.launch {
+            delay(VeloTimings.RETURN_DELAY_MS.toLong())
+            onMediaRestoreDeadline()
+        }
+    }
+
+    private fun cancelMediaRestore() {
+        mediaRestoreJob?.cancel()
+        mediaRestoreJob = null
+    }
+
+    private fun onMediaRestoreDeadline() {
+        mediaRestoreJob = null
+        if (mediaMetadata == null) return
+        mediaHiddenByHigher = false
+        publish()
     }
 
     /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
@@ -1004,6 +1216,11 @@ class RideSession(
         missedAwaitingCallEnd = false
         clearMissedTimer()
         mediaMetadata = null
+        mediaForm = MediaForm.FULL
+        mediaHiddenByHigher = false
+        clearMediaDwell()
+        cancelMediaRestore()
+        stripRequested = false
         noPlayerVisible = false
         clearNoPlayerTimer()
         clearPendingMediaCommand()
@@ -1151,8 +1368,10 @@ class RideSession(
         arbiter.advance()
         syncNotificationStage()
         arbiter.advance()
+        updateMediaVisibilityState(arbiter.snapshot)
         syncMediaStage()
         val snapshot = arbiter.snapshot
+        updateMediaDwell(snapshot.phase)
         // Keep the card content while the resident is still painted (including
         // its exit), then drop it once the stage no longer shows that kind.
         if (snapshot.visible.kind != ResidentKind.Call && arbiter.holder.kind != ResidentKind.Call) {
@@ -1186,6 +1405,13 @@ class RideSession(
         if (snapshot.visible.kind != ResidentKind.Media && arbiter.holder.kind != ResidentKind.Media) {
             displayedMedia = null
         }
+        // The strip content exists only for a live session in the strip form
+        // that is not currently yielded to a higher card (E05-REQ-55, 61).
+        val mediaStrip = mediaMetadata
+            ?.takeIf { mediaForm == MediaForm.STRIP && !mediaHiddenByHigher }
+            ?.let { metadata ->
+                MediaStripUi.from(metadata, pending = pendingMediaCommandId != null)
+            }
         // Видимость полоски выводится из намерения и сцены: полноразмерный
         // победитель прячет её тем же кадром (E02-REQ-51), а пока полноразмерный
         // проигравший ещё гаснет — тоже нет, чтобы полоска не легла под карточку.
@@ -1280,6 +1506,7 @@ class RideSession(
             call = call,
             missedCall = missedCall,
             media = media,
+            mediaStrip = mediaStrip,
             frameAgeSeconds = rawFrameAgeSeconds,
         )
 
@@ -1333,5 +1560,12 @@ class RideSession(
 
         /** E04-REQ-109..110: the missed-call card lives 8 s from full opacity. */
         const val MISSED_CALL_DURATION_MS: Long = 8_000L
+
+        /** E05-REQ-50..53: the full media card lives 8 s from full opacity. */
+        const val MEDIA_FULL_DWELL_MS: Long = 8_000L
+
+        /** Cards that outrank Media (700) in the center stage (E02-REQ-28). */
+        val HIGHER_KINDS: Set<ResidentKind> =
+            setOf(ResidentKind.Call, ResidentKind.Notification, ResidentKind.MissedCall)
     }
 }
