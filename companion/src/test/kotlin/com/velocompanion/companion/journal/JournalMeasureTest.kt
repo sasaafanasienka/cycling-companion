@@ -491,4 +491,169 @@ class JournalMeasureTest {
         assertEquals(0.0, empty.sharePercent)
         assertFalse(empty.passable)
     }
+
+    @Test
+    fun `okr5 pairs by cmdId with the lowest rtt offset and nearest rank p95`() {
+        val sessionA = 1uL
+        val sessionB = 2uL
+        val primary = mutableListOf<String>()
+        val companion = mutableListOf<String>()
+        primary += primaryLine(1_000, sessionA, JournalEvent.SESSION_START)
+        primary += primaryLine(1_000, sessionB, JournalEvent.SESSION_START)
+        companion += companionLine(
+            100, sessionA, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "500"), JournalMetric("rtt", "30")),
+        )
+        companion += companionLine(
+            200, sessionA, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "700"), JournalMetric("rtt", "5")),
+        )
+        companion += companionLine(
+            300, sessionB, JournalEvent.TIME_SYNC,
+            listOf(JournalMetric("offset", "-200"), JournalMetric("rtt", "8")),
+        )
+
+        val expectedGaps = mutableListOf<Long>()
+        (1..10).forEach { i ->
+            val appliedAt = 10_000L + i * 1_000L
+            val gap = 1_000L + (i - 1) * 100L
+            val tappedAt = appliedAt - 700L - gap
+            expectedGaps += gap
+            companion += companionLine(
+                tappedAt, sessionA, JournalEvent.TAP,
+                listOf(JournalMetric("cmdId", i.toString())),
+            )
+            primary += primaryLine(
+                appliedAt, sessionA, JournalEvent.APPLIED,
+                listOf(JournalMetric("cmdId", i.toString())),
+            )
+        }
+        // A late duplicate of the same (session, cmdId) does not add a sample:
+        // the earliest tap and the earliest applied win.
+        companion += companionLine(
+            40_000, sessionA, JournalEvent.TAP,
+            listOf(JournalMetric("cmdId", "1")),
+        )
+        primary += primaryLine(
+            90_000, sessionA, JournalEvent.APPLIED,
+            listOf(JournalMetric("cmdId", "1")),
+        )
+        (1..10).forEach { i ->
+            val appliedAt = 50_000L + i * 1_000L
+            val gap = 2_000L + (i - 1) * 50L
+            val tappedAt = appliedAt + 200L - gap
+            expectedGaps += gap
+            companion += companionLine(
+                tappedAt, sessionB, JournalEvent.TAP,
+                listOf(JournalMetric("cmdId", i.toString())),
+            )
+            primary += primaryLine(
+                appliedAt, sessionB, JournalEvent.APPLIED,
+                listOf(JournalMetric("cmdId", i.toString())),
+            )
+        }
+
+        val result = JournalMeasure.measure(lineText(primary), lineText(companion))
+        assertEquals(20, result.okr5.samples)
+        assertEquals(expectedGaps.sorted(), result.okr5.gapsMillis)
+        // nearest-rank p95 for n=20 is rank 19 -> 2400 ms.
+        assertEquals(2_400L, result.okr5.p95Millis)
+        assertEquals(500L, result.okr5.passableLimitMillis)
+        assertEquals(300L, result.okr5.goodLimitMillis)
+        assertEquals(150L, result.okr5.excellentLimitMillis)
+        assertTrue(result.okr5.missingTap.isEmpty())
+        assertTrue(result.okr5.missingApplied.isEmpty())
+        assertTrue(result.okr5.missingOffsetSessions.isEmpty())
+    }
+
+    @Test
+    fun `okr5 pairs only the right devices and reports missing tap applied and offset`() {
+        val sessionA = 1uL
+        val sessionB = 2uL
+        val primary = listOf(
+            primaryLine(1_000, sessionA, JournalEvent.SESSION_START),
+            primaryLine(1_000, sessionB, JournalEvent.SESSION_START),
+            // A tap on the primary is not a command from the bars.
+            primaryLine(999, sessionA, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+            primaryLine(1_000, sessionA, JournalEvent.APPLIED, listOf(JournalMetric("cmdId", "1"))),
+            // No companion tap for cmd 2.
+            primaryLine(2_000, sessionA, JournalEvent.APPLIED, listOf(JournalMetric("cmdId", "2"))),
+            primaryLine(4_000, sessionB, JournalEvent.APPLIED, listOf(JournalMetric("cmdId", "4"))),
+            primaryLine(100, null, JournalEvent.APPLIED, listOf(JournalMetric("cmdId", "1"))),
+        )
+        val companion = listOf(
+            companionLine(
+                100, sessionA, JournalEvent.TIME_SYNC,
+                listOf(JournalMetric("offset", "100"), JournalMetric("rtt", "5")),
+            ),
+            companionLine(100, sessionA, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+            // No primary applied for cmd 3.
+            companionLine(300, sessionA, JournalEvent.TAP, listOf(JournalMetric("cmdId", "3"))),
+            // An applied line on the companion is ignored.
+            companionLine(1_000, sessionA, JournalEvent.APPLIED, listOf(JournalMetric("cmdId", "5"))),
+            // Session B has both sides but no time_sync offset.
+            companionLine(4_500, sessionB, JournalEvent.TAP, listOf(JournalMetric("cmdId", "4"))),
+            companionLine(100, null, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+        )
+
+        val result = JournalMeasure.measure(lineText(primary), lineText(companion))
+        assertEquals(1, result.okr5.samples)
+        assertEquals(listOf(800L), result.okr5.gapsMillis)
+        assertEquals(800L, result.okr5.p95Millis)
+        assertFalse(result.okr5.passable)
+        assertFalse(result.okr5.good)
+        assertFalse(result.okr5.excellent)
+        assertEquals(listOf("0000000000000001:2"), result.okr5.missingTap)
+        assertEquals(listOf("0000000000000001:3"), result.okr5.missingApplied)
+        assertEquals(listOf("0000000000000002"), result.okr5.missingOffsetSessions)
+    }
+
+    @Test
+    fun `okr5 bands pass at 500 300 and 150 ms and fail above and without a sample`() {
+        fun fixture(gap: Long): String {
+            val session = 1uL
+            val primary = lineText(
+                listOf(
+                    primaryLine(1_000, session, JournalEvent.SESSION_START),
+                    primaryLine(
+                        100L + gap, session, JournalEvent.APPLIED,
+                        listOf(JournalMetric("cmdId", "1")),
+                    ),
+                ),
+            )
+            val companion = lineText(
+                listOf(
+                    companionLine(
+                        100, session, JournalEvent.TIME_SYNC,
+                        listOf(JournalMetric("offset", "0"), JournalMetric("rtt", "1")),
+                    ),
+                    companionLine(100, session, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))),
+                ),
+            )
+            return JournalMeasure.measure(primary, companion).okr5.let {
+                "${it.p95Millis}|${it.passable}|${it.good}|${it.excellent}"
+            }
+        }
+
+        assertEquals("150|true|true|true", fixture(150))
+        assertEquals("151|true|true|false", fixture(151))
+        assertEquals("300|true|true|false", fixture(300))
+        assertEquals("301|true|false|false", fixture(301))
+        assertEquals("500|true|false|false", fixture(500))
+        assertEquals("501|false|false|false", fixture(501))
+
+        val empty = JournalMeasure.measure("", "").okr5
+        assertEquals(0, empty.samples)
+        assertEquals(null, empty.p95Millis)
+        assertFalse(empty.passable)
+        assertFalse(empty.good)
+        assertFalse(empty.excellent)
+        val tapOnly = JournalMeasure.measure(
+            lineText(listOf(primaryLine(1_000, 1uL, JournalEvent.SESSION_START))),
+            lineText(listOf(companionLine(100, 1uL, JournalEvent.TAP, listOf(JournalMetric("cmdId", "1"))))),
+        ).okr5
+        assertEquals(0, tapOnly.samples)
+        assertEquals(listOf("0000000000000001:1"), tapOnly.missingApplied)
+        assertFalse(tapOnly.passable)
+    }
 }

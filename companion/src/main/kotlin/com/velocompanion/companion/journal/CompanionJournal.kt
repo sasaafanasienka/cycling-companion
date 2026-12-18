@@ -315,6 +315,28 @@ class CompanionJournal(
         )
     }
 
+    /**
+     * The rider sent a transport command and the outbound queue accepted it
+     * (E05-REQ-73, 82).
+     *
+     * Ride-scoped only: no adopted session id, no line; after `ride_end` the
+     * session is closed and nothing is written. [cmdId] is the protocol
+     * `commandId` byte of the `media_command` (0..255); [tappedAtMillis] is the
+     * companion monotonic moment of the accepted send (the line's `mono`). No
+     * title, artist, player name or free text is accepted here.
+     */
+    @Synchronized
+    fun onMediaTap(cmdId: Int, tappedAtMillis: Long = clock.nowMillis()) {
+        val id = currentSessionId ?: return
+        if (!MediaJournalTokens.validCmdId(cmdId) || tappedAtMillis < 0L) return
+        journal.record(
+            session = id,
+            event = JournalEvent.TAP,
+            metrics = listOf(JournalMetric("cmdId", cmdId.toString())),
+            monoMillis = tappedAtMillis,
+        )
+    }
+
     private fun sinceStart(monoMillis: Long): List<JournalMetric> {
         val start = sessionOpenedMono ?: return emptyList()
         return listOf(JournalMetric("sinceStart", (monoMillis - start).coerceAtLeast(0L).toString()))

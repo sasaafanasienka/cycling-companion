@@ -60,6 +60,18 @@ object NotificationJournalTokens {
     val HIDDEN_REASONS: Set<String> = setOf(TIMER, SWIPE, REMOVED, PREEMPTED)
 }
 
+/**
+ * Fixed metadata of the media-command journal events (E05-REQ-73, 74, 82).
+ * `tap` and `applied` carry only the decimal protocol `cmdId` byte; no title,
+ * artist, player name, package or free text can enter the line.
+ */
+object MediaJournalTokens {
+    const val CMD_ID_MIN: Int = 0
+    const val CMD_ID_MAX: Int = 0xFF
+
+    fun validCmdId(cmdId: Int): Boolean = cmdId in CMD_ID_MIN..CMD_ID_MAX
+}
+
 /** Capture drop counters that have a journal line of their own. */
 enum class DropKind(val event: JournalEvent) {
     UNKNOWN_TYPE(JournalEvent.UNKNOWN_TYPE),

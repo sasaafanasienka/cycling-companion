@@ -46,6 +46,22 @@ data class Okr4Result(
     val passableLimitMillis: Long,
 )
 
+/** OKR-5: nearest-rank p95 of the command send-to-apply gap. */
+data class Okr5Result(
+    val gapsMillis: List<Long>,
+    val p95Millis: Long?,
+    val samples: Int,
+    val missingTap: List<String>,
+    val missingApplied: List<String>,
+    val missingOffsetSessions: List<String>,
+    val passable: Boolean,
+    val good: Boolean,
+    val excellent: Boolean,
+    val passableLimitMillis: Long,
+    val goodLimitMillis: Long,
+    val excellentLimitMillis: Long,
+)
+
 /** OKR-6: nearest-rank p95 of the notification appearance-to-show gap. */
 data class Okr6Result(
     val gapsMillis: List<Long>,
@@ -102,6 +118,20 @@ data class JournalMeasurement(
         JournalMeasure.OKR7_GOOD_PERCENT,
         JournalMeasure.OKR7_EXCELLENT_PERCENT,
     ),
+    val okr5: Okr5Result = Okr5Result(
+        emptyList(),
+        null,
+        0,
+        emptyList(),
+        emptyList(),
+        emptyList(),
+        false,
+        false,
+        false,
+        JournalMeasure.OKR5_LIMIT_MILLIS,
+        JournalMeasure.OKR5_GOOD_MILLIS,
+        JournalMeasure.OKR5_EXCELLENT_MILLIS,
+    ),
 )
 
 /** OKR-2: p95 of companion `draw.latencyMs` values (sample to draw). */
@@ -143,6 +173,9 @@ object JournalMeasure {
     const val OKR7_PASSABLE_PERCENT: Double = 30.0
     const val OKR7_GOOD_PERCENT: Double = 50.0
     const val OKR7_EXCELLENT_PERCENT: Double = 70.0
+    const val OKR5_LIMIT_MILLIS: Long = 500L
+    const val OKR5_GOOD_MILLIS: Long = 300L
+    const val OKR5_EXCELLENT_MILLIS: Long = 150L
 
     fun measure(primaryText: String, companionText: String): JournalMeasurement {
         val merged = merge(primaryText, companionText)
@@ -154,6 +187,7 @@ object JournalMeasure {
             firstDraw = firstDrawBudget(merged),
             okr6 = okr6(merged),
             okr7 = okr7(merged),
+            okr5 = okr5(merged),
         )
     }
 
@@ -312,6 +346,86 @@ object JournalMeasure {
         )
     }
 
+    private data class Okr5Key(val session: String, val cmdId: Int)
+
+    /**
+     * OKR-5: nearest-rank p95 of `applied - (tap + offset)` paired by session
+     * and `cmdId` (E05-REQ-76, ADR-008).
+     *
+     * Each `(session, cmdId)` takes the earliest companion `tap` and the
+     * earliest primary `applied` line, so duplicate lines and a companion cold
+     * start cannot multiply samples. The companion time is converted with the
+     * session's lowest-RTT `time_sync` offset. Only complete pairs are counted;
+     * missing `tap`, missing `applied` and missing-offset sessions are reported,
+     * never invented. Empty samples are not passable. The JVM fixture proves
+     * the arithmetic; the real G7 sample needs two phones.
+     */
+    fun okr5(merged: MergedJournal): Okr5Result {
+        val taps = mutableMapOf<Okr5Key, Long>()
+        val applied = mutableMapOf<Okr5Key, Long>()
+        merged.sessions.values.forEach { session ->
+            session.events.forEach eventLoop@{ event ->
+                val cmdId = event.metrics["cmdId"]?.toIntOrNull() ?: return@eventLoop
+                if (!MediaJournalTokens.validCmdId(cmdId)) return@eventLoop
+                val key = Okr5Key(session.session, cmdId)
+                when {
+                    event.device == JournalDevice.COMPANION.wire &&
+                        event.event == JournalEvent.TAP.wire -> {
+                        val current = taps[key]
+                        if (current == null || event.monoMillis < current) taps[key] = event.monoMillis
+                    }
+
+                    event.device == JournalDevice.PRIMARY.wire &&
+                        event.event == JournalEvent.APPLIED.wire -> {
+                        val current = applied[key]
+                        if (current == null || event.monoMillis < current) applied[key] = event.monoMillis
+                    }
+                }
+            }
+        }
+        val keys = (taps.keys + applied.keys)
+            .sortedWith(compareBy({ it.session }, { it.cmdId }))
+        val gaps = mutableListOf<Long>()
+        val missingTap = mutableListOf<String>()
+        val missingApplied = mutableListOf<String>()
+        val missingOffset = sortedSetOf<String>()
+        keys.forEach { key ->
+            val label = "${key.session}:${key.cmdId}"
+            val tappedAt = taps[key]
+            val appliedAt = applied[key]
+            if (tappedAt == null) {
+                missingTap += label
+                return@forEach
+            }
+            if (appliedAt == null) {
+                missingApplied += label
+                return@forEach
+            }
+            val offset = merged.offsets[key.session]?.offsetMillis
+            if (offset == null) {
+                missingOffset += key.session
+                return@forEach
+            }
+            gaps += appliedAt - (tappedAt + offset)
+        }
+        val sorted = gaps.sorted()
+        val p95 = nearestRankP95(sorted)
+        return Okr5Result(
+            gapsMillis = sorted,
+            p95Millis = p95,
+            samples = sorted.size,
+            missingTap = missingTap,
+            missingApplied = missingApplied,
+            missingOffsetSessions = missingOffset.toList(),
+            passable = sorted.isNotEmpty() && p95 != null && p95 <= OKR5_LIMIT_MILLIS,
+            good = sorted.isNotEmpty() && p95 != null && p95 <= OKR5_GOOD_MILLIS,
+            excellent = sorted.isNotEmpty() && p95 != null && p95 <= OKR5_EXCELLENT_MILLIS,
+            passableLimitMillis = OKR5_LIMIT_MILLIS,
+            goodLimitMillis = OKR5_GOOD_MILLIS,
+            excellentLimitMillis = OKR5_EXCELLENT_MILLIS,
+        )
+    }
+
     private data class Okr6Key(val session: String, val kind: String, val notifId: Int)
 
     /**
@@ -398,9 +512,8 @@ object JournalMeasure {
      * OKR-7: share of rides (a session with a primary `session_start`) that
      * have at least one companion `tap` line (E04-REQ-125..126).
      *
-     * The bar-command writer is E05; until it exists there are no `tap` lines
-     * and this is 0/not measured. The pilot itself (5–8 riders, 4 weeks) is a
-     * stand procedure, not something a fixture can prove.
+     * E05 s03 writes the companion `tap` lines. The pilot itself (5–8 riders,
+     * 4 weeks) is a stand procedure, not something a fixture can prove.
      */
     fun okr7(merged: MergedJournal): Okr7Result {
         val rides = rideSessions(merged)

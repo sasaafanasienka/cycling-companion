@@ -264,6 +264,9 @@ class PrimaryPairingGraph(context: Context) {
             playerName = mediaAppLabel::label,
             hasAccess = { listenerAccess.isEnabled() },
             ownPackage = appContext.packageName,
+            // E05-REQ-74: one `applied` line only for a real OK apply in an
+            // open ride; the journal itself gates on the open session.
+            onApplied = { commandId -> rideJournal.onMediaApplied(commandId) },
         ).also { activeMediaBridge = it }
     }
 

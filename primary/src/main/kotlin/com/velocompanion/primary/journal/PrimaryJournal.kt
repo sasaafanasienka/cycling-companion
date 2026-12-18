@@ -144,6 +144,27 @@ class PrimaryJournal(
         )
     }
 
+    /**
+     * One media command really applied to the notification-bound controller
+     * and acknowledged OK (E05-REQ-74, 82).
+     *
+     * Ride-scoped only: no open ride session, no line. [cmdId] is the protocol
+     * `commandId` byte of the `media_command` (0..255); [monoMillis] is the
+     * primary monotonic moment of the apply (the line's `mono`). No title,
+     * artist, player name or free text is accepted here.
+     */
+    @Synchronized
+    fun onMediaApplied(cmdId: Int, monoMillis: Long = clock.nowMillis()) {
+        val id = currentSessionId ?: return
+        if (!MediaJournalTokens.validCmdId(cmdId) || monoMillis < 0L) return
+        journal.record(
+            session = id,
+            event = JournalEvent.APPLIED,
+            metrics = listOf(JournalMetric("cmdId", cmdId.toString())),
+            monoMillis = monoMillis,
+        )
+    }
+
     private fun sinceStart(monoMillis: Long): List<JournalMetric> {
         val start = sessionStartMono ?: return emptyList()
         return listOf(JournalMetric("sinceStart", (monoMillis - start).coerceAtLeast(0L).toString()))

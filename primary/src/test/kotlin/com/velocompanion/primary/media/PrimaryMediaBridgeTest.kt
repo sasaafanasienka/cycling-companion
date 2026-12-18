@@ -290,7 +290,42 @@ class PrimaryMediaBridgeTest {
             val ack = assertIs<AckPayload>(harness.frames.single().payload)
             assertEquals(AckStatus.OK, ack.status)
             assertEquals(42, ack.ackedSeq, "E05-REQ-28: ack answers the command's commandId")
+            assertEquals(listOf(42), harness.applied, "E05-REQ-74: the applied seam gets the same cmdId")
         }
+    }
+
+    @Test
+    fun `the applied callback fires only for an OK apply of a bound command`() {
+        val harness = Harness()
+        val controls = FakeTransportControls()
+        val controller = FakeController("com.spotify", controls = controls)
+        // The controller exists but no media notification owns it.
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onCommand(MediaCommand.PLAY, commandId = 1)
+        assertTrue(harness.applied.isEmpty(), "E05-REQ-36/74: no binding, no applied line")
+
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+        harness.bridge.onCommand(99, commandId = 2)
+        assertTrue(harness.applied.isEmpty(), "unknown command is never applied")
+
+        controls.result = false
+        harness.bridge.onCommand(MediaCommand.PLAY, commandId = 3)
+        assertTrue(harness.applied.isEmpty(), "a refused transport call is not applied")
+
+        controls.result = true
+        harness.bridge.onCommand(MediaCommand.NEXT, commandId = 4)
+        assertEquals(listOf(4), harness.applied)
+
+        val foreign = Harness()
+        foreign.resolver.tokenControllers["token-foreign"] = FakeController("com.other")
+        foreign.bridge.onMediaNotification("key", "com.spotify", "token-foreign", isMedia = true)
+        foreign.bridge.onCommand(MediaCommand.PLAY, commandId = 6)
+        assertTrue(foreign.applied.isEmpty(), "a foreign-package controller is never bound or applied")
+
+        val noAccess = Harness(access = false)
+        noAccess.bridge.onCommand(MediaCommand.PLAY, commandId = 5)
+        assertTrue(noAccess.applied.isEmpty(), "no access: no applied line")
     }
 
     @Test
@@ -385,6 +420,7 @@ class PrimaryMediaBridgeTest {
     ) {
         val resolver = FakeResolver()
         val frames = mutableListOf<Frame>()
+        val applied = mutableListOf<Int>()
         var access: Boolean = access
         var playerName: (String) -> String = { "Player $it" }
         private var seq: Int = 0
@@ -396,6 +432,7 @@ class PrimaryMediaBridgeTest {
             playerName = { packageName -> playerName(packageName) },
             hasAccess = { this.access },
             ownPackage = ownPackage,
+            onApplied = { commandId -> applied += commandId },
         )
     }
 

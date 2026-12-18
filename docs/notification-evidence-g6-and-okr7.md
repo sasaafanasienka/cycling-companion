@@ -235,6 +235,15 @@ or close until E05 media commands exist and the four weeks run. A JVM fixture
 proves the share arithmetic, not the pilot. The 2026-12-17 stand did not start
 the pilot: no `tap` writer exists yet.
 
+### Addendum — 2026-12-18 (E05 s03)
+
+E05 s03 now writes the companion `tap` line (and the primary `applied` line)
+with a `cmdId`; the statements above about no `tap` writer describe the E04
+baseline and remain the historical record. The OKR-7 pilot itself is still
+**open**: it has not run, the four weeks have not elapsed and no rider journals
+have been collected. The 5–8 rider / 4-week procedure above is now runnable
+with the E05 build; its status rule and evidence block are unchanged.
+
 ## Scripts and where they live
 
 - `scripts/notification-okr.ps1` — notification merge/offset/p95 arithmetic
@@ -243,6 +252,9 @@ the pilot: no `tap` writer exists yet.
   rider-count/weeks check; prints the open-pilot warning.
 - `scripts/journal-okr.ps1` — the existing OKR-1/OKR-4 measurement procedure
   (unchanged).
+- `scripts/okr5-journal.ps1` — E05 s03 OKR-5 pair/offset/p95 and G7 journal
+  arithmetic; prints a local-only warning. The G7 / OKR-5 two-phone procedure
+  is in [`docs/media-remote-evidence-g7-and-okr5.md`](media-remote-evidence-g7-and-okr5.md).
 
 All are local tester tools: they read the two files supplied on the command
 line, do not upload or modify them, and print only. The JVM `JournalMeasure`
