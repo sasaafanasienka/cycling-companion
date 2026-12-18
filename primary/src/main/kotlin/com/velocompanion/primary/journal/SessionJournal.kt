@@ -48,6 +48,9 @@ class SessionJournal(
         metrics: List<JournalMetric> = emptyList(),
         monoMillis: Long = monoClock.nowMillis(),
     ) {
+        // E05-REQ-73..75: the media-command events are ride-scoped facts. They
+        // are never written with session=none; the ring itself stays unchanged.
+        if (session == null && (event == JournalEvent.TAP || event == JournalEvent.APPLIED)) return
         val line = runCatching {
             JournalFormat.render(
                 wallEpochMillis = wallClock.nowEpochMillis(),

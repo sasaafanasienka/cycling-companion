@@ -75,7 +75,7 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `link_state` | both | `state`[, `reason`] | `state` ∈ `idle`, `connecting`, `live`, `lost`, `closed`; `reason` for `lost` ∈ `peer_closed`, `connection_failed`, `link_error` |
 | `unknown_type`, `bad_version`, `oversize`, `fragment_timeout`, `bad_fragment`, `malformed` | both | `count` | one line per drop; `count` is the cumulative number of that drop in the current journal session (reset on `session_start` on the primary, on adopting a new id on the companion) or since process start outside a ride |
 | `filtered` | primary | `count` | one line per notification rejected by the active filter; `count` is cumulative within the open ride (reset on `session_start`) or since process start with `session=none` outside a ride; the line never carries sender, text, filter name or any notification content |
-| `frame_gap`, `stale`, `tap`, `applied`, `bond_created`, `identity_mismatch`, `unknown_event` | reserved | as defined by the story that emits them | names reserved by the architecture spine; 1.9 emits no such lines |
+| `frame_gap`, `stale`, `bond_created`, `identity_mismatch`, `unknown_event` | reserved | as defined by the story that emits them | names reserved by the architecture spine; 1.9 emits no such lines |
 | `first_draw` | companion | `sinceStart`, `latencyMs` | first ride value drawn on the ride screen for the session; `sinceStart` = ms from adopting the id to that draw, `latencyMs` = that frame's sample-to-draw latency |
 | `draw` | companion | `sampleAt`, `drawAt`, `latencyMs` | one line per applied `telemetry` frame drawn; `sampleAt` = the primary `sampledAt` converted to the companion clock with the latest completed `time_sync` offset (`sampledAt - offset`; offset `0` before the first exchange), `drawAt` = the companion `mono` of the draw, `latencyMs = drawAt - sampleAt` (never negative) |
 | `stage` | companion | `from`, `to`, `resident` | one line per speed-stage change; `from`/`to` in `A`, `B`; `resident` is the kind id of the resident drawn at the change (`call`, `notification`, `missed_call`, `media`, `metrics`) |
@@ -84,6 +84,8 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `notification_posted` | primary | `kind`, `notifId`, `postedAt` | one line per accepted `posted`, `call` or `missed_call` frame handed to the wire in an open ride; `kind` ∈ `posted`, `call`, `missed_call`; `postedAt` = primary `mono` when the notification appeared (the line's `mono`); no line for `updated`, `removed`, a filtered notification, an own-package notification or outside an open ride |
 | `notification_shown` | companion | `kind`, `notifId`, `shownAt` | one line when a notification, call or missed-call card reaches full opacity (`StagePhase.Steady`); `kind` ∈ `posted`, `call`, `missed_call` is the wire-event kind of the card (an ordinary notification card is `posted`); `shownAt` = companion `mono` of full opacity (the line's `mono`); an update of the already steady card writes no new line, a card that returns after preemption writes another shown line |
 | `notification_hidden` | companion | `notifId`, `shownAt`, `hiddenAt`, `reason` | one line when a card that had reached full opacity hides; `shownAt` = last shown moment of that visibility episode, `hiddenAt` = companion `mono` of the hide (the line's `mono`), `reason` ∈ `timer` (3 s notification card or 8 s missed card), `swipe`, `removed` (source removal, call ended/removed, or call transformed to missed), `preempted` (a call, a missed call or a newer call/missed replaces a shown card); no line for a card that never reached full opacity and no line after `ride_end` |
+| `tap` | companion | `cmdId` | one line per transport command the rider sends in an open ride and the outbound queue accepts; `cmdId` = the `commandId` byte of that `media_command` (decimal `0..255`); no line for a rejected queue entry, a blocked second tap, before `ride_session` or after `ride_end` |
+| `applied` | primary | `cmdId` | one line per media command really applied to the notification-bound `MediaController` and `ACK`ed OK in an open ride; `cmdId` = the same `commandId` byte; no line for an unknown, unbound, rejected, non-OK, access-missing or out-of-ride command |
 
 `sinceStart` on the primary is `mono - mono(session_start)`; on the companion it
 is `mono - mono(when the id was adopted)`. It is informational; the cross-device
@@ -96,6 +98,18 @@ or any free text can never enter a line (E04-REQ-127, INV-6). The writers reject
 any other `kind`/`reason` and any `notifId` outside `0..65535`. These events are
 written only while a ride session is open: they never carry `session=none` and
 nothing is written after `ride_end`.
+
+The two media-command events are metadata only: their only token is the decimal
+`cmdId` (`0..255`, the protocol `commandId` byte) and the monotonic timestamp;
+neither title, artist, player name, package, notification text nor any free
+text can enter a line (E05-REQ-73, 74, 82). The writers reject any `cmdId`
+outside `0..255`. Both are ride-scoped: they are written only while a ride
+session is open and never carry `session=none`; nothing is written after
+`ride_end`. `tap` is written after the companion's outbound queue accepted the
+`media_command`, and `applied` only after the primary really applied the
+command to the notification-bound controller (the same branch that answers an
+OK `ack`). Existing v1 events, their order, field layout, golden lines, the file
+ring and the export stay byte-identical; the new lines are additive.
 
 ## 3. Session lifecycle and measurement
 
@@ -155,6 +169,13 @@ nothing is written after `ride_end`.
   outbound path; repeated `call` ring updates each write their kind `call`
   line, while `updated`, `removed`, filtered events and the primary's own
   package write none.
+- `tap` and `applied` are ride-scoped media-command events: `companion` writes
+  `tap` only while an id adopted from `ride_session` is open, and `primary`
+  writes `applied` only while `currentSessionId` is open. Neither carries
+  `session=none`. A command rejected by the outbound queue, a blocked second
+  command, an unknown/unbound/refused command, missing listener access and any
+  command outside an open ride write nothing. Each line carries only `cmdId`
+  and its own `mono`.
 - A line outside an open ride (for example a link state before the ride or a
   bond/identity event) carries `session=none` and is not part of the ride
   merge.
@@ -186,6 +207,20 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   line of the sample, sort ascending and use the same nearest-rank p95 as
   above. Passable band: `p95 <= 2000 ms`. The value is already on the
   companion clock (`drawAt - sampleAt`); no merge offset is applied to it.
+- **OKR-5 (bar command to apply):** for every `(session, cmdId)` that has at
+  least one companion `tap` line and at least one primary `applied` line, take
+  the earliest companion `tap.mono` and the earliest primary `applied.mono` (a
+  repeated key or a cold-start duplicate does not create another sample) and
+  compute `gap_ms = applied.mono - (tap.mono + offset)`, where `offset` is the
+  session's lowest-RTT `time_sync` offset from above. Sort the `n` gaps
+  ascending and take the nearest-rank p95 at 1-based rank `ceil(0.95 * n)` (for
+  `n = 20`, the 19th value). Bands: Passable `<= 500 ms`, Good `<= 300 ms`,
+  Excellent `<= 150 ms`; an empty sample is not passable. A tap without
+  applied, an applied without tap or a complete pair in a session without an
+  offset is reported as missing, never invented. Lines on the wrong device or
+  with `session=none` are ignored. The JVM fixture and
+  `scripts/okr5-journal.ps1` prove the arithmetic; the real G7 sample stays
+  open until three players × four commands run on two real phones.
 - **First draw budget:** every companion `first_draw.sinceStart` is the delay
   from adopting the session id to drawing the first ride value; the budget is
   `sinceStart <= 8000 ms` per cold start. The fixture/JVM replay proves the
@@ -207,13 +242,13 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   the arithmetic. The real G6 sample stays open until it is run on two phones.
 - **OKR-7 (bar commands in the pilot):** a ride is a session with a primary
   `session_start` (`session=none` lines are ignored). A ride counts when the
-  companion file has at least one `tap` line for that session; the E05 media
-  remote will emit `tap` (with a `cmdId`) for a command from the bars. The
-  share is `ridesWithBarCommand / rides * 100`; bands are Passable `>= 30%`,
-  Good `>= 50%`, Excellent `>= 70%`. The pilot is 5–8 riders for 4 weeks with
-  local session journals (decision A-10). E05 has not emitted any `tap` line
-  yet, so the pilot and its real share stay open; a fixture proves only the
-  arithmetic.
+  companion file has at least one `tap` line for that session; E05 s03 writes
+  `tap` (with a `cmdId`) when the rider sends a transport command in an open
+  ride. The share is `ridesWithBarCommand / rides * 100`; bands are Passable
+  `>= 30%`, Good `>= 50%`, Excellent `>= 70%`. The pilot is 5–8 riders for 4
+  weeks with local session journals (decision A-10). E05 now emits `tap`; the
+  pilot and its real share still stay open until the four weeks have actually
+  run. A fixture proves only the arithmetic.
 
 The stand sample is the only source of the real bands: 20 rides and 20 cold
 starts on the two-phone stand, exported manually from both apps and merged with
@@ -221,7 +256,11 @@ the procedure in section 4. JVM fixture tests prove the format and arithmetic;
 they are not the stand sample. The notification measurement (G6: OKR-6 p95,
 screenshot diff, the calls-only filter) and the four-week OKR-7 pilot procedure
 are in `docs/notification-evidence-g6-and-okr7.md`; both are open HITL stand
-items until a person runs them on real phones.
+items until a person runs them on real phones. The media-remote measurement
+(G7: three players × four commands, OKR-5 p95 ≤ 500 ms, `dumpsys audio` and
+the companion dependency graph) is in
+`docs/media-remote-evidence-g7-and-okr5.md`; G7 also remains open until a
+person runs it on two real phones.
 
 ## 4. Tester export and measurement procedure
 
@@ -244,3 +283,16 @@ items until a person runs them on real phones.
    The script prints the merged session count, the OKR-1 share with its
    arithmetic, the OKR-4 gaps, the chosen `time_sync` offsets and the nearest-
    rank p95. File the two exported files per ride and both bands with the PR.
+4. For OKR-5 / G7 (E05 s03), during an open ride on the two-phone stand perform
+   play, pause, next and previous from the companion for each tested player,
+   export both journals as above, and run:
+
+   ```
+   pwsh scripts/okr5-journal.ps1 -PrimaryFile <primary-exported.txt> -CompanionFile <companion-exported.txt>
+   ```
+
+   The script prints the `(session, cmdId)` pairs, the chosen `time_sync`
+   offsets, the gaps, the nearest-rank p95, the 500/300/150 ms bands and any
+   missing tap/applied/offset entries. Attach both exports and the complete
+   output. The same run also checks `dumpsys audio` and the companion
+   dependency graph as described in `docs/media-remote-evidence-g7-and-okr5.md`.

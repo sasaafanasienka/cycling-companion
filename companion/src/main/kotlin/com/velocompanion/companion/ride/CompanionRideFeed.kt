@@ -168,6 +168,10 @@ class CompanionRideFeed : RideFrameSource {
             journal?.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
         }
 
+        override fun onMediaTap(cmdId: Int, tappedAtMillis: Long) {
+            journal?.onMediaTap(cmdId, tappedAtMillis)
+        }
+
         override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {
             journal?.onNotificationShown(kind, notifId, shownAtMillis)
         }

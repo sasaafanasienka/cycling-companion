@@ -26,6 +26,13 @@ interface RideEventSink {
     fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int)
 
     /**
+     * The rider sent a transport command and the outbound queue accepted it
+     * (E05-REQ-73, 82). [cmdId] is the protocol `commandId` byte;
+     * [tappedAtMillis] is the companion monotonic send moment.
+     */
+    fun onMediaTap(cmdId: Int, tappedAtMillis: Long)
+
+    /**
      * A notification-zone card reached full opacity (E04-REQ-122, 127).
      * [kind] is the fixed token `posted`, `call` or `missed_call`.
      */
@@ -45,6 +52,7 @@ interface RideEventSink {
             override fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind) = Unit
             override fun onSettings(key: String, value: String) = Unit
             override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) = Unit
+            override fun onMediaTap(cmdId: Int, tappedAtMillis: Long) = Unit
             override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) = Unit
             override fun onNotificationHidden(
                 notifId: Int,

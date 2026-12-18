@@ -2,6 +2,7 @@ package com.velocompanion.primary.journal
 
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
@@ -129,6 +130,53 @@ class JournalGoldenLineTest {
             listOf("notifId", "shownAt", "hiddenAt", "reason"),
             JournalFormat.parse(hidden)?.metrics?.map { it.key },
         )
+    }
+
+    @Test
+    fun `media command journal events keep the v1 line layout`() {
+        val session = 0x8f14e45fceea167aUL
+        fun line(
+            device: JournalDevice,
+            mono: Long,
+            event: JournalEvent,
+            metrics: List<JournalMetric>,
+        ) = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = mono,
+            device = device,
+            session = session,
+            event = event,
+            metrics = metrics,
+        )
+
+        val tap = line(
+            JournalDevice.COMPANION,
+            814_000L,
+            JournalEvent.TAP,
+            listOf(JournalMetric("cmdId", "42")),
+        )
+        val applied = line(
+            JournalDevice.PRIMARY,
+            815_000L,
+            JournalEvent.APPLIED,
+            listOf(JournalMetric("cmdId", "42")),
+        )
+        assertEquals(
+            "wall=2026-12-10T09:14:02.418Z|mono=814000|device=companion|session=8f14e45fceea167a|" +
+                "event=tap|cmdId=42",
+            tap,
+        )
+        assertEquals(
+            "wall=2026-12-10T09:14:02.418Z|mono=815000|device=primary|session=8f14e45fceea167a|" +
+                "event=applied|cmdId=42",
+            applied,
+        )
+        listOf(tap to "tap", applied to "applied").forEach { (rendered, event) ->
+            val parsed = assertNotNull(JournalFormat.parse(rendered))
+            assertEquals(rendered, parsed.raw)
+            assertEquals(event, parsed.event)
+            assertEquals(listOf("cmdId"), parsed.metrics.map { it.key })
+        }
     }
 
     @Test

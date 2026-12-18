@@ -7,10 +7,10 @@ param(
 
 # Compute the OKR-7 pilot share from local session journals: the share of rides
 # (a session with a primary session_start) that have at least one companion
-# `tap` line, i.e. at least one command from the bars. E05 media commands emit
-# `tap`; E04 does not emit any. This is a local tester tool; it does not upload
-# or alter the exported files. The pilot stays open until E05 exists and 5-8
-# riders have used the build for 4 weeks.
+# `tap` line, i.e. at least one command from the bars. E05 s03 now writes the
+# companion `tap` line; E04 did not. This is a local tester tool; it does not
+# upload or alter the exported files. The pilot stays open until 5-8 riders
+# have used the E05 build for 4 weeks.
 
 $ErrorActionPreference = 'Stop'
 $Invariant = [System.Globalization.CultureInfo]::InvariantCulture
@@ -100,4 +100,4 @@ if ($Weeks -gt 0) {
     Write-Output "Declared pilot weeks: not supplied (confirm 4 weeks outside the journal)"
 }
 Write-Output "Declared rider count and weeks are tester declarations, not journal evidence; keep the enrollment list with the pilot files."
-Write-Output "OKR-7 pilot is OPEN: E05 media commands must exist and emit companion tap lines; then 5-8 riders use the build for 4 weeks with local session journals. JVM, fixture or script output is not the pilot result."
+Write-Output "OKR-7 pilot is OPEN: E05 media commands now write companion tap lines, but 5-8 riders must still use the build for 4 weeks with local session journals. JVM, fixture or script output is not the pilot result."

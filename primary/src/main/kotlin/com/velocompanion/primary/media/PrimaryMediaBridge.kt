@@ -34,6 +34,13 @@ class PrimaryMediaBridge(
     private val playerName: (String) -> String = { it },
     private val hasAccess: () -> Boolean,
     private val ownPackage: String = "",
+    /**
+     * Additive journal seam of E05 s03: called with the `commandId` only when
+     * a command was really applied in the bound controller and will be ACKed
+     * OK (E05-REQ-74). Unknown, unbound, refused and access-missing commands
+     * never call it.
+     */
+    private val onApplied: (commandId: Int) -> Unit = {},
 ) {
 
     private class Binding(
@@ -139,6 +146,15 @@ class PrimaryMediaBridge(
                 else -> false
             }
         }.getOrDefault(false)
+        // The journal line marks the real apply moment; a journal failure must
+        // never break the acknowledgement of an applied command.
+        if (applied) {
+            try {
+                onApplied(commandId)
+            } catch (_: RuntimeException) {
+                // Best-effort local journal: the applied command is still ACKed OK.
+            }
+        }
         sendAck(
             commandId = commandId,
             status = if (applied) AckStatus.OK else AckStatus.REJECTED_BY_STATE,

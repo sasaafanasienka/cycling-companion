@@ -46,6 +46,7 @@ class RideMeasurementTest {
         val stages = mutableListOf<Stage>()
         val settings = mutableListOf<Pair<String, String>>()
         val overlaps = mutableListOf<Triple<Int, Int, Int>>()
+        val taps = mutableListOf<Pair<Int, Long>>()
         val shown = mutableListOf<Triple<String, Int, Long>>()
         val hidden = mutableListOf<Hidden>()
 
@@ -65,6 +66,10 @@ class RideMeasurementTest {
 
         override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
             overlaps += Triple(cardBottomDp, navTopDp, bandHeightDp)
+        }
+
+        override fun onMediaTap(cmdId: Int, tappedAtMillis: Long) {
+            taps += cmdId to tappedAtMillis
         }
 
         override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {
@@ -112,6 +117,10 @@ class RideMeasurementTest {
 
         override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) {
             journal.onOverlap(cardBottomDp, navTopDp, bandHeightDp)
+        }
+
+        override fun onMediaTap(cmdId: Int, tappedAtMillis: Long) {
+            journal.onMediaTap(cmdId, tappedAtMillis)
         }
 
         override fun onNotificationShown(kind: String, notifId: Int, shownAtMillis: Long) {

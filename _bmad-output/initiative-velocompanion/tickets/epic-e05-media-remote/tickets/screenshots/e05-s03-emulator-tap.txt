@@ -1,0 +1,14 @@
+E05 s03 emulator evidence — debug simulated primary only; NOT G7 and NOT the OKR-7 pilot
+Date: 2026-12-18
+Device: Pixel_9 AVD, Android API 37, display override 945x2185, density 420
+Build: companion debug APK, version 0.6.1 (versionCode 18)
+Scenario: adb -s emulator-5554 shell am start -n com.velocompanion.companion/.ui.RideActivity --ez demo_stream true --es demo_media card
+Action: after the full card collapsed, tapped media-strip-play-pause at bounds [745,1404][871,1530]
+Journal: companion app-private files/journal/journal-v1-000001.log
+Line (actual):
+wall=2026-12-18T09:17:04.708Z|mono=731895|device=companion|session=f91424229b0c43d3|event=tap|cmdId=1
+
+This proves the real CompanionRideFeed -> RideSession -> RideEventSink -> CompanionJournal
+path writes one ride-scoped `tap` with `cmdId` on the emulator. The emulated primary is
+debug code (no real player, no primary journal, no applied line); it does not prove
+G7, OKR-5 latency or the OKR-7 pilot. No rider/player/track text is in the journal.

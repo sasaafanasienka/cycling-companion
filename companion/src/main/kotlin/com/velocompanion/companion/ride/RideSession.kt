@@ -436,6 +436,9 @@ class RideSession(
         val currentScope = scope ?: return false
         val commandId = allocateMediaCommandId()
         if (!sendMediaCommand(command.wireValue, commandId)) return false
+        // E05-REQ-73: only an accepted outbound enqueue is a `tap`; the journal
+        // gates it on an adopted open ride session and never writes after end.
+        events.onMediaTap(commandId, clock.nowMillis())
         pendingMediaCommandId = commandId
         mediaCommandJob?.cancel()
         mediaCommandJob = currentScope.launch {
