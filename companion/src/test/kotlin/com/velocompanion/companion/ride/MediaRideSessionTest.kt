@@ -75,19 +75,27 @@ class MediaRideSessionTest {
     }
 
     @Test
-    fun `paused media stays full with the play state and no s02 collapse timer`() = runTest {
+    fun `paused media stays full until the 8 s dwell and keeps the play state`() = runTest {
         val source = MediaTestSource()
         val session = newSession(source)
         activateMedia(session, source, playback = MediaPlayback.PAUSED)
 
         assertFalse(assertNotNull(session.state.value.media).playing)
         assertTrue(assertNotNull(session.state.value.media).buttonsEnabled)
-        advanceTimeBy(10_000)
+        advanceTimeBy(7_999)
         runCurrent()
-
         assertEquals(ResidentKind.Media, session.state.value.resident.kind)
-        assertNotNull(session.state.value.media, "E05-REQ-47: an active session keeps the card")
+        assertNotNull(session.state.value.media, "E05-REQ-62: pausing does not collapse the card")
         assertEquals(StagePhase.Steady(session.state.value.resident), session.state.value.phase)
+
+        advanceTimeBy(1)
+        runCurrent()
+        advanceTimeBy(VeloTimings.CARD_EXIT_MS.toLong())
+        runCurrent()
+        assertNull(session.state.value.media, "E05-REQ-50: the full card collapses after 8 s")
+        assertTrue(session.state.value.stripVisible, "E05-REQ-62: the paused session keeps a surface")
+        assertNotNull(session.state.value.mediaStrip)
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
     }
 
     @Test
@@ -121,14 +129,29 @@ class MediaRideSessionTest {
     }
 
     @Test
-    fun `an active session player button does not toggle the form in s01`() = runTest {
+    fun `an active session player button collapses the full card and expands the strip`() = runTest {
         val source = MediaTestSource()
         val session = newSession(source)
         activateMedia(session, source)
+        source.sentCommands.clear()
 
-        assertFalse(session.onPlayerClick(), "the form toggle belongs to s02")
+        assertTrue(session.onPlayerClick(), "E05-REQ-70: full → strip")
+        runCurrent()
+        advanceTimeBy(VeloTimings.CARD_EXIT_MS.toLong())
+        runCurrent()
+        assertNull(session.state.value.media)
+        assertTrue(session.state.value.stripVisible, "E05-REQ-70: the strip is the collapsed form")
+        assertNotNull(session.state.value.mediaStrip)
+        assertTrue(source.sentCommands.isEmpty(), "E05-REQ-72: the player button never sends a command")
+
+        assertTrue(session.onPlayerClick(), "E05-REQ-71: strip → full")
+        runCurrent()
+        advanceTimeBy((VeloTimings.CARD_EXIT_MS + VeloTimings.STAGE_ENTER_MS).toLong())
+        runCurrent()
         assertEquals(ResidentKind.Media, session.state.value.resident.kind)
         assertNotNull(session.state.value.media)
+        assertFalse(session.state.value.stripVisible)
+        assertTrue(source.sentCommands.isEmpty())
     }
 
     @Test

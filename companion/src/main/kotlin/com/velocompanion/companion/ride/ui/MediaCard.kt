@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.velocompanion.companion.media.MediaCardUi
 import com.velocompanion.companion.media.MediaRemoteCommand
@@ -62,12 +63,14 @@ fun MediaCard(
     highContrast: Boolean,
     onCommand: (MediaRemoteCommand) -> Unit,
     modifier: Modifier = Modifier,
+    onTap: (() -> Unit)? = null,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
     val shape = RoundedCornerShape(VeloDimens.CARD_CORNER_DP.dp)
     val scrim = VeloOpacity.cardScrim(highContrast)
     val borderDp = if (highContrast) VeloDimens.LINE_HIGH_CONTRAST_DP else VeloDimens.CARD_BORDER_DP
+    val cardInteraction = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
@@ -81,6 +84,14 @@ fun MediaCard(
             )
             .background(color = colors.surfaceOverMap.copy(alpha = scrim), shape = shape)
             .border(width = borderDp.dp, color = colors.hairline, shape = shape)
+            // Any tap on the card body restarts its 8 s dwell (E05-REQ-52);
+            // the transport buttons are separate targets and reset it through
+            // the command path.
+            .clickable(
+                enabled = onTap != null,
+                interactionSource = cardInteraction,
+                indication = null,
+            ) { onTap?.invoke() }
             .padding(VeloDimens.CARD_PAD_DP.dp)
             .testTag(MEDIA_CARD_TAG),
     ) {
@@ -160,12 +171,13 @@ fun MediaCard(
 }
 
 @Composable
-private fun TransportButton(
+internal fun TransportButton(
     icon: TransportIcon,
     description: String,
     tag: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    size: Dp = VeloDimens.MEDIA_BUTTON_DP.dp,
 ) {
     val colors = LocalVeloColors.current
     val haptics = LocalHapticFeedback.current
@@ -175,7 +187,7 @@ private fun TransportButton(
 
     Box(
         modifier = Modifier
-            .size(VeloDimens.MEDIA_BUTTON_DP.dp)
+            .size(size)
             .clip(shape)
             .background(colors.surface, shape)
             .clickable(
@@ -208,7 +220,7 @@ private fun TransportButton(
     }
 }
 
-private enum class TransportIcon {
+internal enum class TransportIcon {
     Previous,
     Play,
     Pause,

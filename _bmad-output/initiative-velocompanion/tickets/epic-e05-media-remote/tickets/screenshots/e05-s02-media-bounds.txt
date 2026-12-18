@@ -1,0 +1,38 @@
+E05 s02 — emulator evidence (Pixel_9 AVD, debug companion, real :protocol frames through CompanionRideFeed)
+Device: emulator-5554, Android 17 (API 37), 945x2185 px (override), density 420 (2.625 px/dp)
+Note: this is an emulator with a debug-only simulated primary, not a real phone.
+
+Bounds from `uiautomator dump` (px):
+- full media card (`media-card` / `stage-card`): [42,1030][903,1545] = 861x515 px = 328.0x196.2 dp  (e05-s02-full-card-ui.xml)
+- media strip (`media-strip`): [42,1393][903,1540] = 861x147 px = 328.0x56.0 dp  (e05-s02-strip-ui.xml)
+- strip play/pause (`media-strip-play-pause`): [745,1404][871,1530] = 126x126 px = 48.0x48.0 dp
+- map band top: y=1572 (`map-band` [0,1572][945,2185]); strip bottom y=1540 -> gap 32 px = 12.19 dp (12 dp token)
+- puck zone [326,1806][620,2100] and attribution [672,2066][924,2103] are below the map top; the strip sits entirely above the map and never covers them
+- metrics row remains on screen in the strip state (screenshot e05-s02-strip.png), speed is the large stage A (148sp) value; the full card state shows the compact stage B (60sp) value (e05-s02-full-card.png)
+- player button (`player-toggle`): [498,116][624,242] (44dp target in the rail)
+
+Scenario evidence captured on the debug build (`demo_stream=true` + `demo_media=...`; debug-only scenarios):
+- e05-s02-full-card.png / -ui.xml: 8s dwell running, full card, stage B (card demo, ~5 s after launch)
+- e05-s02-strip.png / -ui.xml: after the 8 s dwell the same session is the 56dp strip over the map, metrics visible, stage A (~13 s)
+- e05-s02-paused-full.png: paused while full (play glyph) and the card still full before 8 s (paused demo)
+- e05-s02-paused-strip.png: the paused full card collapsed into a strip on its 8 s timer (play glyph)
+- e05-s02-strip-playing.png / e05-s02-strip-paused-after.png: pause arrives after collapse; the strip stays a strip, only the glyph changes (strip_paused demo)
+- e05-s02-expanded-from-strip.png / -ui.xml: tapping the strip body expands the full card (`media-card` bounds)
+- e05-s02-expanded-from-player.png / -ui.xml: player button from the strip expands the full card
+- e05-s02-strip-from-player-full.png / -ui.xml: player button from the full card collapses to the strip
+- e05-s02-strip-button-pending.png: tapping the strip play/pause sends the command, shows «Применяется» on the strip and keeps the strip (pending demo, 10 s debug ack); the button is blocked
+- e05-s02-card-tap-reset-still-full.png / -ui.xml: a body tap on the full card at ~9 s restarts the 8 s dwell; the card is still full at ~12.6 s, past the original ~11.3 s collapse (media-card bounds still [42,1030][903,1545])
+- e05-s02-card-tap-reset-then-strip.png / -ui.xml: the same card then collapses to the strip on the restarted timer
+- e05-s02-full-before-button-tap.png and e05-s02-full-button-pending.png: a transport tap on the full card still works through the card body clickable; it sends the command, shows «Применяется» with blocked buttons (pending demo), and the card stays full
+- e05-s02-notification-over-full.png / -ui.xml: notification at 800 yields the full card (e05-REQ-64/65; no pause command is sent by the companion)
+- e05-s02-full-restored.png / -ui.xml: after the notification leaves, the full card returns through the E02 arbiter (restore deadline 600 ms; fresh 8 s)
+- e05-s02-notification-over-strip.png / -ui.xml: notification yields the strip too (strip hidden, notification card shown)
+- e05-s02-strip-restored.png / -ui.xml: the strip returns after the notification in its own form
+- e05-s02-call-over-full.png / -ui.xml: call yields the full card
+- e05-s02-full-restored-after-call.png / -ui.xml: full card returns after the call ends
+- e05-s02-call-over-strip.png / -ui.xml: call yields the strip
+- e05-s02-call-strip-restored.png / -ui.xml: strip returns after the call ends
+- e05-s02-strip-before-none.png and e05-s02-strip-after-none.png / -ui.xml: state=none hides the strip for good; no media nodes remain
+
+Timing note: the 600 ms restore and 8 s dwell deadlines are proved on the fake clock in MediaCollapseStripTest; the emulator shows the before/after
+forms (the exact mid-transition gap is not claimed from the emulator). Real third-party players, G7, OKR-5 p95 and OKR-7 belong to s03.

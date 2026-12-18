@@ -2,6 +2,7 @@ package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.media.MediaCardUi
 import com.velocompanion.companion.media.MediaRemoteCommand
+import com.velocompanion.companion.media.MediaStripUi
 import com.velocompanion.companion.notifications.CallCardUi
 import com.velocompanion.companion.notifications.MissedCallCardUi
 import com.velocompanion.companion.notifications.NotificationCardUi
@@ -112,6 +113,12 @@ data class RideUiState(
      * (E05-REQ-17..23, 31, 41..49).
      */
     val media: MediaCardUi? = null,
+    /**
+     * The content of the collapsed media strip while the active session is in
+     * the strip form, or `null` when the card form is shown, the session ended
+     * or a higher card hides both forms (E05-REQ-55, 61, 68).
+     */
+    val mediaStrip: MediaStripUi? = null,
     /** Возраст последнего применённого кадра в целых секундах для строки «Связь». */
     val frameAgeSeconds: Long? = null,
 ) {
@@ -142,6 +149,16 @@ data class RideActions(
      * the pending/no-player states).
      */
     val onMediaCommand: ((MediaRemoteCommand) -> Unit)? = null,
+    /**
+     * Any tap on the full media card body restarts its 8 s dwell timer
+     * (E05-REQ-52). Transport buttons also reset it through [onMediaCommand].
+     */
+    val onMediaCardTap: (() -> Unit)? = null,
+    /**
+     * A tap on the media strip (not its play/pause button) expands the full
+     * card for a fresh 8 s (E05-REQ-53).
+     */
+    val onMediaStripTap: (() -> Unit)? = null,
     val onChipClick: (() -> Unit)? = null,
     val onFallbackClick: (() -> Unit)? = null,
     val onDegradationAction: (() -> Unit)? = null,

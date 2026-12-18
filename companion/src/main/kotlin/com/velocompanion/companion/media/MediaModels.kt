@@ -39,6 +39,39 @@ sealed interface MediaSignal {
 }
 
 /**
+ * What the collapsed media strip paints (E05-REQ-53..55): the track, the
+ * artist and one 48dp play/pause button. It is built from the same
+ * `media_metadata` as the card, only without the player name and the other
+ * two transport buttons; the form itself is companion-local (ADR-008).
+ */
+data class MediaStripUi(
+    val title: String,
+    val artist: String,
+    val playing: Boolean,
+    val pending: Boolean,
+) {
+
+    /** The strip play/pause is blocked while a command awaits its ack. */
+    val buttonEnabled: Boolean get() = !pending
+
+    /** The visible pending label while a command awaits its ack. */
+    val pendingLabel: String? get() = if (pending) MediaCardUi.APPLYING else null
+
+    companion object {
+
+        fun from(metadata: MediaMetadata, pending: Boolean): MediaStripUi {
+            val card = MediaCardUi.from(metadata, pending)
+            return MediaStripUi(
+                title = card.title,
+                artist = card.artist,
+                playing = card.playing,
+                pending = pending,
+            )
+        }
+    }
+}
+
+/**
  * What the full media card paints (E05-REQ-17..22, 30, 31, 41).
  *
  * The card is companion-local: title/artist/player come only from
