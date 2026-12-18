@@ -76,6 +76,7 @@ class RideGraph(
         onSettingsChanged = { settingsRepository?.apply(it) },
         accessSource = accessSource,
         awaitingDataDelayMs = if (demoHoldZeros) Long.MAX_VALUE else VeloTimings.AWAITING_DATA_MS,
+        sendMediaCommand = { command, commandId -> frames.sendMediaCommand(command, commandId) },
     )
 
     private var demoJob: Job? = null
@@ -92,6 +93,10 @@ class RideGraph(
      */
     val actions: RideActions = RideActions(
         onClockClick = { session.openSettings() },
+        // E05 s01: without a session the player button opens the 3 s
+        // no-player card; a session's form toggle is s02.
+        onPlayerClick = { session.onPlayerClick() },
+        onMediaCommand = { command -> session.onMediaCommand(command) },
         // E04-REQ-113: the missed-call chip reopens the last missed card for 8s
         // through the same missed path the frame uses. The E02 rail only makes
         // the chip a target while it is actually the missed chip.

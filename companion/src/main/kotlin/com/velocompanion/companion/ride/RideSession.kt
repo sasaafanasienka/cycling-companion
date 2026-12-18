@@ -1,6 +1,11 @@
 package com.velocompanion.companion.ride
 
 import com.velocompanion.companion.journal.NotificationJournalTokens
+import com.velocompanion.companion.media.MediaCardUi
+import com.velocompanion.companion.media.MediaMetadata
+import com.velocompanion.companion.media.MediaPlayback
+import com.velocompanion.companion.media.MediaRemoteCommand
+import com.velocompanion.companion.media.MediaSignal
 import com.velocompanion.companion.notifications.CachedNotificationIcon
 import com.velocompanion.companion.notifications.CallCardUi
 import com.velocompanion.companion.notifications.MissedCallCardUi
@@ -46,6 +51,12 @@ class RideSession(
     private val accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
     private val awaitingDataDelayMs: Long = VeloTimings.AWAITING_DATA_MS,
     private val events: RideEventSink = frames.eventSink,
+    /**
+     * Sends one `media_command` with its `commandId`. `false` means the
+     * outbound queue refused it and the tap is not queued again (E05-REQ-25,
+     * 26, 35). The graph wires the frame source; tests pass a recorder.
+     */
+    private val sendMediaCommand: (command: Int, commandId: Int) -> Boolean = { _, _ -> false },
 ) {
 
     private val arbiter = CenterStageArbiter(clock, acceptedKinds)
@@ -63,6 +74,21 @@ class RideSession(
     private var scope: CoroutineScope? = null
     private var started: Boolean = false
     private var stripRequested: Boolean = false
+
+    /** Active session metadata of E05 s01, or `null` when no session is active. */
+    private var mediaMetadata: MediaMetadata? = null
+
+    /** The local 3 s «Нет активного плеера» card state (E05-REQ-21..23). */
+    private var noPlayerVisible: Boolean = false
+    private var noPlayerJob: Job? = null
+
+    /** One pending transport command of E05 s01 (E05-REQ-25, 29..35). */
+    private var pendingMediaCommandId: Int? = null
+    private var mediaCommandJob: Job? = null
+    private var nextMediaCommandId: Int = 1
+
+    /** The card content kept while the Media resident is still painted (including its exit). */
+    private var displayedMedia: MediaCardUi? = null
 
     /** Notification queue, icon cache and card timer of E04 s02 (E04-REQ-64..93). */
     private val notificationQueue = NotificationQueue()
@@ -159,6 +185,9 @@ class RideSession(
             frames.notifications.collect { signal -> onNotificationSignal(signal) }
         }
         scope.launch {
+            frames.media.collect { signal -> onMediaSignal(signal) }
+        }
+        scope.launch {
             while (isActive) {
                 delay(VeloTimings.RIDE_TICK_MS)
                 publish()
@@ -216,6 +245,143 @@ class RideSession(
     fun setStripVisible(visible: Boolean) {
         stripRequested = visible
         publish()
+    }
+
+    /**
+     * E05 s01 media signals: `media_metadata` drives the full card and `ack`
+     * clears the one pending command. The card form is local; s02 adds the
+     * strip/timers, so this story only requests the existing Media resident at
+     * priority 700.
+     */
+    private fun onMediaSignal(signal: MediaSignal) {
+        when (signal) {
+            is MediaSignal.Metadata -> onMediaMetadata(signal.metadata)
+            is MediaSignal.Ack -> onMediaAck(signal)
+        }
+    }
+
+    private fun onMediaMetadata(metadata: MediaMetadata) {
+        if (metadata.playback == MediaPlayback.NONE) {
+            clearMediaState()
+            return
+        }
+        mediaMetadata = metadata
+        clearNoPlayerTimer()
+        noPlayerVisible = false
+        publish()
+    }
+
+    /** Notification removal/session destruction: hide the card and forget a displaced copy. */
+    private fun clearMediaState() {
+        val hadMedia = mediaMetadata != null || noPlayerVisible
+        mediaMetadata = null
+        clearNoPlayerTimer()
+        noPlayerVisible = false
+        clearPendingMediaCommand()
+        if (hadMedia) {
+            // Dismiss also removes a displaced Media copy while a higher card holds the stage.
+            arbiter.dismiss(ResidentKind.Media, DismissReason.RemovedBySource)
+        }
+        publish()
+    }
+
+    /**
+     * The status-rail player button of E05 s01. Without a session it opens the
+     * local «Нет активного плеера» card for 3 s (E05-REQ-21..24); with an
+     * active session the form toggle is s02, so this story leaves it alone.
+     */
+    fun onPlayerClick(): Boolean {
+        if (mediaMetadata != null) return false
+        val snapshot = arbiter.snapshot
+        if (snapshot.phase !is StagePhase.Steady) return false
+        if (snapshot.visible.kind != ResidentKind.Media) {
+            if (!arbiter.request(
+                    ResidentRequest(kind = ResidentKind.Media, source = ResidentSource.MediaPipeline),
+                )
+            ) {
+                return false
+            }
+        }
+        noPlayerVisible = true
+        scheduleNoPlayerTimer()
+        publish()
+        return true
+    }
+
+    private fun scheduleNoPlayerTimer() {
+        noPlayerJob?.cancel()
+        val currentScope = scope ?: return
+        noPlayerJob = currentScope.launch {
+            delay(VeloTimings.MEDIA_NO_PLAYER_MS)
+            if (!noPlayerVisible) return@launch
+            noPlayerVisible = false
+            noPlayerJob = null
+            arbiter.dismiss(ResidentKind.Media, DismissReason.TimerExpired)
+            publish()
+        }
+    }
+
+    private fun clearNoPlayerTimer() {
+        noPlayerJob?.cancel()
+        noPlayerJob = null
+    }
+
+    /**
+     * One transport tap from the full card (E05-REQ-25..35). A rejected
+     * outbound enqueue is final: the tap is not queued again. While a command
+     * awaits its ack, no second command is sent.
+     */
+    fun onMediaCommand(command: MediaRemoteCommand): Boolean {
+        if (mediaMetadata == null || pendingMediaCommandId != null) return false
+        val currentScope = scope ?: return false
+        val commandId = allocateMediaCommandId()
+        if (!sendMediaCommand(command.wireValue, commandId)) return false
+        pendingMediaCommandId = commandId
+        mediaCommandJob?.cancel()
+        mediaCommandJob = currentScope.launch {
+            delay(VeloTimings.MEDIA_COMMAND_TIMEOUT_MS)
+            if (pendingMediaCommandId == commandId) {
+                pendingMediaCommandId = null
+                mediaCommandJob = null
+                publish()
+            }
+        }
+        publish()
+        return true
+    }
+
+    private fun onMediaAck(signal: MediaSignal.Ack) {
+        if (pendingMediaCommandId != signal.commandId) return
+        clearPendingMediaCommand()
+        publish()
+    }
+
+    private fun clearPendingMediaCommand() {
+        mediaCommandJob?.cancel()
+        mediaCommandJob = null
+        pendingMediaCommandId = null
+    }
+
+    private fun allocateMediaCommandId(): Int {
+        val id = nextMediaCommandId
+        nextMediaCommandId = if (nextMediaCommandId == 0xFF) 1 else nextMediaCommandId + 1
+        return id
+    }
+
+    /**
+     * Request the existing Media resident only when the stage is steady and
+     * nobody higher holds it. E02's arbiter owns the preemption/return order;
+     * this method never rewrites it.
+     */
+    private fun syncMediaStage() {
+        if (mediaMetadata == null && !noPlayerVisible) return
+        val snapshot = arbiter.snapshot
+        if (snapshot.phase !is StagePhase.Steady) return
+        if (snapshot.visible.kind == ResidentKind.Media) return
+        if (arbiter.holder.kind == ResidentKind.Media) return
+        arbiter.request(
+            ResidentRequest(kind = ResidentKind.Media, source = ResidentSource.MediaPipeline),
+        )
     }
 
     /** Кадр применён: значения меняются только здесь (E02-REQ-83). */
@@ -837,6 +1003,11 @@ class RideSession(
         missedChipPending = false
         missedAwaitingCallEnd = false
         clearMissedTimer()
+        mediaMetadata = null
+        noPlayerVisible = false
+        clearNoPlayerTimer()
+        clearPendingMediaCommand()
+        displayedMedia = null
         // The journal session is closed by ride_end before this reset, so a
         // ride-end card reset is not a `notification_hidden` reason; forget
         // the shown record without writing a line.
@@ -980,6 +1151,7 @@ class RideSession(
         arbiter.advance()
         syncNotificationStage()
         arbiter.advance()
+        syncMediaStage()
         val snapshot = arbiter.snapshot
         // Keep the card content while the resident is still painted (including
         // its exit), then drop it once the stage no longer shows that kind.
@@ -998,6 +1170,22 @@ class RideSession(
         val call = if (snapshot.visible.kind == ResidentKind.Call) displayedCall else null
         val missedCall =
             if (snapshot.visible.kind == ResidentKind.MissedCall) displayedMissed else null
+        val freshMedia = if (snapshot.visible.kind == ResidentKind.Media) {
+            mediaMetadata?.let { metadata ->
+                MediaCardUi.from(metadata, pending = pendingMediaCommandId != null)
+            } ?: if (noPlayerVisible) MediaCardUi.noActivePlayer() else null
+        } else {
+            null
+        }
+        if (freshMedia != null) displayedMedia = freshMedia
+        val media = if (snapshot.visible.kind == ResidentKind.Media) {
+            freshMedia ?: displayedMedia
+        } else {
+            null
+        }
+        if (snapshot.visible.kind != ResidentKind.Media && arbiter.holder.kind != ResidentKind.Media) {
+            displayedMedia = null
+        }
         // Видимость полоски выводится из намерения и сцены: полноразмерный
         // победитель прячет её тем же кадром (E02-REQ-51), а пока полноразмерный
         // проигравший ещё гаснет — тоже нет, чтобы полоска не легла под карточку.
@@ -1053,7 +1241,7 @@ class RideSession(
                 staleSeconds = staleSeconds,
                 missedCallPending = missedChipPending,
             ),
-            playerButtonVisible = false,
+            playerButtonVisible = true,
             versionIncompatible = link.versionIncompatible,
             fallback = fallback,
             degradation = degradation,
@@ -1091,6 +1279,7 @@ class RideSession(
             notification = notification,
             call = call,
             missedCall = missedCall,
+            media = media,
             frameAgeSeconds = rawFrameAgeSeconds,
         )
 

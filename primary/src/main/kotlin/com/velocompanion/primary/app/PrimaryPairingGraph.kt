@@ -27,6 +27,8 @@ import com.velocompanion.primary.pairing.PeerAnnouncement
 import com.velocompanion.primary.pairing.IdentityValue
 import com.velocompanion.primary.pairing.primaryRequiredPermissions
 import com.velocompanion.primary.notifications.CallSignalFacts
+import com.velocompanion.primary.media.AndroidMediaSessionBinder
+import com.velocompanion.primary.media.PrimaryMediaBridge
 import com.velocompanion.primary.notifications.NotificationFilter
 import com.velocompanion.primary.notifications.NotificationFilterEngine
 import com.velocompanion.primary.notifications.NotificationFilterResult
@@ -35,6 +37,7 @@ import com.velocompanion.primary.notifications.NotificationSettingsRepository
 import com.velocompanion.primary.notifications.PrimaryNotificationBridge
 import com.velocompanion.primary.notifications.PrimaryNotificationPipeline
 import com.velocompanion.primary.notifications.SharedPreferencesNotificationSettingsStore
+import com.velocompanion.primary.platform.AndroidAppLabel
 import com.velocompanion.primary.platform.AndroidBluetoothStatusSource
 import com.velocompanion.primary.platform.AndroidBatterySource
 import com.velocompanion.primary.platform.AndroidLocationSource
@@ -57,6 +60,7 @@ import com.velocompanion.primary.session.RideSessionController
 import com.velocompanion.primary.session.RideSessionSync
 import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameType
+import com.velocompanion.protocol.payload.MediaCommandPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
 import kotlinx.coroutines.CoroutineScope
@@ -202,6 +206,18 @@ class PrimaryPairingGraph(context: Context) {
         },
     )
 
+    /** Package label lookup for `media_metadata.player` (E05-REQ-12). */
+    private val mediaAppLabel = AndroidAppLabel(appContext)
+
+    /** Android framework binding of the media remote; the bridge is created lazily with access. */
+    private val mediaSessionBinder = AndroidMediaSessionBinder(appContext)
+
+    @Volatile
+    private var activeMediaBridge: PrimaryMediaBridge? = null
+
+    /** The link for which the bound session has already been re-announced (E05-REQ-11). */
+    private var mediaReadyLink: Any? = null
+
     private val notificationBridgeSink = object : PrimaryNotificationBridge.Sink {
         override fun onPosted(
             key: String,
@@ -217,6 +233,49 @@ class PrimaryPairingGraph(context: Context) {
         override fun onRemoved(key: String, packageName: String) {
             notificationPipeline.onRemoved(key, packageName)
         }
+
+        override fun onMediaPosted(key: String, packageName: String, token: Any?, isMedia: Boolean) {
+            mediaBridge()?.onMediaNotification(key, packageName, token, isMedia)
+        }
+
+        override fun onMediaRemoved(key: String, packageName: String) {
+            activeMediaBridge?.onNotificationRemoved(key, packageName)
+        }
+
+        override fun onListenerAccessChanged(enabled: Boolean) {
+            if (!enabled) dropMediaBridge()
+        }
+    }
+
+    /**
+     * The media bridge exists only while listener access exists (E05-REQ-09):
+     * without access it is never constructed, and the listener's media events
+     * are ignored. Its frame sink is the same outbound channel and identity
+     * gate as every other primary frame.
+     */
+    @Synchronized
+    private fun mediaBridge(): PrimaryMediaBridge? {
+        activeMediaBridge?.let { return it }
+        if (!listenerAccess.isEnabled()) return null
+        return PrimaryMediaBridge(
+            resolver = mediaSessionBinder,
+            nextSeq = { coordinator.nextSeq() },
+            send = { frame -> enqueue(listOf(frame)) },
+            playerName = mediaAppLabel::label,
+            hasAccess = { listenerAccess.isEnabled() },
+            ownPackage = appContext.packageName,
+        ).also { activeMediaBridge = it }
+    }
+
+    @Synchronized
+    private fun dropMediaBridge() {
+        activeMediaBridge?.onAccessRevoked()
+        activeMediaBridge = null
+    }
+
+    private fun handleMediaCommand(frame: Frame) {
+        val command = frame.payload as? MediaCommandPayload ?: return
+        activeMediaBridge?.onCommand(command.command, command.commandId)
     }
 
     /**
@@ -344,6 +403,9 @@ class PrimaryPairingGraph(context: Context) {
         // The listener is system-owned; the graph lends it the filter and the
         // live transport while this process is running the primary screen.
         PrimaryNotificationBridge.sink = notificationBridgeSink
+        // A media notification may already have been active when the process
+        // started; ask the connected listener for its active media notifications.
+        PrimaryNotificationBridge.replayActiveMediaIfConnected()
         // A confirmed identity opens the ride stream at once: no waiting for
         // the next stream tick or the identity ticker (E01-REQ-63..65).
         if (rideWatchJob == null) {
@@ -365,6 +427,8 @@ class PrimaryPairingGraph(context: Context) {
     fun refresh() {
         refreshPlatformStatus()
         migratePeerIdentity()
+        if (!listenerAccess.isEnabled()) dropMediaBridge()
+        else PrimaryNotificationBridge.replayActiveMediaIfConnected()
         if (autoAdvertise || searchOpen) maybeOpenLink()
     }
 
@@ -524,6 +588,10 @@ class PrimaryPairingGraph(context: Context) {
         if (link.state.value !is LinkState.Live) return
         if (!coordinator.isIdentityConfirmed || !coordinator.isLinkLive) return
         if (coordinator.negotiatedVersion == null) return
+        if (mediaReadyLink !== link) {
+            mediaReadyLink = link
+            activeMediaBridge?.onLinkLive()
+        }
         val result = rideSession.sync(
             nowMillis = nowMillis,
             link = link,
@@ -570,6 +638,8 @@ class PrimaryPairingGraph(context: Context) {
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
         stopRide(notifyPeer = false)
+        dropMediaBridge()
+        mediaReadyLink = null
         PrimaryRideSessionBridge.onEndRide = null
         if (PrimaryNotificationBridge.sink === notificationBridgeSink) {
             PrimaryNotificationBridge.sink = null
@@ -787,6 +857,7 @@ class PrimaryPairingGraph(context: Context) {
                             // a restored link is a new stream target and gets
                             // the immediate duplicate with the same id.
                             wasIdentityConfirmed = false
+                            mediaReadyLink = null
                             rideSession.onLinkLost()
                             coordinator.onPeerDisconnected(clock.nowMillis())
                             // A refused advertise counts as an attempt, or
@@ -807,6 +878,7 @@ class PrimaryPairingGraph(context: Context) {
             launch {
                 link.incoming.collect { frame ->
                     handleRideControl(frame)
+                    handleMediaCommand(frame)
                     enqueue(coordinator.onFrame(frame, clock.nowMillis()))
                     // A compatible companion hello decides whether the
                     // session may announce itself; act on it without waiting

@@ -4,9 +4,12 @@ import android.app.Notification
 import android.media.AudioManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.velocompanion.primary.platform.isMediaNotification
+import com.velocompanion.primary.platform.mediaSessionToken
 
 /**
- * The primary's notification listener (E04-REQ-45..63, E04-REQ-94..100, AD-11).
+ * The primary's notification listener (E04-REQ-45..63, E04-REQ-94..100,
+ * E05-REQ-01..09, AD-11).
  *
  * Declared in the manifest with `BIND_NOTIFICATION_LISTENER_SERVICE` and a
  * rider-visible label, so the system notification-access list has a real row
@@ -15,7 +18,10 @@ import android.service.notification.StatusBarNotification
  * This class is the Android edge only: it reads the OS key, package name,
  * title, text, the small icon and the public call facts (category,
  * `AudioManager.mode == MODE_RINGTONE`, `fullScreenIntent != null`), then hands
- * them to the live graph through [PrimaryNotificationBridge]. The stable
+ * them to the live graph through [PrimaryNotificationBridge]. It also hands
+ * the media notification's session token (or its absence) to the same bridge;
+ * the token capability guard and media classification live in `platform/`, and
+ * the media binding decisions live in the graph's media bridge. The stable
  * `notifId`, the filter call, the truncation and the frames all live in the
  * pure [PrimaryNotificationPipeline]; no call-log, phone-state, telephony-manager
  * or dialer API is touched here.
@@ -43,10 +49,58 @@ class PrimaryNotificationListener : NotificationListenerService() {
                 hasFullScreenIntent = notification.fullScreenIntent != null,
             ),
         )
+        sink.onMediaPosted(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            token = notification.mediaSessionToken(),
+            isMedia = notification.isMediaNotification(),
+        )
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val key = sbn?.key ?: return
-        PrimaryNotificationBridge.sink?.onRemoved(key, sbn.packageName)
+        val sink = PrimaryNotificationBridge.sink ?: return
+        sink.onRemoved(key, sbn.packageName)
+        sink.onMediaRemoved(key, sbn.packageName)
+    }
+
+    override fun onListenerConnected() {
+        val replay = object : PrimaryNotificationBridge.MediaReplay {
+            override fun replayActiveMedia() = replayActiveMediaNotifications()
+        }
+        PrimaryNotificationBridge.mediaReplay = replay
+        PrimaryNotificationBridge.sink?.onListenerAccessChanged(true)
+        replayActiveMediaNotifications()
+    }
+
+    override fun onListenerDisconnected() {
+        PrimaryNotificationBridge.mediaReplay = null
+        PrimaryNotificationBridge.sink?.onListenerAccessChanged(false)
+    }
+
+    override fun onDestroy() {
+        PrimaryNotificationBridge.mediaReplay = null
+        super.onDestroy()
+    }
+
+    /**
+     * Bind media notifications that were already active when the listener
+     * connected (for example after the rider granted access with a player
+     * already running). Only media notifications are replayed; ordinary
+     * notifications keep the E04 posted/updated/removed semantics.
+     */
+    private fun replayActiveMediaNotifications() {
+        val sink = PrimaryNotificationBridge.sink ?: return
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        active.forEach { sbn ->
+            val notification = sbn.notification
+            if (!notification.isMediaNotification()) return@forEach
+            sink.onMediaPosted(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                token = notification.mediaSessionToken(),
+                isMedia = true,
+            )
+        }
     }
 }

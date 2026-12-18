@@ -255,6 +255,31 @@ class AndroidBatterySource(context: Context) : BatterySource {
 }
 
 /**
+ * Human name of a media player for `media_metadata.player` (E05-REQ-12).
+ *
+ * The label of the notification's package; a missing label or package falls
+ * back to the package name itself. No new permission and no query of a player
+ * list — the package comes only from the active media notification.
+ */
+class AndroidAppLabel(private val context: Context) {
+
+    fun label(packageName: String): String {
+        val manager = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                manager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            }.getOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { manager.getApplicationInfo(packageName, 0) }.getOrNull()
+        }
+        return info?.let { applicationInfo ->
+            runCatching { manager.getApplicationLabel(applicationInfo).toString() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: packageName
+    }
+}
+
+/**
  * Device identifier: 8 bytes, as `hello.deviceId` (ADR-005).
  *
  * Generated once and kept in the app's private preferences. It is not a secret —
