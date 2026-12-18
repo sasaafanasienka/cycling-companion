@@ -111,11 +111,16 @@ class PrimaryMediaBridge(
     /**
      * Apply one of the four commands to the bound controller and answer its
      * `commandId`. Without a bound notification-owned controller nothing is
-     * applied and the answer is a non-ok `ack`.
+     * applied and the answer is a non-ok `ack`; the same non-ok answer is sent
+     * when listener access is missing, because E05-REQ-09 forbids media
+     * metadata, not the required command acknowledgement (E05-REQ-33).
      */
     @Synchronized
     fun onCommand(command: Int, commandId: Int) {
-        if (!hasAccess()) return
+        if (!hasAccess()) {
+            sendAck(commandId, ackStatusForUnapplied(command))
+            return
+        }
         if (command !in KNOWN_COMMANDS) {
             sendAck(commandId, AckStatus.UNKNOWN_COMMAND)
             return
@@ -239,12 +244,46 @@ class PrimaryMediaBridge(
         )
     }
 
-    private companion object {
-        val KNOWN_COMMANDS: Set<Int> = setOf(
+    companion object {
+
+        private val KNOWN_COMMANDS: Set<Int> = setOf(
             MediaCommand.PLAY,
             MediaCommand.PAUSE,
             MediaCommand.NEXT,
             MediaCommand.PREVIOUS,
         )
+
+        /**
+         * Answer one incoming `media_command` even when no bridge exists
+         * (no listener access or no media notification yet). E05-REQ-33 needs
+         * a non-ok `ack` whenever the primary cannot apply the command;
+         * E05-REQ-09 forbids only `media_metadata` and creating the bridge
+         * without access, not this acknowledgement.
+         */
+        fun handleIncomingCommand(
+            command: Int,
+            commandId: Int,
+            bridge: PrimaryMediaBridge?,
+            nextSeq: () -> Int,
+            send: (Frame) -> Unit,
+        ) {
+            if (bridge != null) {
+                bridge.onCommand(command, commandId)
+                return
+            }
+            send(
+                Frame(
+                    seq = nextSeq(),
+                    payload = AckPayload(
+                        ackedSeq = commandId,
+                        status = ackStatusForUnapplied(command),
+                    ),
+                ),
+            )
+        }
+
+        /** Unknown values keep their own status; every other unapplied case is rejected by state. */
+        private fun ackStatusForUnapplied(command: Int): Int =
+            if (command in KNOWN_COMMANDS) AckStatus.REJECTED_BY_STATE else AckStatus.UNKNOWN_COMMAND
     }
 }

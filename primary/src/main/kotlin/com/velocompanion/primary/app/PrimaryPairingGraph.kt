@@ -275,7 +275,13 @@ class PrimaryPairingGraph(context: Context) {
 
     private fun handleMediaCommand(frame: Frame) {
         val command = frame.payload as? MediaCommandPayload ?: return
-        activeMediaBridge?.onCommand(command.command, command.commandId)
+        PrimaryMediaBridge.handleIncomingCommand(
+            command = command.command,
+            commandId = command.commandId,
+            bridge = activeMediaBridge,
+            nextSeq = { coordinator.nextSeq() },
+            send = { ack -> enqueue(listOf(ack)) },
+        )
     }
 
     /**

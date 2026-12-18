@@ -332,10 +332,51 @@ class PrimaryMediaBridgeTest {
     }
 
     @Test
-    fun `no command is answered while listener access is missing`() {
+    fun `a command without listener access gets a non-ok ack and no media metadata`() {
         val harness = Harness(access = false)
         harness.bridge.onCommand(MediaCommand.PLAY, commandId = 3)
-        assertTrue(harness.frames.isEmpty(), "E05-REQ-09: no media bridge, no media frames")
+
+        val ack = assertIs<AckPayload>(harness.frames.single().payload)
+        assertEquals(3, ack.ackedSeq)
+        assertTrue(ack.status != AckStatus.OK, "E05-REQ-33: unapplied command is answered non-ok")
+        assertTrue(
+            harness.frames.none { it.payload is MediaMetadataPayload },
+            "E05-REQ-09: access loss sends no media metadata",
+        )
+    }
+
+    @Test
+    fun `a command with no bridge gets a non-ok ack without creating media metadata`() {
+        val frames = mutableListOf<Frame>()
+        var seq = 0
+        PrimaryMediaBridge.handleIncomingCommand(
+            command = MediaCommand.PLAY,
+            commandId = 17,
+            bridge = null,
+            nextSeq = { seq++ },
+            send = { frame -> frames += frame },
+        )
+
+        val ack = assertIs<AckPayload>(frames.single().payload)
+        assertEquals(17, ack.ackedSeq)
+        assertTrue(ack.status != AckStatus.OK, "E05-REQ-33: no bridge still answers")
+        assertTrue(frames.none { it.payload is MediaMetadataPayload })
+    }
+
+    @Test
+    fun `an unknown command with no bridge gets the unknown-command ack`() {
+        val frames = mutableListOf<Frame>()
+        PrimaryMediaBridge.handleIncomingCommand(
+            command = 99,
+            commandId = 18,
+            bridge = null,
+            nextSeq = { 0 },
+            send = { frame -> frames += frame },
+        )
+
+        val ack = assertIs<AckPayload>(frames.single().payload)
+        assertEquals(18, ack.ackedSeq)
+        assertEquals(AckStatus.UNKNOWN_COMMAND, ack.status)
     }
 
     private class Harness(

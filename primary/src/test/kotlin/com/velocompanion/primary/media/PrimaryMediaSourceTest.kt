@@ -88,6 +88,29 @@ class PrimaryMediaSourceTest {
     }
 
     @Test
+    fun `a media command is answered even when no media bridge exists`() {
+        val graph = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt",
+        ).readText()
+        val start = graph.indexOf("private fun handleMediaCommand(frame: Frame)")
+        val end = graph.indexOf("private val rideSession", start)
+        assertTrue(start >= 0 && end > start)
+        val body = graph.substring(start, end)
+
+        assertTrue(body.contains("PrimaryMediaBridge.handleIncomingCommand"))
+        assertTrue(body.contains("bridge = activeMediaBridge"))
+        assertTrue(body.contains("enqueue(listOf(ack))"))
+        assertFalse(body.contains("mediaBridge()"), "E05-REQ-09/33: no bridge is created to answer a command")
+
+        val bridge = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/media/PrimaryMediaBridge.kt",
+        ).readText()
+        assertTrue(bridge.contains("fun handleIncomingCommand"))
+        assertTrue(bridge.contains("AckPayload("))
+        assertTrue(bridge.contains("AckStatus.REJECTED_BY_STATE"))
+    }
+
+    @Test
     fun `no androidx media dependency or list UI exists on primary`() {
         val forbidden = listOf("androidx.media", "MediaBrowser")
         forbidden.forEach { token ->
