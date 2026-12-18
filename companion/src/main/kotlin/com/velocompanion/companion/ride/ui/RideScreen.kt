@@ -1,5 +1,8 @@
 package com.velocompanion.companion.ride.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
@@ -36,9 +42,12 @@ import com.velocompanion.companion.ride.SpeedPlan
 import com.velocompanion.companion.ride.SpeedStage
 import com.velocompanion.companion.ride.SpeedStageRule
 import com.velocompanion.companion.ride.SpeedValue
+import com.velocompanion.companion.media.MediaMotion
+import com.velocompanion.companion.media.MediaStripLayout
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.LocalVeloTypography
 import com.velocompanion.companion.ui.theme.VeloDimens
+import com.velocompanion.companion.ui.theme.VeloTimings
 import com.velocompanion.companion.ui.theme.VeloType
 
 /**
@@ -111,6 +120,23 @@ fun RideScreen(
             railRowCount = state.rail.rowCount,
             railHasDegradation = state.rail.showsDegradationRow,
         )
+        // E05-REQ-102..104: one progress grows the strip band by 68dp while the
+        // centre stage shrinks by the same amount, so the map never moves and
+        // the metrics row lifts exactly 68dp with the stage. Zero under reduce
+        // motion. The final geometry is unchanged from E02.
+        val stripProgress by animateFloatAsState(
+            targetValue = if (state.stripVisible) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = MediaMotion.durationMs(
+                    VeloTimings.MEDIA_STRIP_APPEAR_MS,
+                    reduceMotion,
+                ),
+                easing = LinearEasing,
+            ),
+            label = "media-strip-band",
+        )
+        val stageNoStripDp = bands.stageDp + bands.stripDp
+        val stripSlidePx = with(density) { VeloDimens.MEDIA_STRIP_GAP_DP.dp.toPx() }
         val stageTopDp = bands.railDp + bands.gapDp + bands.speedDp
         // Бюджет карточки — из одного правила `CardOverlap`: центр на 48dp ниже
         // центра экрана и высота не больше той, что оставляет предел
@@ -132,8 +158,8 @@ fun RideScreen(
         val railHeight = bands.railDp.dp
         val gapHeight = bands.gapDp.dp
         val speedHeight = bands.speedDp.dp
-        val stageHeight = bands.stageDp.dp
-        val stripHeight = bands.stripDp.dp
+        val stageHeight = MediaStripLayout.stageHeightDp(stageNoStripDp, stripProgress).dp
+        val stripHeight = MediaStripLayout.stripHeightDp(stripProgress).dp
         val mapHeight = bands.mapDp.dp
         val mapTopDp = contentHeight.value.toInt() - bands.mapDp
         val fontScale = density.fontScale
@@ -191,14 +217,21 @@ fun RideScreen(
             )
             // Полоса плеера: 56dp и зазор 12dp уже вычтены из высоты сцены, а
             // содержимое приносит E05 через `MediaStripBand.content`
-            // (E02-REQ-49, 50).
-            if (state.stripVisible) {
+            // (E02-REQ-49, 50). E05-REQ-103: the band's height, opacity and
+            // 8dp slide follow the same progress, so it appears and disappears
+            // instead of cutting; the map stays put below it.
+            if (state.stripVisible || stripProgress > 0f) {
                 MediaStripBand(
                     highContrast = state.highContrast,
                     onClick = actions.onMediaStripTap,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(stripHeight),
+                        .height(stripHeight)
+                        .clipToBounds()
+                        .graphicsLayer {
+                            alpha = stripProgress
+                            translationY = (1f - stripProgress) * stripSlidePx
+                        },
                 ) {
                     state.mediaStrip?.let { strip ->
                         MediaStripContent(

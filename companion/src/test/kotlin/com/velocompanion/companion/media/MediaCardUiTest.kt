@@ -159,7 +159,7 @@ class MediaCardUiTest {
         assertEquals("Плот", strip.title, "E05-REQ-55: strip track")
         assertEquals("Земфира", strip.artist, "E05-REQ-55: strip artist")
         assertTrue(strip.playing)
-        assertTrue(strip.buttonEnabled)
+        assertTrue(strip.buttonsEnabled, "E05-REQ-96..98: all three strip controls are enabled")
         assertFalse(strip.pending)
         assertNull(strip.pendingLabel)
     }
@@ -199,7 +199,7 @@ class MediaCardUiTest {
         )
         assertTrue(strip.pending)
         assertEquals("Применяется", strip.pendingLabel)
-        assertFalse(strip.buttonEnabled, "E05-REQ-54: no second strip command while pending")
+        assertFalse(strip.buttonsEnabled, "E05-REQ-101: all three strip controls are blocked while pending")
     }
 
     @Test

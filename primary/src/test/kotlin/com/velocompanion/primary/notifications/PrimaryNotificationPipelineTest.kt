@@ -333,4 +333,90 @@ class PrimaryNotificationPipelineTest {
         assertEquals(NotificationEvent.REMOVED, payload.event)
         assertEquals(1, payload.verdict)
     }
+
+    @Test
+    fun `media notifications never reach the E04 filter id frames or journal`() {
+        val fixture = Fixture(filter = NotificationFilter.ALL_APPS)
+        val mask = ByteArray(32) { 1 }
+
+        // E05-REQ-85..87: posted, updated and removed media events and a direct
+        // explicit event all stop before the filter, an id, a frame or the
+        // notification_posted journal line.
+        fixture.pipeline.onPosted(
+            "media",
+            "com.spotify",
+            "Плот",
+            "Земфира",
+            { mask },
+            CallSignalFacts(category = NotificationRouting.CATEGORY_TRANSPORT),
+            isMedia = true,
+        )
+        fixture.pipeline.onPosted("media", "com.spotify", "Плот", "Земфира", { mask }, isMedia = true)
+        fixture.pipeline.onNotification(
+            "media",
+            "com.spotify",
+            NotificationEvent.UPDATED,
+            "Плот",
+            "Земфира",
+            { mask },
+            isMedia = true,
+        )
+        fixture.pipeline.onRemoved("media", "com.spotify", isMedia = true)
+
+        assertTrue(fixture.frames.isEmpty(), "no notification and no icon frame for media")
+        assertEquals(0, fixture.filteredCount, "media is never a filter decision")
+        assertTrue(fixture.postedNotifications.isEmpty(), "no notification_posted line for media")
+
+        // A media event allocated no notifId: the next ordinary notification
+        // still gets the first id.
+        fixture.pipeline.onPosted("chat", "com.example.chat", "Аня", "Привет", { null })
+        val payload = fixture.frames.single().payload as NotificationPayload
+        assertEquals(NotificationEvent.POSTED, payload.event)
+        assertEquals(1, payload.notifId)
+        assertEquals(listOf("posted" to 1), fixture.postedNotifications)
+    }
+
+    @Test
+    fun `a transport category is excluded even when the listener flag is missing`() {
+        val fixture = Fixture(filter = NotificationFilter.CALLS_ONLY)
+        val mask = ByteArray(32) { 1 }
+
+        fixture.pipeline.onPosted(
+            "media",
+            "com.spotify",
+            "Плот",
+            "Земфира",
+            { mask },
+            CallSignalFacts(category = NotificationRouting.CATEGORY_TRANSPORT),
+        )
+
+        assertTrue(fixture.frames.isEmpty(), "E05-REQ-83/85: transport is media without the flag")
+        assertEquals(0, fixture.filteredCount, "E05-REQ-87: not counted as filtered")
+        assertTrue(fixture.postedNotifications.isEmpty())
+    }
+
+    @Test
+    fun `a non-media notification from a music app keeps the E04 path`() {
+        val mask = ByteArray(32) { 1 }
+
+        val callsOnly = Fixture(filter = NotificationFilter.CALLS_ONLY)
+        callsOnly.pipeline.onPosted(
+            "msg",
+            "com.spotify",
+            "Друг",
+            "Слушай это",
+            { mask },
+            isMedia = false,
+        )
+        assertTrue(callsOnly.frames.isEmpty(), "E05-REQ-89: calls-only still filters a message")
+        assertEquals(1, callsOnly.filteredCount)
+
+        val all = Fixture(filter = NotificationFilter.ALL_APPS)
+        all.pipeline.onPosted("msg", "com.spotify", "Друг", "Слушай это", { null }, isMedia = false)
+        val payload = all.frames.single().payload as NotificationPayload
+        assertEquals(NotificationEvent.POSTED, payload.event)
+        assertEquals("Друг", payload.sender)
+        assertEquals("Слушай это", payload.text)
+        assertEquals(listOf("posted" to 1), all.postedNotifications)
+    }
 }

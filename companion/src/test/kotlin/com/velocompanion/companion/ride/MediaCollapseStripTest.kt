@@ -77,7 +77,7 @@ class MediaCollapseStripTest {
         assertEquals("Плот", strip.title, "E05-REQ-55: strip track")
         assertEquals("Земфира", strip.artist, "E05-REQ-55: strip artist")
         assertTrue(strip.playing)
-        assertTrue(strip.buttonEnabled)
+        assertTrue(strip.buttonsEnabled)
     }
 
     @Test
@@ -176,7 +176,7 @@ class MediaCollapseStripTest {
         val strip = assertNotNull(session.state.value.mediaStrip)
         assertTrue(strip.pending)
         assertEquals("Применяется", strip.pendingLabel)
-        assertFalse(strip.buttonEnabled, "the strip button is blocked while pending")
+        assertFalse(strip.buttonsEnabled, "E05-REQ-101: all three strip buttons are blocked while pending")
         assertTrue(session.state.value.stripVisible, "E05-REQ-54: the button does not expand")
         assertNull(session.state.value.media)
 
@@ -187,6 +187,101 @@ class MediaCollapseStripTest {
         runCurrent()
         assertFalse(assertNotNull(session.state.value.mediaStrip).pending)
         assertTrue(session.state.value.stripVisible)
+    }
+
+    @Test
+    fun `every strip transport command is sent without expanding and the strip stays`() = runTest {
+        val source = MediaTestSource()
+        val session = newSession(source)
+        activateMedia(session, source)
+        collapseToStrip(session)
+        source.sentCommands.clear()
+
+        // E05-REQ-96, 99, 101: previous, play, next and pause all leave the
+        // strip in place, and each pending command blocks all three controls.
+        listOf(
+            MediaRemoteCommand.PREVIOUS,
+            MediaRemoteCommand.PLAY,
+            MediaRemoteCommand.NEXT,
+            MediaRemoteCommand.PAUSE,
+        ).forEach { command ->
+            assertTrue(session.onMediaCommand(command), "$command is accepted in the strip")
+            runCurrent()
+            val sent = source.sentCommands.last()
+            assertEquals(command.wireValue, sent.first)
+            assertTrue(session.state.value.stripVisible, "$command does not expand the strip")
+            assertNull(session.state.value.media)
+            val pendingStrip = assertNotNull(session.state.value.mediaStrip)
+            assertFalse(pendingStrip.buttonsEnabled, "E05-REQ-101: pending blocks the strip")
+            source.emitMedia(MediaSignal.Ack(commandId = sent.second, status = 0))
+            runCurrent()
+            assertTrue(assertNotNull(session.state.value.mediaStrip).buttonsEnabled)
+        }
+        assertEquals(4, source.sentCommands.size)
+    }
+
+    @Test
+    fun `a metadata update keeps the full card and its form in place`() = runTest {
+        val source = MediaTestSource()
+        val session = newSession(source)
+        activateMedia(session, source)
+        val startedAt = testScheduler.currentTime
+
+        advanceTimeBy(2_000)
+        runCurrent()
+        source.emitMedia(
+            MediaSignal.Metadata(
+                mediaMetadata(
+                    title = "Второй трек",
+                    artist = "Другой исполнитель",
+                    player = "Яндекс Музыка",
+                ),
+            ),
+        )
+        runCurrent()
+        val card = assertNotNull(session.state.value.media)
+        assertEquals("Второй трек", card.title, "E05-REQ-91: title updates in place")
+        assertEquals("Другой исполнитель", card.artist, "E05-REQ-91: artist updates in place")
+        assertEquals("Яндекс Музыка", card.player, "E05-REQ-91: player updates in place")
+        assertTrue(card.playing)
+        assertEquals(ResidentKind.Media, session.state.value.resident.kind, "E05-REQ-92: same form")
+        assertFalse(session.state.value.stripVisible)
+        assertNull(session.state.value.mediaStrip)
+
+        // The update was not a new session and did not restart the 8 s dwell.
+        advanceTimeBy(startedAt + 8_000 - testScheduler.currentTime - 1)
+        runCurrent()
+        assertNotNull(session.state.value.media, "E05-REQ-92: metadata does not reset the dwell")
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(session.state.value.stripRequested)
+    }
+
+    @Test
+    fun `a metadata update in the strip keeps the strip and updates it in place`() = runTest {
+        val source = MediaTestSource()
+        val session = newSession(source)
+        activateMedia(session, source)
+        collapseToStrip(session)
+
+        source.emitMedia(
+            MediaSignal.Metadata(
+                mediaMetadata(
+                    title = "Второй трек",
+                    artist = "Другой исполнитель",
+                    player = "Яндекс Музыка",
+                ),
+            ),
+        )
+        runCurrent()
+        val strip = assertNotNull(session.state.value.mediaStrip)
+        assertEquals("Второй трек", strip.title, "E05-REQ-91: the strip title updates in place")
+        assertEquals("Другой исполнитель", strip.artist)
+        assertTrue(strip.playing)
+        assertTrue(strip.buttonsEnabled)
+        assertTrue(session.state.value.stripVisible, "E05-REQ-92: the strip is not expanded or hidden")
+        assertNull(session.state.value.media, "E05-REQ-92: no full card is created")
+        assertEquals(ResidentKind.Metrics, session.state.value.resident.kind)
     }
 
     @Test
@@ -517,9 +612,10 @@ class MediaCollapseStripTest {
         playback: MediaPlayback = MediaPlayback.PLAYING,
         title: String = "Плот",
         artist: String = "Земфира",
+        player: String = "Spotify",
     ): MediaMetadata = MediaMetadata(
         playback = playback,
-        player = "Spotify",
+        player = player,
         title = title,
         artist = artist,
         truncated = false,

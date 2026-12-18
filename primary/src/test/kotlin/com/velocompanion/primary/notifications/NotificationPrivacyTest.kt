@@ -96,7 +96,7 @@ class NotificationPrivacyTest {
         ).readText()
 
         assertTrue(graph.contains("ownPackage = appContext.packageName"))
-        assertTrue(listener.contains("onRemoved(key, sbn.packageName)"))
+        assertTrue(listener.contains("onRemoved(removed.key, removed.packageName, isMedia)"))
     }
 
     private fun projectFile(relative: String): File {

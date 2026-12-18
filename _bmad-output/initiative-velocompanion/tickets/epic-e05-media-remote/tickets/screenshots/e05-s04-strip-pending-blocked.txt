@@ -1,0 +1,4 @@
+﻿E05 s04 - strip pending block, emulator-5564 (Pixel_9 AVD, debug companion, debug simulated primary)
+Scenario: demo_stream=true demo_media=pending; strip visible (journal stage B->A), then two taps back-to-back on strip play/pause [682,1467] then strip next [819,1467]
+Tap journal lines before=13 after=14 delta=1 (only the first tap writes a tap line; while pending the second strip control is blocked)
+

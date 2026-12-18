@@ -37,6 +37,9 @@ class PrimaryNotificationListener : NotificationListenerService() {
         val icon = notification.smallIcon
         val context = applicationContext
         val audioManager = getSystemService(AudioManager::class.java)
+        // E05-REQ-83..89: classify once; the pure pipeline drops media even
+        // before the filter, and the media bridge receives it separately.
+        val isMedia = notification.isMediaNotification()
         sink.onPosted(
             key = sbn.key,
             packageName = sbn.packageName,
@@ -48,20 +51,24 @@ class PrimaryNotificationListener : NotificationListenerService() {
                 modeRingtone = audioManager?.mode == AudioManager.MODE_RINGTONE,
                 hasFullScreenIntent = notification.fullScreenIntent != null,
             ),
+            isMedia = isMedia,
         )
         sink.onMediaPosted(
             key = sbn.key,
             packageName = sbn.packageName,
             token = notification.mediaSessionToken(),
-            isMedia = notification.isMediaNotification(),
+            isMedia = isMedia,
         )
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        val key = sbn?.key ?: return
+        val removed = sbn ?: return
         val sink = PrimaryNotificationBridge.sink ?: return
-        sink.onRemoved(key, sbn.packageName)
-        sink.onMediaRemoved(key, sbn.packageName)
+        // Media removals belong only to the media bridge (E05-REQ-88); the
+        // classification mirrors the posted callback.
+        val isMedia = removed.notification?.isMediaNotification() == true
+        sink.onRemoved(removed.key, removed.packageName, isMedia)
+        sink.onMediaRemoved(removed.key, removed.packageName)
     }
 
     override fun onListenerConnected() {

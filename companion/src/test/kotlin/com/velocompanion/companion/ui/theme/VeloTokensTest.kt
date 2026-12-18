@@ -185,6 +185,8 @@ class VeloTokensTest {
         assertEquals(600, VeloTimings.RETURN_DELAY_MS)
         assertEquals(3_000L, VeloTimings.STALE_AFTER_MS)
         assertEquals(1_000L, VeloTimings.RIDE_TICK_MS)
+        assertEquals(120, VeloTimings.MEDIA_STRIP_APPEAR_MS)
+        assertEquals(120, VeloTimings.MEDIA_CONTENT_FADE_MS)
     }
 
     @Test

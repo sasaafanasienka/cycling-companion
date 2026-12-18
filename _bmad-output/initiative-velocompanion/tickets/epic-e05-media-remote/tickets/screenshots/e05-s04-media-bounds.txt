@@ -1,0 +1,40 @@
+E05 s04 — emulator evidence (Pixel_9 AVD, debug companion, real :protocol frames through CompanionRideFeed)
+Device: emulator-5564, Android 17 (API 37), 945x2185 px (override), density 420 (2.625 px/dp)
+Note: emulator with a debug-only simulated primary, not a real phone. The owner's real phones were not touched.
+
+Bounds from `uiautomator dump` (px; final debug build, animations at scale 1):
+- full media card (`media-card` / `stage-card`): [42,1030][903,1545] = 861x515 px = 328.0x196.2 dp
+  (e05-s04-strip-three-buttons-full-before-ui.xml, first track Spotify / Плот / Земфира)
+- full card after in-place update: same [42,1030][903,1545]; Яндекс Музыка / Второй трек / Другой исполнитель
+  (e05-s04-card-inplace-after-ui.xml; screenshot e05-s04-card-inplace-before.png is the first track)
+- media strip (`media-strip`): [42,1393][903,1540] = 861x147 px = 328.0x56.0 dp
+- strip title (`media-strip-text`) and artist (`media-strip-artist`) on two lines; first track Плот / Земфира
+  (e05-s04-strip-three-buttons-ui.xml), after the in-place update Второй трек / Другой исполнитель…
+  (e05-s04-strip-inplace-after-ui.xml) with the same strip bounds [42,1393][903,1540]
+- strip buttons: previous [482,1404][608,1530] = 126x126 px = 48.0x48.0 dp,
+  play/pause [619,1404][745,1530] = 48.0x48.0 dp, next [756,1404][882,1530] = 48.0x48.0 dp;
+  gaps 11 px = 4.19 dp; content descriptions present for all three (48dp targets)
+- map band top: y=1572 (`map-band` [0,1572][945,2185]); strip bottom y=1540 -> gap 32 px = 12.19 dp
+- map puck zone [326,1806][620,2100] and attribution [672,2066][924,2103] stay below the map top and are never covered
+- no notification-card/queue node appears in any media scenario dump (the dumps contain media-strip/media-card only)
+- other media scenarios: `demo_media=card` full/strip (same bounds), reduce motion (animator_duration_scale=0):
+  e05-s04-reduce-motion-full.png / e05-s04-reduce-motion-strip.png / -ui.xml show the same 56dp strip;
+  the 0ms rule is proved on the JVM by MediaMotionTest.
+
+Scenarios captured on the final debug build (`demo_stream=true` + `demo_media=...`; debug-only):
+- e05-s04-strip-three-buttons.png / -ui.xml: strip after the 8 s dwell, three 48dp controls, track + artist.
+- e05-s04-strip-inplace-after.png / -ui.xml: same strip after a metadata/player change; same bounds, no expansion.
+- e05-s04-strip-three-buttons-full-before.png / -ui.xml and e05-s04-card-inplace-after.png / -ui.xml:
+  full card before and after the in-place title/artist/player update; bounds unchanged.
+- e05-s04-strip-pending.png: two back-to-back taps on strip play/pause then next; the second tap is blocked,
+  «Применяется» replaces the artist line and all three glyphs are disabled; the strip is not expanded.
+  e05-s04-strip-pending-blocked.txt records the harness tap journal: delta=1 for two taps.
+- e05-s04-motion.mp4 (22 s): full card → strip collapse and a tap on the strip body expanding the card again,
+  recorded with `screenrecord` at animation scale 1 (the user-facing motion evidence).
+- Earlier repeat of the s02 scenarios (strip paused/preempt/call/none) was not rerun; their JVM suites are green.
+
+Timing/state proof: the 8 s dwell, 120/180/600 ms E02 transitions, pending block, replacement grace and
+reduce-motion 0ms rule are proved on the fake clock in MediaCollapseStripTest, MediaMotionTest,
+PrimaryMediaBridgeTest and the pipeline/routing tests. The emulator is not a real phone.
+Real-phone acceptance (two phones, Yandex Music and Spotify) remains open HITL, as do G7/F-4/OKR-7;
+this evidence does not close them.

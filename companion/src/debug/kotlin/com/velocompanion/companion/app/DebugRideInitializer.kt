@@ -423,6 +423,38 @@ private object DebugStationaryPrimary {
                 }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS)
             }
 
+            // E05 s04 debug-only scenarios: a metadata/player change while the
+            // card is full and while it has collapsed to the three-button
+            // strip. The companion receives only media_metadata, as it does
+            // from the real primary, so the surface must update in place.
+            "card_track" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(
+                        MediaPlaybackState.PLAYING,
+                        "Яндекс Музыка",
+                        "Второй трек",
+                        "Другой исполнитель",
+                    )
+                }, start + MEDIA_DEMO_CARD_TRACK_MS)
+            }
+
+            "strip_track" -> {
+                handler.postDelayed({
+                    emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
+                }, start)
+                handler.postDelayed({
+                    emitMedia(
+                        MediaPlaybackState.PLAYING,
+                        "Яндекс Музыка",
+                        "Второй трек",
+                        "Другой исполнитель",
+                    )
+                }, start + MEDIA_DEMO_AFTER_COLLAPSE_MS + MEDIA_DEMO_STRIP_TRACK_MS)
+            }
+
             else -> handler.postDelayed({
                 emitMedia(MediaPlaybackState.PLAYING, "Spotify", "Плот", "Земфира")
             }, start)
@@ -662,6 +694,10 @@ private object DebugStationaryPrimary {
     private const val MEDIA_DEMO_PREEMPT_MS = 2_500L
     /** After the 8 s dwell: the full card arrived at 3 s and collapsed at ~11.3 s. */
     private const val MEDIA_DEMO_AFTER_COLLAPSE_MS = 10_000L
+    /** A track/player change while the card is still full (E05 s04 in-place). */
+    private const val MEDIA_DEMO_CARD_TRACK_MS = 4_000L
+    /** A track/player change after the card collapsed to the strip (E05 s04 in-place). */
+    private const val MEDIA_DEMO_STRIP_TRACK_MS = 5_000L
     /** Before the 8 s dwell ends: the call preempts the full card. */
     private const val MEDIA_DEMO_CALL_FULL_MS = 2_500L
     /** A ringing call in the call_strip scenario. */

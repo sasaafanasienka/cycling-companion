@@ -22,6 +22,11 @@ import com.velocompanion.protocol.payload.NotificationPayload
  * The primary's own package is ignored before the filter, id allocation and
  * frames: the ongoing `RideSessionService` notification is the primary's own
  * FSM, not an app notification the handlebar should mirror.
+ *
+ * E05-REQ-83..89: media notifications (`isMedia`, or a transport category)
+ * are refused here at the very top, before the own-package check, the filter,
+ * an id allocation, an icon cache entry or `notification_posted`. The E05
+ * media bridge is their only consumer.
  */
 class PrimaryNotificationPipeline(
     private val filter: (event: Int, notifId: Int, sender: String) -> NotificationFilterResult,
@@ -73,7 +78,13 @@ class PrimaryNotificationPipeline(
         text: String,
         icon: () -> ByteArray?,
         call: CallSignalFacts = CallSignalFacts(),
+        isMedia: Boolean = false,
     ) {
+        // E05-REQ-84..87: a media notification never reaches the E04 filter,
+        // id allocator, frames or `notification_posted`. The listener passes
+        // the E05 flag; the transport category is a second guard for callers
+        // that do not know the extra.
+        if (isMedia || call.category == NotificationRouting.CATEGORY_TRANSPORT) return
         if (isOwnPackage(packageName)) return
         val wasRinging = key in ringingKeys
         when (CallSignalClassifier.classify(call, wasRinging)) {
@@ -113,7 +124,9 @@ class PrimaryNotificationPipeline(
         sender: String,
         text: String,
         icon: () -> ByteArray?,
+        isMedia: Boolean = false,
     ) {
+        if (isMedia) return
         if (event == NotificationEvent.REMOVED) {
             onRemoved(key, packageName)
             return
@@ -132,7 +145,9 @@ class PrimaryNotificationPipeline(
      * companion's unknown-id gate ignores it (E04-REQ-37).
      */
     @Synchronized
-    fun onRemoved(key: String, packageName: String = "") {
+    fun onRemoved(key: String, packageName: String = "", isMedia: Boolean = false) {
+        // E05-REQ-88: a media removal belongs only to the media bridge.
+        if (isMedia) return
         if (isOwnPackage(packageName)) return
         ringingKeys.remove(key)
         val notifId = keys.remove(key) ?: allocateNotifId()
