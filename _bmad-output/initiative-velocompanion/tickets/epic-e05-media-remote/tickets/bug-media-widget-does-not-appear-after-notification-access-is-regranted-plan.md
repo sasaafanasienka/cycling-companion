@@ -17,12 +17,23 @@ context:
   - _bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/epic-e05-media-remote.md
   - _bmad-output/prd-velocompanion/prd-velocompanion.md
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md
+  - _bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player
   - _bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns
   - _bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md
   - _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md
   - _bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md
+  - _bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/story-e04-s01-notification-access-and-filter.md
+  - _bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s01-media-remote-controls-the-active-session.md
+  - _bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s04-media-widget-followups.md
+  - _bmad-output/initiative-velocompanion/stand-checks.md
   - protocol/SCHEMA-v2.md
+  - primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt
+  - primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationBridge.kt
+  - primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt
+  - primary/src/main/kotlin/com/velocompanion/primary/media/PrimaryMediaBridge.kt
+  - companion/src/main/kotlin/com/velocompanion/companion/ride/CompanionRideFeed.kt
+  - companion/src/main/kotlin/com/velocompanion/companion/ride/RideSession.kt
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
