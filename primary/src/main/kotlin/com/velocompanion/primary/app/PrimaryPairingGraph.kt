@@ -239,6 +239,10 @@ class PrimaryPairingGraph(context: Context) {
             mediaBridge()?.onMediaNotification(key, packageName, token, isMedia)
         }
 
+        override fun onMediaReplay(key: String, packageName: String, token: Any?, isMedia: Boolean) {
+            mediaBridge()?.onMediaReplay(key, packageName, token, isMedia)
+        }
+
         override fun onMediaRemoved(key: String, packageName: String) {
             activeMediaBridge?.onNotificationRemoved(key, packageName)
         }
