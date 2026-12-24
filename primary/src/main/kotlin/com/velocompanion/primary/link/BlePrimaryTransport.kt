@@ -49,6 +49,7 @@ import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
 import com.velocompanion.protocol.reassembleOrComplete
 import com.velocompanion.protocol.ReassemblyResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,16 +250,41 @@ class BlePrimaryTransport(
         val leAdvertiser = adapter.bluetoothLeAdvertiser
             ?: return LinkStartResult.Refused(LinkStartFailure.NO_LE_ADVERTISER)
 
-        val gattServer = manager.openGattServer(appContext, gattCallback)
-            ?: return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
-        if (!gattServer.addService(buildService())) {
-            gattServer.close()
+        val gattServer = try {
+            manager.openGattServer(appContext, gattCallback)
+        } catch (failure: Exception) {
+            // The Bluetooth process can be mid-restart after a reset: a refused
+            // start must be a value, not a crash in the state receiver (bug 17).
+            return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        } ?: return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        val added = try {
+            gattServer.addService(buildService())
+        } catch (failure: Exception) {
+            false
+        }
+        if (!added) {
+            try {
+                gattServer.close()
+            } catch (failure: Exception) {
+                // Already gone; the refusal value below is the result.
+            }
             return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
         }
         server = gattServer
         advertiser = leAdvertiser
         _startFailure.value = null
-        leAdvertiser.startAdvertising(advertiseSettings(), advertiseData(), scanResponse(), advertiseCallback)
+        try {
+            leAdvertiser.startAdvertising(advertiseSettings(), advertiseData(), scanResponse(), advertiseCallback)
+        } catch (failure: Exception) {
+            try {
+                gattServer.close()
+            } catch (closeFailure: Exception) {
+                // Already gone; the refusal value below is the result.
+            }
+            server = null
+            advertiser = null
+            return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        }
         registerBondReceiver()
         writerJob = scope.launch { writeLoop() }
         // The door is open: `Connecting` is the state of "advertising and waiting
@@ -296,12 +322,35 @@ class BlePrimaryTransport(
         }
     }
 
+    /**
+     * The graph's sender could not hand a frame to this transport in its send
+     * window: the GATT writer is stuck inside the Bluetooth stack while the
+     * link still claims live (bug 17). Report the loss so the graph releases
+     * this link and re-advertises; the stuck writer is cancelled and its
+     * eventual stack exception is swallowed by [writeLoop].
+     */
+    fun reportDeliveryStalled() {
+        if (_state.value !is LinkState.Live) return
+        markLost(LinkLossReason.LINK_ERROR, BluetoothGatt.GATT_FAILURE)
+    }
+
     /** Stop advertising and the server; no frames are accepted any more. */
     fun stop() {
         if (_state.value is LinkState.Closed) return
-        advertiser?.stopAdvertising(advertiseCallback)
+        // Bluetooth process death can make every stack call throw
+        // DeadSystemRuntimeException; teardown is best-effort so the app stays
+        // alive and the Bluetooth-state receiver can advertise again (bug 17).
+        try {
+            advertiser?.stopAdvertising(advertiseCallback)
+        } catch (failure: Exception) {
+            // The Bluetooth process is already gone: nothing left to stop.
+        }
         advertiser = null
-        server?.close()
+        try {
+            server?.close()
+        } catch (failure: Exception) {
+            // Same: best-effort teardown.
+        }
         server = null
         central = null
         announcedName = ""
@@ -653,24 +702,46 @@ class BlePrimaryTransport(
     }
 
     private suspend fun writeLoop() {
-        for (frame in outgoing) {
-            val device = central ?: continue
-            val gattServer = server ?: continue
-            val characteristic = frameCharacteristic ?: continue
-            val fragments = fragmentsFor(frame)
-            var accepted = true
-            for (fragment in fragments) {
-                val sent = notifyLock.withLock {
-                    notifyFrame(gattServer, device, characteristic, FrameCodec.encode(fragment))
+        try {
+            for (frame in outgoing) {
+                val device = central ?: continue
+                val gattServer = server ?: continue
+                val characteristic = frameCharacteristic ?: continue
+                val fragments = fragmentsFor(frame)
+                var accepted = true
+                for (fragment in fragments) {
+                    val sent = try {
+                        notifyLock.withLock {
+                            notifyFrame(gattServer, device, characteristic, FrameCodec.encode(fragment))
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        // A dying Bluetooth process throws DeadSystemRuntimeException
+                        // from notifyCharacteristicChanged. It is a lost link, not an
+                        // uncaught coroutine failure that would kill the primary app
+                        // and with it the automatic advertisement (bug 17).
+                        false
+                    }
+                    if (!sent) {
+                        accepted = false
+                        break
+                    }
                 }
-                if (!sent) {
-                    accepted = false
-                    break
+                if (!accepted) {
+                    if (_state.value is LinkState.Live) {
+                        markLost(LinkLossReason.LINK_ERROR, BluetoothGatt.GATT_FAILURE)
+                    }
+                    return
                 }
             }
-            if (!accepted) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Any other stack failure in the writer has the same meaning: this
+            // link can no longer deliver frames. Report it, keep the process alive.
+            if (_state.value is LinkState.Live) {
                 markLost(LinkLossReason.LINK_ERROR, BluetoothGatt.GATT_FAILURE)
-                return
             }
         }
     }

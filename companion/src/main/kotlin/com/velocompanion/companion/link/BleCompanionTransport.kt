@@ -47,6 +47,7 @@ import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.FrameCodec
 import com.velocompanion.protocol.reassembleOrComplete
 import com.velocompanion.protocol.ReassemblyResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -274,7 +275,14 @@ class BleCompanionTransport(
         // проверка идентичности (PeerSelector, INV-20).
         selector.onScanStarted(now)
         scanner = leScanner
-        leScanner.startScan(scanFilters(), scanSettings(), scanCallback)
+        try {
+            leScanner.startScan(scanFilters(), scanSettings(), scanCallback)
+        } catch (failure: Exception) {
+            // The Bluetooth process can be mid-restart after a reset: a refused
+            // scan is a value, not a crash in the auto-connect ticker (bug 17).
+            scanner = null
+            return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        }
         prepareConnection()
         return LinkStartResult.Started
     }
@@ -305,7 +313,11 @@ class BleCompanionTransport(
             return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
         }
         prepareConnection()
-        gatt = device.connectGatt(appContext, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        gatt = try {
+            device.connectGatt(appContext, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        } catch (failure: Exception) {
+            return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
+        }
         if (gatt == null) return LinkStartResult.Refused(LinkStartFailure.START_FAILED)
         registerBondReceiver()
         return LinkStartResult.Started
@@ -376,11 +388,32 @@ class BleCompanionTransport(
         }
     }
 
+    /**
+     * The graph's frame-flow watchdog saw no complete frame for its window
+     * while the link still claimed live (bug 17). Report the link lost so the
+     * existing auto-connect schedule reconnects; the GATT client is closed by
+     * [markLost] and the old link is never reused.
+     */
+    fun reportFramesStalled() {
+        if (_state.value !is LinkState.Live) return
+        markLost(LinkLossReason.LINK_ERROR, BluetoothGatt.GATT_FAILURE)
+    }
+
     fun stop() {
         if (_state.value is LinkState.Closed) return
-        scanner?.stopScan(scanCallback)
+        // A dying Bluetooth process makes the stack calls throw; teardown is
+        // best-effort so the process survives and the auto path can retry (bug 17).
+        try {
+            scanner?.stopScan(scanCallback)
+        } catch (failure: Exception) {
+            // Already gone; nothing left to stop.
+        }
         scanner = null
-        gatt?.close()
+        try {
+            gatt?.close()
+        } catch (failure: Exception) {
+            // Same: best-effort teardown.
+        }
         gatt = null
         cancelGattSetup()
         unregisterBondReceiver()
@@ -454,7 +487,12 @@ class BleCompanionTransport(
 
     private fun connect(device: BluetoothDevice) {
         _state.value = LinkState.Connecting
-        gatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        gatt = try {
+            device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        } catch (failure: Exception) {
+            markLost(LinkLossReason.CONNECTION_FAILED, BluetoothGatt.GATT_FAILURE)
+            return
+        }
         registerBondReceiver()
     }
 
@@ -1152,7 +1190,15 @@ class BleCompanionTransport(
         for (frame in outgoing) {
             val fragments = fragmentsFor(frame)
             for (fragment in fragments) {
-                val status = writeOne(FrameCodec.encode(fragment))
+                val status = try {
+                    writeOne(FrameCodec.encode(fragment))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // A dying Bluetooth process throws from writeCharacteristic;
+                    // that is a lost link, not an uncaught coroutine failure (bug 17).
+                    BluetoothGatt.GATT_FAILURE
+                }
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     markLost(LinkLossReason.LINK_ERROR, status)
                     return
@@ -1222,7 +1268,12 @@ class BleCompanionTransport(
         attPayloadBytes = ATT_PAYLOAD_BYTES
         mtuRequested = false
         _state.value = LinkState.Lost(reason)
-        gatt?.close()
+        try {
+            gatt?.close()
+        } catch (failure: Exception) {
+            // The Bluetooth process may be dying; the lost state is the fact that
+            // matters and the app must survive to let auto-connect retry (bug 17).
+        }
         gatt = null
         unregisterBondReceiver()
         incomingChannel.close()

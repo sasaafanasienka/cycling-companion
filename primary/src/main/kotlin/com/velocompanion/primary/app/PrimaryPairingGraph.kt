@@ -774,7 +774,14 @@ class PrimaryPairingGraph(context: Context) {
                 val outcome = GatedSender(coordinator, link).send(frame)
                 // A confirmed icon frame is what lets the next notification of
                 // the same package omit the icon (E04-REQ-59..61, 63).
-                if (outcome == SendOutcome.Sent) notificationPipeline.onFrameSent(frame)
+                when (outcome) {
+                    SendOutcome.Sent -> notificationPipeline.onFrameSent(frame)
+                    // A writer stuck inside the Bluetooth stack must not leave the
+                    // link claiming live while its outbound queue drops frames
+                    // (bug 17): report the loss and let the graph re-advertise.
+                    SendOutcome.TimedOut -> link.reportDeliveryStalled()
+                    else -> Unit
+                }
             }
         }
     }
