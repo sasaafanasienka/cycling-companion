@@ -120,6 +120,9 @@ internal object AppCopyParity {
         // Автоповтор подписки после подтверждённой identity: расписание с
         // бэкоффом — значение, которое JVM-тесты проверяют без радио.
         only("companion", "link/SubscriptionRetry.kt"),
+        // Frame-flow watchdog (bug 17): only the client watches frames arriving
+        // from the primary; the server side has no matching wait.
+        only("companion", "link/FrameFlowWatchdog.kt"),
         // GATT connection setup: one request at a time, MTU then discovery
         // (bug 1.11). The server has no such sequence.
         only("companion", "link/GattSetup.kt"),

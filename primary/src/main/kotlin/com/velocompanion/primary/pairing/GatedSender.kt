@@ -3,6 +3,7 @@ package com.velocompanion.primary.pairing
 import com.velocompanion.primary.ble.FrameTransport
 import com.velocompanion.primary.ble.TransportResult
 import com.velocompanion.protocol.Frame
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What happened to a frame the producer handed to the gate. */
 sealed interface SendOutcome {
@@ -15,6 +16,16 @@ sealed interface SendOutcome {
 
     /** The transport refused; the reason is its value, not an exception. */
     data class TransportRejected(val result: TransportResult.Rejected) : SendOutcome
+
+    /**
+     * The transport did not accept the frame inside the send window.
+     *
+     * A live link whose notification writer is stuck (for example inside a
+     * blocked Bluetooth GATT call) must not hold the single graph sender
+     * forever: the frame stays undelivered and the graph reports the link lost
+     * so the existing advertise/auto-connect path can start a fresh link.
+     */
+    data object TimedOut : SendOutcome
 }
 
 /**
@@ -34,14 +45,30 @@ sealed interface SendOutcome {
 class GatedSender(
     private val coordinator: PairingCoordinator,
     private val transport: FrameTransport,
+    private val sendTimeoutMillis: Long = DEFAULT_SEND_TIMEOUT_MILLIS,
 ) {
+
+    init {
+        require(sendTimeoutMillis > 0L) { "send window must be positive: $sendTimeoutMillis" }
+    }
 
     /** Passes the frame to the transport when the identity gate is open. */
     suspend fun send(frame: Frame): SendOutcome {
         if (!coordinator.allowsOutbound(frame)) return SendOutcome.BlockedByIdentityGate
-        return when (val result = transport.send(frame)) {
+        // A live link may still have a blocked Bluetooth writer: the transport
+        // accepts into its queue and only then blocks. Bound the wait so one
+        // stuck writer turns into a value the graph can act on, not a frozen
+        // sender and a silently dropping outbound channel (bug 17).
+        val result = withTimeoutOrNull(sendTimeoutMillis) { transport.send(frame) }
+            ?: return SendOutcome.TimedOut
+        return when (result) {
             TransportResult.Accepted -> SendOutcome.Sent
             is TransportResult.Rejected -> SendOutcome.TransportRejected(result)
         }
+    }
+
+    companion object {
+        /** Longer than any healthy handoff into the transport, shorter than a full writer stall. */
+        const val DEFAULT_SEND_TIMEOUT_MILLIS: Long = 5_000L
     }
 }

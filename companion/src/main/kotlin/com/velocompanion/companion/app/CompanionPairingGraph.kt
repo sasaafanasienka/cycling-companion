@@ -17,6 +17,7 @@ import com.velocompanion.companion.link.AutoConnectPhase
 import com.velocompanion.companion.link.AutoConnectSnapshot
 import com.velocompanion.companion.link.AutoConnectSupervisor
 import com.velocompanion.companion.link.BleCompanionTransport
+import com.velocompanion.companion.link.FrameFlowWatchdog
 import com.velocompanion.companion.link.IdentityOpResult
 import com.velocompanion.companion.link.LinkEventLog
 import com.velocompanion.companion.link.LinkSlot
@@ -33,6 +34,7 @@ import com.velocompanion.companion.pairing.PeerBond
 import com.velocompanion.companion.pairing.RetryAction
 import com.velocompanion.companion.pairing.retryAction
 import com.velocompanion.companion.ride.CompanionRideRuntime
+import com.velocompanion.companion.ride.CompanionSessionState
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPairingRecordStore
 import com.velocompanion.companion.platform.AndroidPeerIdentityResolver
@@ -199,6 +201,13 @@ class CompanionPairingGraph(context: Context) {
 
     /** The bounded automatic retry of the frame `CCCD` on the current link. */
     private var subscriptionRetry = SubscriptionRetry()
+
+    /**
+     * Detects a live link that stopped delivering complete frames (bug 17).
+     * The graph decides when frames are expected (a live ride session, not an
+     * ended ride) and turns a stall into a lost link for the auto-connect path.
+     */
+    private val frameWatchdog = FrameFlowWatchdog()
 
     /**
      * The app's scan budget: the OS allows five scan starts per 30 s **per app**,
@@ -648,6 +657,7 @@ class CompanionPairingGraph(context: Context) {
                             refreshNotification(force = true)
                             _bond.value = PeerBond.BONDED
                             val now = clock.nowMillis()
+                            frameWatchdog.onLinkLive(now)
                             enqueue(client.onLinkLive(now))
                             if (store.load() != null) {
                                 synchronized(autoLock) {
@@ -662,6 +672,7 @@ class CompanionPairingGraph(context: Context) {
                             val wasLive = sawLive
                             sawLive = false
                             wasIdentityConfirmed = false
+                            frameWatchdog.onLinkDown()
                             CompanionRideRuntime.feed.onLinkDown()
                             refreshNotification(force = true)
                             subscriptionRetry.onLinkLost()
@@ -682,6 +693,7 @@ class CompanionPairingGraph(context: Context) {
                         }
 
                         is LinkState.Closed -> {
+                            frameWatchdog.onLinkDown()
                             CompanionRideRuntime.feed.onLinkDown()
                             refreshNotification(force = true)
                             releaseLink(link)
@@ -692,14 +704,27 @@ class CompanionPairingGraph(context: Context) {
             }
             launch {
                 link.incoming.collect { frame ->
+                    frameWatchdog.onFrame(clock.nowMillis())
                     CompanionRideRuntime.feed.onFrame(frame)
                     refreshNotification()
                     enqueue(client.onFrame(frame, clock.nowMillis()))
                     val payload = frame.payload
                     if (payload is RideControlPayload) {
                         when (payload.action) {
-                            RideAction.END -> rideEnded = true
-                            RideAction.START -> rideEnded = false
+                            RideAction.END -> {
+                                rideEnded = true
+                                // A live link of an ended ride is quiet by design:
+                                // do not count the pause as a frame-flow stall.
+                                frameWatchdog.onLinkDown()
+                            }
+                            RideAction.START -> {
+                                rideEnded = false
+                                // START was followed by a quiet ended ride: arm the
+                                // still-live link again and count START as the frame
+                                // from which the next telemetry is expected.
+                                frameWatchdog.onLinkLive(clock.nowMillis())
+                                frameWatchdog.onFrame(clock.nowMillis())
+                            }
                         }
                     }
                 }
@@ -820,6 +845,20 @@ class CompanionPairingGraph(context: Context) {
             stoppedChanged = before != after
         }
         if (stoppedChanged) refreshNotification(force = true)
+        // A live link with a live ride session that stopped delivering frames is
+        // the 0.7.0 freeze (bug 17). Do not leave it claiming live forever: the
+        // lost state goes through the existing auto-connect schedule. A session
+        // that never produced a frame, and an ended ride, stay untouched.
+        val link = linkSlot.link
+        if (link != null &&
+            link.state.value is LinkState.Live &&
+            !rideEnded &&
+            CompanionRideRuntime.feed.sessionState.value == CompanionSessionState.Live &&
+            frameWatchdog.isStalled(nowMillis)
+        ) {
+            frameWatchdog.onLinkDown()
+            link.reportFramesStalled()
+        }
     }
 
     /**
