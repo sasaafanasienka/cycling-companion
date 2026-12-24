@@ -61,3 +61,20 @@ after = [1, 2, 3]
 hitl = true
 risk = "high"
 refine = true
+
+# 2026-12-24: bug 5 — media widget missing after notification access is re-granted.
+
+[[entry]]
+id = 5
+type = "bug"
+title = "Media widget does not appear after notification access is re-granted"
+description = "After notification access is granted or re-granted on 0.7.0, with Yandex Music or Spotify already playing and the link live, the listener becomes live but the companion media widget does not appear or switch to the active player until the next media-notification update. A person checks the normal settings path and the adb allow_listener path on two phones and confirms the current media metadata replays immediately."
+verify = "On the two-phone stand with Yandex Music and Spotify already playing, granting/re-granting access or returning from notification settings shows/updates the companion media widget without a new play/pause; JVM replay tests fail before the fix and pass after."
+covers = []
+invariants = ["INV-3", "INV-5", "INV-17", "INV-18", "INV-19"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/epic-e05-media-remote.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md#components", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#media-player", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "_bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/initiative-velocompanion/tickets/epic-e04-notification-zone/tickets/story-e04-s01-notification-access-and-filter.md", "_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s01-media-remote-controls-the-active-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s04-media-widget-followups.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "protocol/SCHEMA-v2.md", "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt", "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationBridge.kt", "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt", "primary/src/main/kotlin/com/velocompanion/primary/media/PrimaryMediaBridge.kt", "companion/src/main/kotlin/com/velocompanion/companion/ride/CompanionRideFeed.kt", "companion/src/main/kotlin/com/velocompanion/companion/ride/RideSession.kt"]
+after = []
+hitl = true
+risk = "high"
+severity = "P2"
+refine = true

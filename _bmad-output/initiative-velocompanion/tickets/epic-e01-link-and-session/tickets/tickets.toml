@@ -6,7 +6,25 @@
 # regressions from the clean re-pair on 0.6.0. They are independent and lead the open build order;
 # 15 is first because it blocks the ride's telemetry evidence.
 
-next_id = 17
+next_id = 18
+
+# 2026-12-24: bug 17 (primary-to-companion frame freeze on 0.7.0) leads the open build order;
+# it is a separate 0.7.0 case, not a reopening of closed bug 15/16.
+
+[[entry]]
+id = 17
+type = "bug"
+title = "Primary-to-companion frames freeze while the link stays live on 0.7.0"
+description = "On 0.7.0 a live link stays `link_state=live` on both phones while primary→companion frames stop: telemetry stops drawing, media metadata freezes and the media widget stays on the previous player while another player is playing or paused. A person runs the two-phone stand for at least 10 minutes (15 preferred) and monitors telemetry, media metadata, the widget and link state."
+verify = "On the two-phone stand the live link carries telemetry draw and media metadata updates for the monitored run while media changes update the widget; JVM regression tests on the affected frame-delivery path fail before the fix and pass after."
+covers = []
+invariants = ["INV-1", "INV-5", "INV-8", "INV-9", "INV-12", "INV-13", "INV-20"]
+context = ["AGENTS.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/epic-e01-link-and-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/prd-epic-e01-link-and-session/prd-epic-e01-link-and-session.md", "_bmad-output/arch-velocompanion/adr/ADR-004-frame-format-and-20-byte-budget.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-008-media-session-bound-to-notification.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s05-auto-connect.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s08-telemetry-stream.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/bug-ride-telemetry-and-time-sync-freeze-while-the-link-is-live.md", "_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s01-media-remote-controls-the-active-session.md", "_bmad-output/initiative-velocompanion/tickets/epic-e05-media-remote/tickets/story-e05-s04-media-widget-followups.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "protocol/SCHEMA-v2.md", "docs/journal-format-v1.md"]
+after = []
+hitl = true
+risk = "high"
+severity = "P1"
+refine = true
 
 [[entry]]
 id = 15
