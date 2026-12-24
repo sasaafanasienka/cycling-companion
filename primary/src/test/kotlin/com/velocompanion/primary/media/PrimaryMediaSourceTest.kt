@@ -114,6 +114,42 @@ class PrimaryMediaSourceTest {
     }
 
     @Test
+    fun `the listener replay uses the distinct replay signal and the graph forwards it to the bridge`() {
+        val listener = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/notifications/PrimaryNotificationListener.kt",
+        ).readText()
+        val replayStart = listener.indexOf("private fun replayActiveMediaNotifications()")
+        assertTrue(replayStart >= 0, "the replay helper exists")
+        val replayBody = listener.substring(replayStart)
+        assertTrue(
+            replayBody.contains("sink.onMediaReplay("),
+            "BUG-01..04: an active-media replay is not an ordinary duplicate post",
+        )
+        assertFalse(
+            replayBody.contains("sink.onMediaPosted("),
+            "the replay path must not use the duplicate-post signal",
+        )
+
+        val graph = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt",
+        ).readText()
+        assertTrue(graph.contains("override fun onMediaReplay("), "the graph sink implements replay")
+        assertTrue(
+            graph.contains("mediaBridge()?.onMediaReplay(key, packageName, token, isMedia)"),
+            "the graph forwards replay to the media bridge",
+        )
+        assertTrue(
+            graph.contains("mediaBridge()?.onMediaNotification(key, packageName, token, isMedia)"),
+            "ordinary posts still go through the post path",
+        )
+
+        val bridge = projectFile(
+            "primary/src/main/kotlin/com/velocompanion/primary/media/PrimaryMediaBridge.kt",
+        ).readText()
+        assertTrue(bridge.contains("fun onMediaReplay("), "the bridge owns the replay behavior")
+    }
+
+    @Test
     fun `the media bridge is constructed only while listener access is enabled`() {
         val graph = projectFile(
             "primary/src/main/kotlin/com/velocompanion/primary/app/PrimaryPairingGraph.kt",

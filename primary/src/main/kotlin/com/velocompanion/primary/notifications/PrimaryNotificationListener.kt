@@ -93,8 +93,12 @@ class PrimaryNotificationListener : NotificationListenerService() {
     /**
      * Bind media notifications that were already active when the listener
      * connected (for example after the rider granted access with a player
-     * already running). Only media notifications are replayed; ordinary
-     * notifications keep the E04 posted/updated/removed semantics.
+     * already running) or when the graph asks for a replay on return from the
+     * access settings. Only media notifications are replayed; ordinary
+     * notifications keep the E04 posted/updated/removed semantics. The replay
+     * uses the distinct [PrimaryNotificationBridge.Sink.onMediaReplay] signal so
+     * a session that is already bound is re-announced instead of being
+     * swallowed as a duplicate post (BUG-01..04).
      */
     private fun replayActiveMediaNotifications() {
         val sink = PrimaryNotificationBridge.sink ?: return
@@ -102,7 +106,7 @@ class PrimaryNotificationListener : NotificationListenerService() {
         active.forEach { sbn ->
             val notification = sbn.notification
             if (!notification.isMediaNotification()) return@forEach
-            sink.onMediaPosted(
+            sink.onMediaReplay(
                 key = sbn.key,
                 packageName = sbn.packageName,
                 token = notification.mediaSessionToken(),

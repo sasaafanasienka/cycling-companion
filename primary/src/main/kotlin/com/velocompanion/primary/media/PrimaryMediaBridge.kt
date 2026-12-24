@@ -121,6 +121,41 @@ class PrimaryMediaBridge(
     }
 
     /**
+     * A replay of one active media notification (BUG-01..04): access was
+     * granted or re-granted, the listener connected, or the rider returned
+     * from the system access settings with a live link. An ordinary post of
+     * the same key/package/token is a no-op (nothing changed), but a replay is
+     * an explicit request to announce the current state again. For the already
+     * bound session it resends `media_metadata`; any other notification falls
+     * through to the ordinary post path so a new player still binds/replaces.
+     */
+    @Synchronized
+    fun onMediaReplay(
+        key: String,
+        packageName: String,
+        token: Any?,
+        isMedia: Boolean,
+    ) {
+        if (!isMedia) return
+        if (!hasAccess()) {
+            releaseCurrent(emitNone = false)
+            return
+        }
+        if (ownPackage.isNotEmpty() && packageName == ownPackage) return
+        val current = binding
+        if (current != null && current.key == key && current.packageName == packageName &&
+            (token == null || token == current.token)
+        ) {
+            // The same notification is still present; a missing/equal token
+            // means the same session, so only the explicit resend is needed.
+            cancelRemoval()
+            sendCurrent()
+            return
+        }
+        onMediaNotification(key, packageName, token, isMedia = true)
+    }
+
+    /**
      * The media notification disappeared. A player that re-posts its own
      * media notification on a track change (cancel + notify, same or new
      * token) must not be reported as `state = none`; the binding is kept

@@ -143,6 +143,118 @@ class PrimaryMediaBridgeTest {
     }
 
     @Test
+    fun `a replay of the already bound session resends metadata without a new notification`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Плот", artist = "Земфира")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        // BUG-01/BUG-04: access re-grant or settings return replays the same
+        // active media notification (same key, package and token).
+        harness.bridge.onMediaReplay("key", "com.spotify", "t", isMedia = true)
+
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.PLAYING, payload.state)
+        assertEquals("Плот", payload.title)
+        assertEquals("Земфира", payload.artist)
+        assertEquals(1, harness.resolver.tokenCalls, "the bound controller is reused, not re-resolved")
+        assertEquals(1, controller.callbacks.size, "one controller and one callback stay open")
+        assertFalse(controller.released)
+
+        // BUG-05: an ordinary duplicate post after the replay is still a no-op.
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        assertEquals(1, harness.frames.size, "no duplicate frame for an unchanged post")
+    }
+
+    @Test
+    fun `a replay with no bound session binds and sends the active notification`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Плот", artist = "Земфира")
+        harness.resolver.tokenControllers["t"] = controller
+
+        // BUG-03: the listener connects after the process restarted and replays
+        // the already-active notification before any post arrived.
+        harness.bridge.onMediaReplay("key", "com.spotify", "t", isMedia = true)
+
+        assertEquals(1, controller.callbacks.size)
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals("Плот", payload.title)
+        assertEquals("Земфира", payload.artist)
+    }
+
+    @Test
+    fun `a replay without listener access sends nothing and releases the binding`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.access = false
+        harness.bridge.onMediaReplay("key", "com.spotify", "t", isMedia = true)
+
+        assertTrue(harness.frames.isEmpty(), "E05-REQ-09: no media frame without listener access")
+        assertTrue(controller.released)
+    }
+
+    @Test
+    fun `a replay of another active player replaces the bound session in place`() {
+        val harness = Harness()
+        val yandex = FakeController("com.yandex.music", title = "Яндекс")
+        val spotify = FakeController("com.spotify", title = "Spotify", artist = "Артист")
+        harness.resolver.tokenControllers["yandex-token"] = yandex
+        harness.resolver.tokenControllers["spotify-token"] = spotify
+        harness.bridge.onMediaNotification("yandex-key", "com.yandex.music", "yandex-token", isMedia = true)
+        harness.frames.clear()
+
+        // BUG-01: the replayed active list now names Spotify, not Yandex Music.
+        harness.bridge.onMediaReplay("spotify-key", "com.spotify", "spotify-token", isMedia = true)
+
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals("Spotify", payload.title)
+        assertEquals("Артист", payload.artist)
+        assertTrue(yandex.released)
+        assertFalse(spotify.released)
+    }
+
+    @Test
+    fun `a replay during the removal grace cancels it and resends the bound session`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onNotificationRemoved("key", "com.spotify")
+        assertNotNull(harness.timer.pending)
+        harness.bridge.onMediaReplay("key", "com.spotify", "t", isMedia = true)
+
+        assertNull(harness.timer.pending, "the replay proves the notification is present again")
+        assertFalse(controller.released)
+        val payload = assertIs<MediaMetadataPayload>(harness.frames.single().payload)
+        assertEquals(MediaPlaybackState.PLAYING, payload.state)
+
+        harness.timer.fire()
+        assertEquals(1, harness.frames.size, "the cancelled grace cannot send state none later")
+    }
+
+    @Test
+    fun `a replay with a missing token keeps the bound controller and resends`() {
+        val harness = Harness()
+        val controller = FakeController("com.spotify", title = "Плот")
+        harness.resolver.tokenControllers["t"] = controller
+        harness.bridge.onMediaNotification("key", "com.spotify", "t", isMedia = true)
+        harness.frames.clear()
+
+        harness.bridge.onMediaReplay("key", "com.spotify", null, isMedia = true)
+
+        assertEquals(1, harness.frames.size, "the same key/package proves the same bound session")
+        assertEquals(0, harness.resolver.packageCalls)
+        assertEquals(1, controller.callbacks.size)
+    }
+
+    @Test
     fun `a new live link resends the current metadata and no access sends nothing`() {
         val harness = Harness()
         val controller = FakeController("com.spotify", title = "Плот", artist = "Земфира")
