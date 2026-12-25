@@ -3,7 +3,7 @@ title: 'Primary-to-companion frames freeze while the link stays live on 0.7.0'
 type: bugfix
 ticket: '17'
 created: '2026-12-24'
-status: in-review
+status: done
 baseline_revision: '26defbd0bd3422efd02867b51d9945e005ead737'
 route: full
 route_source: auto
@@ -102,6 +102,10 @@ context:
 - 2026-12-24 — `checkAppCopyParity` rejected the new companion-only file until it was declared; added `FrameFlowWatchdog.kt` to `AppCopyParity.COMPANION_ONLY`. Then `check` passed.
 - 2026-12-24 — Baseline proof in a detached worktree at `26defbd...` with only the new `GatedSenderTest.kt` copied in: `:primary:testDebugUnitTest --tests com.velocompanion.primary.pairing.GatedSenderTest` → 6 tests completed, 1 failed: `a transport that never accepts does not hold the sender forever` (AssertionError). The fixed tree passes the same test. The companion watchdog test cannot compile on baseline because the new seam does not exist there; its stall/edge cases are covered on the fixed tree, and the real Bluetooth lock/drop cannot be driven from JVM.
 - 2026-12-24 — Focused tests: primary `GatedSenderTest` and companion `FrameFlowWatchdogTest` green. Full `test`: primary 309, companion 670, protocol 85 = 1064 tests, 0 failures, 0 errors, 0 skipped. `assembleDebug`, `lint`, `check` green (recorded after the final code edit).
+- 2026-12-25 — Live verification on both phones (debug builds from `main` `80edbbc`, 0.7.0/19): link `live` from 07:11:42Z; 10 consecutive minutes (07:16:36–07:26:15Z) sampled every 30 s — companion `draw` every second, `link_state=live` with no `lost`/`connecting`, primary/companion pids 14790/27027 unchanged, no FATAL/DeadSystem in logcat, media widget/metadata updated. During the run 4× `MEDIA_NEXT` (keyevent 87); after the run the companion title matched current Yandex metadata; the link lived until manual Bluetooth reset at 07:27:06Z (>15 min). The original silent freeze did not reproduce naturally; the Bluetooth-stack failure and auto-recovery path were verified below, plus the JVM watchdog/timeout tests.
+- 2026-12-25 — Bluetooth reset at 07:27:06Z after >10 minutes with primary in background: primary survived the failure (`lost reason=link_error` 07:27:10.718Z, `closed` 07:27:10.959Z, pid alive, no crash) but did not advertise by itself until returning to the app — the normal AD-10 rule (auto-advertise stops after 10 minutes in background), not a defect; after foreground + «Повторить» the link came up at 07:29:45Z.
+- 2026-12-25 — Bluetooth reset at 07:30:12Z within the 10-minute background window (primary background, Yandex foreground): primary `lost reason=link_error` 07:30:14.646Z, `closed` 07:30:14.693Z, `connecting` 07:30:18.098Z, `live` 07:30:49.000Z; companion `connecting` from 07:30:19.714Z, `live` 07:30:50.757Z; frames resumed 07:30:51Z; pids alive, no FATAL/DeadSystem in logcat; after recovery the widget showed the current track; no manual «Подключиться» was required.
+- 2026-12-25 — HITL verification **PASS** for the recorded run. Caveat: the exact original silent freeze did not reproduce; the Bluetooth-stack failure path, background auto-restore inside the AD-10 window and the JVM tests were verified. This supersedes the 2026-12-24 NOT RUN note; E01 epic and closed artifacts were not edited.
 
 ## Plan Change Log
 
@@ -137,5 +141,5 @@ Inline quick-lens self-review on 2026-12-24 against the diff including untracked
 
 **Manual checks:**
 - 2026-12-24 diagnostics were read-only: `adb logcat -d` and `adb exec-out run-as ... cat files/journal/...` on both phones; no APK installed, no clear data, no bond/pair or Bluetooth state changed, no music account touched. The authoritative evidence is the primary crash stack and the two journals' timeline (Implementation Notes).
-- Two-phone 10–15-minute live ride (HITL): **NOT RUN.** The real stand needs a person to change play/pause and tracks throughout and to observe the widget, and the builder did not perform that run. It must be done before closing the ticket; success requires `draw`/`media_metadata` past 5 m 35 s and a later media change updating the widget, with `link_state` honest on a genuine loss.
-- Extra high-risk check (cold restart, 15-minute ride, notification + call, and background auto-restore after a Bluetooth reset): **NOT RUN** for the same reason. The fix's expected effect is that the primary process survives the stack exception and re-advertises while the app is in the background (before the 10-minute background stop), and the companion watchdog forces a reconnect when a live ride stops delivering frames. This remains unverified on hardware.
+- Two-phone 10–15-minute live ride (HITL): **PASS, 2026-12-25.** Link `live` from 07:11:42Z; 10 minutes sampled (07:16:36–07:26:15Z), `draw` every second, pids stable, widget updated after 4× `MEDIA_NEXT`, link >15 minutes live before reset; see Implementation Notes for full facts. Caveat: the exact original silent freeze did not reproduce naturally; the Bluetooth-stack failure and auto-recovery path were verified instead.
+- Extra high-risk check (cold restart, 15-minute ride, notification + call, and background auto-restore after a Bluetooth reset): **PARTIAL / recorded as run.** Background auto-restore after a Bluetooth reset inside the 10-minute AD-10 window passed at 07:30:12Z with no manual «Подключиться»; after >10 minutes background the missing auto-advertise was the expected AD-10 rule and foreground + «Повторить» restored the link. A separate 15-minute cold-restart sample with notification + call was not run and is not claimed.
