@@ -1,0 +1,19 @@
+﻿Read-only baseline observation on companion b9bd7568 (Android 13/API 33) at 2026-12-25 ~12:23 +03:00.
+No Bluetooth tethering/Up state was established and primary was not attached; this is NOT the G8 SoftAp check.
+Command: adb -s b9bd7568 shell dumpsys wifi | Select-String 'SoftAp|softap' (first 40 matching lines)
+match_lines_shown=14
+
+Stopped SoftApManagers: 0 total
+mWifiLogProto.SoftApManagerReturnCodeCounts:
+mWifiLogProto.numSetupSoftApInterfaceFailureDueToHal=0
+mWifiLogProto.numSetupSoftApInterfaceFailureDueToWificond=0
+mWifiLogProto.numSetupSoftApInterfaceFailureDueToHostapd=0
+mWifiLogProto.numSoftApUserBandPreferenceUnsatisfied=0
+mSoftApTetheredEvents:
+mSoftApLocalOnlyEvents:
+mWifiLogProto.softApConfigLimitationMetrics=numSecurityTypeResetToDefault=0, numMaxClientSettingResetToDefault=0, numClientControlByUserResetToDefault=0, maxClientSettingWhenReachHistogram={}
+softap_ocv_enabled=false
+softap_beacon_protection_enabled=false
+Name: /data/misc/apexdata/com.android.wifi/WifiConfigStoreSoftAp.xml, File Id: 1, Credentials encrypted: false
+StoreData => Name: SoftAp, File Id: 1, File Name: WifiConfigStoreSoftAp.xml
+isSarSoftApSupported: false

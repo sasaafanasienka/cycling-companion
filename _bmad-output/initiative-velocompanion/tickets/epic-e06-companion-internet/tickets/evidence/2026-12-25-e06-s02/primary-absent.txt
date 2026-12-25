@@ -1,0 +1,5 @@
+﻿adb -s 39b58b73 get-state (expected absent):
+error: device '39b58b73' not found
+
+adb -s 39b58b73 shell getprop ro.build.version.sdk:
+adb.exe: device '39b58b73' not found

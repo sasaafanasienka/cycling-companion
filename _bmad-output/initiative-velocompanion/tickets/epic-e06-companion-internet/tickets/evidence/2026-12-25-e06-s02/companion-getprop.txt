@@ -1,0 +1,10 @@
+﻿device_serial=b9bd7568
+ro.product.manufacturer=Xiaomi
+ro.product.model=2201117TG
+ro.product.device=spes
+ro.product.name=spes_global
+ro.build.version.release=13
+ro.build.version.sdk=33
+ro.build.version.security_patch=2024-10-01
+ro.build.fingerprint=Redmi/spes_global/spes:13/TKQ1.221114.001/V816.0.8.0.TGCMIXM:user/release-keys
+device_date=Fri Dec 25 12:23:14 +03 2026

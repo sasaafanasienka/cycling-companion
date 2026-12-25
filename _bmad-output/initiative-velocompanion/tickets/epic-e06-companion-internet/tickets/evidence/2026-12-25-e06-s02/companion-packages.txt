@@ -1,0 +1,3 @@
+﻿adb -s b9bd7568 shell pm list packages filtered for velocompanion:
+matches:
+package:com.velocompanion.companion

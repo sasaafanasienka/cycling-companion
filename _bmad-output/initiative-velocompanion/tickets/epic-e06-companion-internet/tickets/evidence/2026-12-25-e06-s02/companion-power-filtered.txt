@@ -1,0 +1,5 @@
+﻿adb -s b9bd7568 shell dumpsys power | Select-String 'mWakefulness=|mScreenOn|mHolding|Wake Locks':
+mWakefulness=Awake
+mHoldingWakeLockSuspendBlocker=true
+mHoldingDisplaySuspendBlocker=true
+Wake Locks: size=1
