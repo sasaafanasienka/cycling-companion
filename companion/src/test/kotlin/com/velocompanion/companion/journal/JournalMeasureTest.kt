@@ -31,6 +31,60 @@ class JournalMeasureTest {
     private fun lineText(lines: List<String>): String = lines.joinToString("\n") + "\n"
 
     @Test
+    fun `network lines are additive and leave every existing measurement unchanged`() {
+        val session = 0x8f14e45fceea167aUL
+        val primary = lineText(
+            listOf(
+                primaryLine(1000, session, JournalEvent.SESSION_START),
+                primaryLine(5000, session, JournalEvent.RIDE_END, listOf(JournalMetric("sinceStart", "4000"))),
+            ),
+        )
+        val companionBase = listOf(
+            companionLine(
+                100,
+                session,
+                JournalEvent.TIME_SYNC,
+                listOf(JournalMetric("offset", "500"), JournalMetric("rtt", "20")),
+            ),
+            companionLine(400, session, JournalEvent.FIRST_FRAME, listOf(JournalMetric("sinceStart", "300"))),
+        )
+        val networkOutside = companionLine(
+            50,
+            null,
+            JournalEvent.NETWORK,
+            listOf(JournalMetric("state", "off"), JournalMetric("transport", "none")),
+        )
+        val networkInRide = companionLine(
+            300,
+            session,
+            JournalEvent.NETWORK,
+            listOf(JournalMetric("state", "up"), JournalMetric("transport", "bluetooth")),
+        )
+        val base = JournalMeasure.measure(primary, lineText(companionBase))
+        val extended = JournalMeasure.measure(
+            primary,
+            lineText(listOf(networkOutside) + companionBase + networkInRide),
+        )
+
+        assertEquals(base.okr1, extended.okr1)
+        assertEquals(base.okr2, extended.okr2)
+        assertEquals(base.okr4, extended.okr4)
+        assertEquals(base.firstDraw, extended.firstDraw)
+        assertEquals(base.okr5, extended.okr5)
+        assertEquals(base.okr6, extended.okr6)
+        assertEquals(base.okr7, extended.okr7)
+        assertEquals(0, extended.merged.malformedLineCount)
+        assertTrue(extended.merged.linkLines.any { it.event == "network" && it.metric("state") == "off" })
+        val ride = assertNotNull(extended.merged.sessions[JournalFormat.hex16(session)])
+        assertEquals(
+            listOf("time_sync", "network", "first_frame", "session_start", "ride_end"),
+            ride.events.map { it.event },
+        )
+        val network = ride.events.first { it.event == "network" }
+        assertEquals(mapOf("state" to "up", "transport" to "bluetooth"), network.metrics)
+    }
+
+    @Test
     fun `merge groups by session converts companion time with lowest rtt offset and skips none`() {
         val session = 0x8f14e45fceea167aUL
         val primary = lineText(

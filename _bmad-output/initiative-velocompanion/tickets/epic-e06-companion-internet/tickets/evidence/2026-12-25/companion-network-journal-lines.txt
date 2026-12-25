@@ -1,0 +1,8 @@
+﻿wall=2026-12-25T09:01:55.698Z|mono=80892|device=companion|session=none|event=network|state=off|transport=none
+wall=2026-12-25T09:03:25.758Z|mono=170956|device=companion|session=none|event=network|state=no_upstream|transport=none
+wall=2026-12-25T09:03:25.927Z|mono=171125|device=companion|session=none|event=network|state=up|transport=wifi
+wall=2026-12-25T09:03:55.906Z|mono=201101|device=companion|session=none|event=network|state=off|transport=none
+wall=2026-12-25T09:03:56.078Z|mono=201276|device=companion|session=none|event=network|state=up|transport=wifi
+wall=2026-12-25T09:04:40.020Z|mono=245217|device=companion|session=none|event=network|state=dropped|transport=none
+wall=2026-12-25T09:05:09.101Z|mono=274297|device=companion|session=none|event=network|state=no_upstream|transport=none
+wall=2026-12-25T09:05:09.242Z|mono=274440|device=companion|session=none|event=network|state=up|transport=wifi

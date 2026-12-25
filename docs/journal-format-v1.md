@@ -86,6 +86,7 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `notification_hidden` | companion | `notifId`, `shownAt`, `hiddenAt`, `reason` | one line when a card that had reached full opacity hides; `shownAt` = last shown moment of that visibility episode, `hiddenAt` = companion `mono` of the hide (the line's `mono`), `reason` ∈ `timer` (3 s notification card or 8 s missed card), `swipe`, `removed` (source removal, call ended/removed, or call transformed to missed), `preempted` (a call, a missed call or a newer call/missed replaces a shown card); no line for a card that never reached full opacity and no line after `ride_end` |
 | `tap` | companion | `cmdId` | one line per transport command the rider sends in an open ride and the outbound queue accepts; `cmdId` = the `commandId` byte of that `media_command` (decimal `0..255`); no line for a rejected queue entry, a blocked second tap, before `ride_session` or after `ride_end` |
 | `applied` | primary | `cmdId` | one line per media command really applied to the notification-bound `MediaController` and `ACK`ed OK in an open ride; `cmdId` = the same `commandId` byte; no line for an unknown, unbound, rejected, non-OK, access-missing or out-of-ride command |
+| `network` | companion | `state`, `transport` | one line per network state or preferred-transport change; `state` ∈ `unknown`, `off`, `up`, `no_upstream`, `dropped`; `transport` ∈ `bluetooth`, `wifi`, `none`; `bluetooth`/`wifi` only with `up`, every other state with `none`; outside an open ride `session=none` |
 
 `sinceStart` on the primary is `mono - mono(session_start)`; on the companion it
 is `mono - mono(when the id was adopted)`. It is informational; the cross-device
@@ -110,6 +111,19 @@ session is open and never carry `session=none`; nothing is written after
 command to the notification-bound controller (the same branch that answers an
 OK `ack`). Existing v1 events, their order, field layout, golden lines, the file
 ring and the export stay byte-identical; the new lines are additive.
+
+The `network` event is metadata only: its only tokens are the fixed `state` and
+`transport` above. SSID, address, operator, traffic counters, free text or any
+network content can never enter the line (E06-REQ-27, INV-6). The writer rejects
+any other token pair: `up` carries `bluetooth` or `wifi`, every other state
+carries `none`. One line is written for each change of the network state or the
+preferred transport, driven by platform network callbacks and never by a timer;
+the line is not ride-scoped and carries the open session id or `session=none`.
+The event extends v1 additively: existing lines, their order, the file ring and
+the export stay byte-identical, and the line adds no third metric. The network
+lines record which transport carried the companion during the G10/OKR-3 run;
+the JVM fixture proves the line and its tokens, while the real battery result
+exists only after the two-phone stand run (E06 s02).
 
 ## 3. Session lifecycle and measurement
 
@@ -179,6 +193,10 @@ ring and the export stay byte-identical; the new lines are additive.
 - A line outside an open ride (for example a link state before the ride or a
   bond/identity event) carries `session=none` and is not part of the ride
   merge.
+- The `network` event is device-level and not ride-scoped: every change of the
+  network state or preferred transport writes one line with the open session id,
+  or `session=none` outside a ride (E06-REQ-26..28). The initial `unknown`
+  before the first platform report is not a change and writes nothing.
 
 ### 3.1 Merge and OKR arithmetic
 
@@ -249,6 +267,14 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   weeks with local session journals (decision A-10). E05 now emits `tap`; the
   pilot and its real share still stay open until the four weeks have actually
   run. A fixture proves only the arithmetic.
+- **OKR-3 (companion screen-on time with tethering):** the G10 run (E06 s02)
+  discharges the companion from 100% with the ride layout open, the screen on
+  and Bluetooth tethering active, and compares the recorded shutdown time with
+  the Passable floor of 4 hours (Good 6, Excellent 8). The `network` lines of
+  that run show when tethering was up, so the network's share of the drain is
+  visible and kept with the evidence. JVM and emulator checks prove only the
+  line and the state machine, never the battery result; the two-phone stand run
+  and its record remain open HITL.
 
 The stand sample is the only source of the real bands: 20 rides and 20 cold
 starts on the two-phone stand, exported manually from both apps and merged with

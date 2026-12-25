@@ -52,6 +52,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!--
+      Наблюдение за сетью (E06-REQ-20, ADR-012): только установочное разрешение.
+      Runtime-диалога нет, INTERNET не объявляется — он принадлежит E03, как и
+      тайлы, HTTP и ключ стиля. Сеть приложения не поднимают: её включает райдер.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"

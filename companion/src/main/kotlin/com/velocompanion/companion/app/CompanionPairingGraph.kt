@@ -25,6 +25,8 @@ import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
 import com.velocompanion.companion.link.ScanThrottle
 import com.velocompanion.companion.link.SubscriptionRetry
+import com.velocompanion.companion.network.AndroidNetworkMonitor
+import com.velocompanion.companion.network.NetworkSnapshot
 import com.velocompanion.companion.onboarding.DiagnosticIdentity
 import com.velocompanion.companion.onboarding.requiredPermissions
 import com.velocompanion.companion.pairing.IdentityStep
@@ -110,6 +112,24 @@ class CompanionPairingGraph(context: Context) {
         wallClock = SystemWallClock,
     )
     private val companionJournal = CompanionJournal(journal, clock)
+
+    /**
+     * Network observation of the handlebar phone (E06-REQ-01..17).
+     *
+     * The probe is the process-wide seam E03 reads; this graph feeds it from
+     * platform callbacks and mirrors every state/preferred-transport change
+     * into the journal exactly once (E06-REQ-26). The listener is synchronous,
+     * so a fast Up → Off → Up pair is not collapsed by a StateFlow collector.
+     */
+    private val networkProbe = CompanionRideRuntime.network
+    private val networkMonitor = AndroidNetworkMonitor(appContext, networkProbe)
+    private val networkListener: (NetworkSnapshot) -> Unit = { snapshot ->
+        companionJournal.onNetwork(snapshot.state.wire, snapshot.transport.wire)
+    }
+
+    /** Network state, preferred transport and tile-access verdict (E06-REQ-13). */
+    val network: StateFlow<NetworkSnapshot>
+        get() = networkProbe.snapshot
 
     private val linkSlot = LinkSlot<BleCompanionTransport>()
     private val outbound = Channel<Frame>(capacity = OUTBOUND_CAPACITY)
@@ -243,6 +263,10 @@ class CompanionPairingGraph(context: Context) {
         if (started) return
         started = true
         CompanionRideRuntime.feed.attachJournal(companionJournal)
+        // E06: attach the journal listener before the monitor's first report so
+        // the first real state is journaled, then start the platform callbacks.
+        networkProbe.setListener(networkListener)
+        networkMonitor.start()
         // E05 s01: media commands leave through the same outbound channel and
         // identity gate as every other frame; the feed is the seam the ride
         // screen calls.
@@ -434,6 +458,8 @@ class CompanionPairingGraph(context: Context) {
     /** Close the link and the scope; the Activity calls this from `onDestroy`. */
     fun stop() {
         started = false
+        networkProbe.setListener(null)
+        networkMonitor.stop()
         CompanionRideRuntime.feed.attachJournal(null)
         CompanionRideRuntime.feed.mediaCommandSink = null
         CompanionRideRuntime.feed.onLinkDown()

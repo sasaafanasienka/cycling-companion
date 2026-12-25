@@ -75,6 +75,7 @@ import com.velocompanion.primary.pairing.PairingStep
 import com.velocompanion.primary.pairing.PairingStepStatus
 import com.velocompanion.primary.pairing.PairingStepView
 import com.velocompanion.primary.pairing.PairingSystemScreen
+import com.velocompanion.primary.pairing.TetheringGuidance
 import com.velocompanion.primary.pairing.identityDiagnosticsText
 import com.velocompanion.primary.pairing.nextConnectStep
 import com.velocompanion.primary.pairing.pairingScreen
@@ -183,6 +184,7 @@ class PrimaryActivity : ComponentActivity() {
                         state = demo?.state ?: pairingScreen(input),
                         notifications = notifications,
                         onOpenListenerSettings = ::openListenerSettings,
+                        onOpenTetheringSettings = ::openTetheringSettings,
                         onSelectFilter = graph::setNotificationFilter,
                         onAddFavourite = graph::addFavourite,
                         onRemoveFavourite = graph::removeFavourite,
@@ -315,6 +317,30 @@ class PrimaryActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The «Интернет для руля» card action (E06-REQ-30, 31).
+     *
+     * Only navigation: the system tethering screen if this ROM has it, otherwise
+     * the wireless settings screen. The action is a plain implicit intent with
+     * the platform's action string; if the ROM does not handle it, the launch
+     * reports `false` and the fallback is tried. The card changes no setting
+     * itself; a ROM without either screen leaves the card state and changes
+     * nothing.
+     */
+    private fun openTetheringSettings() {
+        TetheringGuidance.openSettings(::launchSystemScreen)
+    }
+
+    /** Try to open one system screen; an absent or guarded screen is a value, not a crash. */
+    private fun launchSystemScreen(action: String): Boolean = try {
+        startActivity(Intent(action))
+        true
+    } catch (missingScreen: android.content.ActivityNotFoundException) {
+        false
+    } catch (denied: SecurityException) {
+        false
+    }
+
     private companion object {
         /** Name of the debug scenario: `am start ... --es demo checking`. */
         const val EXTRA_DEMO: String = "demo"
@@ -326,6 +352,7 @@ private fun PairingScreen(
     state: PairingScreenState,
     notifications: NotificationsSectionState,
     onOpenListenerSettings: () -> Unit,
+    onOpenTetheringSettings: () -> Unit,
     onSelectFilter: (NotificationFilter) -> Unit,
     onAddFavourite: (String) -> Boolean,
     onRemoveFavourite: (String) -> Unit,
@@ -375,6 +402,7 @@ private fun PairingScreen(
                 )
                 state.buttons.forEach { button -> ActionButton(button, onAction) }
                 BatteryStep(state.batteryAction, onAction)
+                TetheringCard(onOpenSettings = onOpenTetheringSettings)
                 NotificationsSection(
                     state = notifications,
                     onOpenListenerSettings = onOpenListenerSettings,
@@ -595,6 +623,40 @@ private fun failureText(cause: LinkStartFailure): String = when (cause) {
  * battery screen, while the app never changes optimisation settings itself and
  * never declares the restricted battery permission (E01-INV-4).
  */
+/**
+ * The «Интернет для руля» card (E06-REQ-29..32, ADR-012).
+ *
+ * A title, an explanation of Bluetooth tethering on the primary and one
+ * outlined navigation button — the same shape as the battery step, so it is not
+ * a second control panel and never a dialog (INV-5).
+ */
+@Composable
+private fun TetheringCard(onOpenSettings: () -> Unit) {
+    val colors = LocalVeloColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(VeloDimens.SPACING_1_DP.dp)) {
+        Text(
+            text = TetheringGuidance.TITLE,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Text(
+            text = TetheringGuidance.TEXT,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+        )
+        OutlinedButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = VeloDimens.ACTION_DP.dp),
+            border = BorderStroke(VeloDimens.CARD_BORDER_DP.dp, colors.hairline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
+        ) {
+            Text(text = TetheringGuidance.ACTION_LABEL)
+        }
+    }
+}
+
 @Composable
 private fun BatteryStep(action: PairingAction, onAction: (PairingAction) -> Unit) {
     val colors = LocalVeloColors.current

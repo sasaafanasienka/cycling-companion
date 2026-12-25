@@ -4,6 +4,7 @@ import com.velocompanion.companion.journal.CompanionJournal
 import com.velocompanion.companion.media.MediaMetadata
 import com.velocompanion.companion.media.MediaPlayback
 import com.velocompanion.companion.media.MediaSignal
+import com.velocompanion.companion.network.NetworkProbe
 import com.velocompanion.companion.notifications.NotificationResidentReader
 import com.velocompanion.companion.notifications.NotificationSignal
 import com.velocompanion.companion.notifications.toSignal
@@ -369,4 +370,15 @@ class CompanionRideFeed : RideFrameSource {
  */
 object CompanionRideRuntime {
     val feed: CompanionRideFeed = CompanionRideFeed()
+
+    /**
+     * The one network observation of the process (E06-REQ-13, ADR-012).
+     *
+     * `CompanionPairingGraph` feeds it from platform callbacks; E03 reads
+     * `network.snapshot` for the tile loader, last frame and no-map verdict.
+     * E06 itself draws no map: it only publishes the state and the tile-access
+     * verdict. It lives here, beside [feed], because the map feature consumes
+     * the same process runtime as the ride screen.
+     */
+    val network: NetworkProbe = NetworkProbe()
 }

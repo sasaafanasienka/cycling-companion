@@ -228,6 +228,33 @@ class CompanionJournal(
         )
     }
 
+    /**
+     * One network state/preferred-transport change (E06-REQ-26..28, OKR-3).
+     *
+     * Device-level fact: inside an open ride the line carries that session id,
+     * outside it `session=none`, like the link lines. Only the fixed state and
+     * transport tokens are accepted (the pair is validated); the line carries
+     * exactly those two metrics and no SSID, address or free text. The probe
+     * calls this once per state/transport change, never on a timer.
+     */
+    @Synchronized
+    fun onNetwork(
+        state: String,
+        transport: String,
+        monoMillis: Long = clock.nowMillis(),
+    ) {
+        if (!NetworkJournalTokens.validPair(state, transport) || monoMillis < 0L) return
+        journal.record(
+            session = currentSessionId,
+            event = JournalEvent.NETWORK,
+            metrics = listOf(
+                JournalMetric("state", state),
+                JournalMetric("transport", transport),
+            ),
+            monoMillis = monoMillis,
+        )
+    }
+
     /** A link-state transition; ride-scoped when a journal session is open. */
     @Synchronized
     fun onLinkState(state: String, reason: String? = null, monoMillis: Long = clock.nowMillis()) {

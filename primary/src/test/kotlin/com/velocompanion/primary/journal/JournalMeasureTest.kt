@@ -31,6 +31,52 @@ class JournalMeasureTest {
     private fun lineText(lines: List<String>): String = lines.joinToString("\n") + "\n"
 
     @Test
+    fun `network lines are additive and are parsed by the shared format`() {
+        val session = 0x8f14e45fceea167aUL
+        val primary = lineText(
+            listOf(
+                primaryLine(1000, session, JournalEvent.SESSION_START),
+                primaryLine(5000, session, JournalEvent.RIDE_END, listOf(JournalMetric("sinceStart", "4000"))),
+            ),
+        )
+        val networkOutside = companionLine(
+            50,
+            null,
+            JournalEvent.NETWORK,
+            listOf(JournalMetric("state", "off"), JournalMetric("transport", "none")),
+        )
+        val networkInRide = companionLine(
+            300,
+            session,
+            JournalEvent.NETWORK,
+            listOf(JournalMetric("state", "up"), JournalMetric("transport", "bluetooth")),
+        )
+        val companion = lineText(
+            listOf(
+                companionLine(
+                    100,
+                    session,
+                    JournalEvent.TIME_SYNC,
+                    listOf(JournalMetric("offset", "500"), JournalMetric("rtt", "20")),
+                ),
+                networkInRide,
+                companionLine(400, session, JournalEvent.FIRST_FRAME, listOf(JournalMetric("sinceStart", "300"))),
+                networkOutside,
+            ),
+        )
+        val measured = JournalMeasure.measure(primary, companion)
+
+        assertEquals(0, measured.merged.malformedLineCount)
+        assertTrue(measured.merged.linkLines.any { it.event == "network" && it.metric("state") == "off" })
+        val ride = assertNotNull(measured.merged.sessions[JournalFormat.hex16(session)])
+        assertEquals(
+            listOf("time_sync", "network", "first_frame", "session_start", "ride_end"),
+            ride.events.map { it.event },
+        )
+        assertEquals(20L, measured.merged.offsets[JournalFormat.hex16(session)]?.rttMillis)
+    }
+
+    @Test
     fun `merge groups by session converts companion time with lowest rtt offset and skips none`() {
         val session = 0x8f14e45fceea167aUL
         val primary = lineText(
