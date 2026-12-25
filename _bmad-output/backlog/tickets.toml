@@ -11,3 +11,48 @@ after = []
 hitl = true
 risk = "medium"
 refine = true
+
+[[entry]]
+id = 2
+type = "bug"
+title = "Bluetooth tethering fails with the app's LE-first pairing"
+description = "On the verified MIUI pair (Xiaomi 2203129G Android 14 + Redmi 2201117TG Android 13) the app's standard LE-first pairing leaves a BR/EDR bond on which PANU fails, so Bluetooth tethering never comes up; a classic system Bluetooth pair gives a working bond. The fix must verify the clean-slate scenario, decide whether to change E01's pairing flow or rely on rider instructions, and give the rider the classic-pair, companion toggle, Wi-Fi and airplane-mode recovery steps."
+verify = "On the two real phones a person runs the clean-slate scenario (classic system pair, cleared app records, onboarding); the companion reports up · bluetooth with tethering on and Wi-Fi off, and the chosen flow or rider instructions cover classic pairing, «Доступ да інтэрнэту», Wi-Fi off and manual recovery after airplane mode, with the evidence recorded."
+covers = []
+invariants = ["INV-1", "INV-5", "INV-9", "INV-12", "INV-20"]
+context = ["AGENTS.md", "README.md", "_bmad-output/arch-velocompanion/adr/ADR-006-link-encryption-and-pin-bound-pairing.md", "_bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s04-system-pairing.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s05-auto-connect.md", "_bmad-output/initiative-velocompanion/tickets/epic-e01-link-and-session/tickets/story-e01-s06-onboarding.md", "_bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s01-network-tethering-and-guidance.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand-plan.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-classic-pair/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-stand-run/summary.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#map-band-and-tone"]
+after = []
+hitl = true
+risk = "high"
+notes = ["Request: 2026-12-25 — owner follow-up after closing E06: classic BR/EDR pairing is required for PANU on the verified MIUI pair; the app's LE-first flow leaves a BR/EDR bond on which PANU fails. Verify the clean-slate scenario (classic system pairing → cleared app records → onboarding), decide/implement whether E01's pairing flow changes or rider instructions are enough, and write the rider instructions (classic pairing, companion «Доступ да інтэрнэту», Wi-Fi off at the companion for the Bluetooth path, manual recovery after airplane mode). Do not reopen E01 or change ADR-012.", "Evidence: evidence/2026-12-25-classic-pair/summary.md; evidence/2026-12-25-stand-run/summary.md."]
+refine = true
+
+[[entry]]
+id = 3
+type = "spike"
+title = "Does PANU tethering come up on API 26–29 vendor-ROM companions?"
+description = "No API 26–29 vendor-ROM device was on the 2026-12-25 stand, so E06 could not answer whether PANU comes up on old vendor ROMs without non-public APIs. The answer decides whether old phones can be supported as a companion for the map path or must show an explicit no-map state; E03 and any old-device support claim wait on it."
+verify = "An API 26–29 vendor-ROM companion and a modern primary run PANU with system Bluetooth tethering; the ticket records whether a validated Bluetooth network appears, the companion network state and journal, the support consequence and the owner sign-off without non-public APIs."
+covers = []
+context = ["AGENTS.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md", "_bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "_bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand-plan.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-e06-s02/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-stand-run/summary.md"]
+after = []
+hitl = true
+risk = "medium"
+notes = ["Request: 2026-12-25 — the owner accepted F-2 as an open limitation for closing E06 and asked for the stand question to be answered separately; no API 26–29 device was attached on 2026-12-25.", "Open question: does PANU come up on API 26–29 vendor ROMs without non-public APIs?", "Risk proposed medium: a wrong answer would claim support for old phones without stand evidence and changes E03's no-map behavior for them.", "Boundary: the spike records the answer; it does not add non-public APIs or PANU workarounds."]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "G10: full companion discharge with tethering and the map"
+description = "A person discharges the companion from 100% with the screen on, the ride layout with the E03 map, and Bluetooth tethering active, then records the shutdown time against the OKR-3 Passable floor of 4 hours. The run keeps the network journal lines so the tethering share of the drain stays visible; JVM and the emulator do not close OKR-3."
+verify = "On the two-phone stand the companion runs from 100% to shutdown in the ride layout with the map and active Bluetooth tethering; the shutdown time is recorded and compared with 4 hours, the network journal lines are exported, and the result is recorded with the plan."
+covers = []
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-5", "INV-7", "INV-16"]
+context = ["AGENTS.md", "docs/journal-format-v1.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md", "_bmad-output/arch-velocompanion/adr/ADR-013-map-tiles-over-own-http.md", "_bmad-output/initiative-velocompanion/stand-checks.md", "_bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s01-network-tethering-and-guidance.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand-plan.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-classic-pair/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-stand-run/summary.md", "_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-e06-s02/summary.md"]
+after = []
+hitl = true
+risk = "medium"
+notes = ["Request: 2026-12-25 — the owner accepted G10/OKR-3 as an open limitation for closing E06; the full discharge moves to E03/the stand with the map, and OKR-3 is not claimed achieved.", "Waits for E03 (map) and a working tethering run; this backlog ticket moves into E03 when E03 is sliced.", "Risk proposed medium: a missing or wrong run leaves OKR-3 unmeasured or falsely claimed; the map and tethering change the drain.", "Evidence so far: evidence/2026-12-25-classic-pair/summary.md; evidence/2026-12-25-stand-run/summary.md; no full discharge was run."]
+refine = true
