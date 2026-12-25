@@ -3,7 +3,7 @@ title: 'Companion detects tethering and guides the rider'
 type: feature
 ticket: '1'
 created: '2026-12-25'
-status: in-review
+status: done
 baseline_revision: 'b04fec81e5443e6c89d0b6e986e8dfe917ce64c2'
 route: full
 route_source: auto
@@ -120,6 +120,7 @@ context:
 - Primary guidance: `TetheringGuidance` in `PrimaryPairingScreen.kt` holds the «Интернет для руля» copy and action names; `PrimaryActivity.kt` renders the card in the existing onboarding screen and `openTetheringSettings()` calls `TetheringGuidance.openSettings(::launchSystemScreen)`, which tries `android.settings.TETHER_SETTINGS`, then `android.settings.WIRELESS_SETTINGS` if the first launch fails. `ACTION_TETHER_SETTINGS` is a hidden/platform-constant action (not a public `Settings` field), so the literal action string is used in a public implicit `Intent`; no reflection and no non-public API call. The emulator opened `com.android.settings/.Settings$TetherSettingsActivity`; the fallback is covered by the JVM `TetheringGuidanceTest`.
 - Scope note: E06's transports are Bluetooth tethering and the rider's Wi-Fi reserve. The API-37 AVD's default network was cellular; with only that network the probe reported `off/none` (not an E06 path), and after connecting `AndroidWifi` it reported `up/wifi`. This is documented in the evidence; cellular use for tiles, if ever desired, is an E03/product decision outside this story.
 - Emulator evidence (see the evidence folder's `summary.md`): Pixel_9 AVD, Android 17 (API 37), port `emulator-5556`, no physical phone used. Companion diagnostics showed `up · wifi`, `dropped · none` in airplane mode, and recovery via `no_upstream · none` → `up · wifi`; the pulled journal had one `network` line per change with only the two tokens; the ride screen showed «Нет карты» / «Тетеринг на основном телефоне» with no tethering action; the primary card opened the system tethering screen and `wifi_on`, `bluetooth_on`, `airplane_mode_on` were unchanged before/after. This is an emulator check, not G8/G10/F-2.
+- Decision: 2026-12-25 — 6.1 закрыта как `done` в составе закрытия E06 по решению владельца: сетевой слой и инструкции приняты. Условия G8, открытые ограничения F-2/G10-OKR-3, UX Q-5 и follow-up-тикеты 2–4 записаны в эпике и плане 6.2; релиз отложен до E03, версия остаётся 0.7.1 / 20.
 
 ## Plan Change Log
 
