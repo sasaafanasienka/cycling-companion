@@ -1,9 +1,9 @@
 ---
-id: 3
+id: 6
 type: spike
 title: "Does PANU tethering come up on API 26–29 vendor-ROM companions?"
-parent: backlog
-context: [AGENTS.md, _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md, _bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md, _bmad-output/prd-velocompanion/prd-velocompanion.md, _bmad-output/initiative-velocompanion/stand-checks.md, _bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand-plan.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-e06-s02/summary.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-stand-run/summary.md]
+parent: epic-e03-map-and-position
+context: [AGENTS.md, _bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md, _bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md, _bmad-output/prd-velocompanion/prd-velocompanion.md, _bmad-output/initiative-velocompanion/stand-checks.md, _bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md, _bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/tickets/story-e03-s01-map-band-renderer-and-network.md, _bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/tickets/story-e03-s04-evidence-g8-g9-and-as6.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand-plan.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-e06-s02/summary.md, _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-stand-run/summary.md]
 after: []
 refined: true
 hitl: true
@@ -38,7 +38,7 @@ E06 could not answer whether PANU comes up on old vendor ROMs without non-public
 
 ## References
 
-- parent — none; standalone ticket in `_bmad-output/backlog/tickets.toml`, entry 3
+- parent — _bmad-output/initiative-velocompanion/tickets/epic-e03-map-and-position/epic-e03-map-and-position.md
 - decision — _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md, section Notes (2026-12-25: F-2 accepted as an open limitation for closing E06)
 - question — _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/story-e06-s02-evidence-g8-f2-and-okr3-stand.md, Requirements E06-REQ-42..43
 - evidence — _bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/tickets/evidence/2026-12-25-e06-s02/summary.md, section «Open HITL — not executed and not claimed»
@@ -54,6 +54,7 @@ E06 could not answer whether PANU comes up on old vendor ROMs without non-public
 
 - Request: 2026-12-25 — the owner accepted F-2 as an open limitation for closing E06 and asked for the stand question to be answered separately; no API 26–29 device was attached on 2026-12-25.
 - Decision: 2026-12-25 — F-2 is an accepted open limitation for E06 and a separate follow-up; E06 did not close it by code or assumption, and old devices are not claimed as supported.
+- Decision: 2026-12-25 — backlog spike 3 moved into E03 as S6; the answer gates the old-device support claim. E03's no-map state still applies to every companion without a validated network, whatever the answer.
 - Open question: does PANU come up on API 26–29 vendor ROMs without non-public APIs?
 - Risk proposed medium: a wrong answer would claim support for old phones without stand evidence and changes E03's no-map behavior for them.
 - Boundary: the spike records the answer; it does not add non-public APIs or PANU workarounds. If the answer is no, E03 shows the explicit no-map state for those phones.
