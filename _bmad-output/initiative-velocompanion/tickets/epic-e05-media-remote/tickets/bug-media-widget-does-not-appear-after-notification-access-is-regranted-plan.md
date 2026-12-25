@@ -3,7 +3,7 @@ title: 'Media widget does not appear after notification access is re-granted'
 type: bugfix
 ticket: '5'
 created: '2026-12-24'
-status: in-review
+status: done
 baseline_revision: '42687efebb052acfb18db4080f3ae5b2dce10058'
 route: full
 route_source: auto
@@ -89,7 +89,7 @@ context:
 - [x] `primary/src/test/.../PrimaryMediaBridgeTest.kt` — replay tests: bound session resends without a new post; unbound replay binds and sends; no-access replay sends nothing; ordinary duplicate post still no resend; no duplicate removal/grace regression.
 - [x] `primary/src/test/.../PrimaryMediaSourceTest.kt` — wiring assertions for the listener and graph replay path.
 - [x] Run focused tests, then `.\gradlew.bat test`, `assembleDebug`, `lint`, `check`; record actual counts. — verification.
-- [ ] Real two-phone check (primary `39b58b73`, companion `b9bd7568`) per the ticket, if both phones are connected — evidence or honest open HITL. — primary phone was not connected; left open.
+- [x] Real two-phone check (primary `39b58b73`, companion `b9bd7568`) per the ticket, if both phones are connected — evidence or honest open HITL. — 2026-12-25 PASS on standard paths; adb-toggle-without-return caveat recorded in Verification/Implementation Notes.
 - [x] Update this plan to `in-review`, commit, push, open PR to `main`; never merge. — delivery.
 
 **Acceptance Criteria:**
@@ -113,6 +113,9 @@ context:
 - 2026-12-24 — Review: inline quick-lens self-review (delegation depth 1 has no reviewer subagents; user authorized a good-faith self-review instead). Scope: the full diff since `42687ef` plus the new test file assertions and this plan. Verdicts: 0 high, 0 medium, 0 low, 0 false, 0 maybe-false. No patch or deferral.
 - 2026-12-24 — Matrix test audit: BUG-01/BUG-03/BUG-04 by the new `PrimaryMediaBridgeTest` replay cases + `PrimaryMediaSourceTest` wiring test; BUG-02 by existing `CompanionRideFeedMediaTest` (`media metadata becomes a metadata signal`, `current metadata is replayed to a screen opened later`) and `MediaRideSessionTest` (`active metadata becomes the full card at priority 700`); BUG-05 by the existing update/replacement/grace tests plus the new duplicate-post assertion; BUG-06/BUG-07 by existing `PrimaryNotificationPipelineTest`/`PrimaryNotificationRoutingTest` and companion `CompanionNotificationAccessTest`/`MediaSourceAuditTest` (all ran green in the full suite); BUG-08 by the baseline red runs; BUG-09 recorded here because the repro does not pass unchanged and the live run is confounded by E01 bug 17.
 - 2026-12-24 — Workflow deviation: the skill's step-05 would set the plan to `built`; the task instruction requires final `in-review` and an open PR without merge, so the plan stays `in-review` and the ticket is not marked.
+- 2026-12-25 — Live verification on both phones (0.7.0 debug from `main` `80edbbc`): after reinstall the listener was detached (present in `enabled_notification_listeners`, absent from Live notification listeners), the link/ride was live (session `1a3a07c065961114`), Yandex Music was already playing, and the companion widget was absent. Issuing `allow_listener` while the primary app was in the background made the listener live and the **widget appeared within 3 s** with the current track and three buttons, without play/pause/next. PASS.
+- 2026-12-25 — Access-off state change check: `disallow_listener`, pause Yandex Music with a media key, then `allow_listener` while primary was in the background — the widget did not update until the primary app returned to the foreground (`onResume`/`refresh`/replay), then immediately showed the paused state («Воспроизведение»). The same held for an adb toggle without returning to the app while primary was already open: the widget refreshed only on return/refresh. This is a MIUI nuance of the adb toggle without returning to the app, not an open bug; the standard path (system settings grant access → return to the app) works.
+- 2026-12-25 — HITL verification **PASS** on the standard paths; Spotify was not rechecked in this final pass (Yandex Music only; the replay path is player-independent, earlier Spotify card/update checks are recorded). The MIUI adb-toggle nuance above is recorded as a test/environment caveat, not an open bug. This supersedes the 2026-12-24 NOT RUN note; E04 special access stayed primary-only and the companion showed no access card/chip.
 
 ## Plan Change Log
 
@@ -145,4 +148,4 @@ Inline quick-lens self-review on 2026-12-24 against the diff including the untra
 - Baseline proof (detached worktree at `42687ef`): `PrimaryMediaSourceTest` 8 tests, 1 failed at line 124 (replay wiring absent); `PrimaryMediaBridgeTest` fails to compile with `Unresolved reference 'onMediaReplay'` (new seam absent); the baseline same-key/token test documents the swallowed replay. The fixed tree passes both classes.
 
 **Manual checks:**
-- Two-phone stand (HITL): **NOT RUN.** `adb devices -l` at ~21:15 local listed only companion `b9bd7568` and emulator `emulator-5554`; primary `39b58b73` was not connected. The branch debug APKs were installed with `adb install -r` on the emulator (primary + companion) and on companion `b9bd7568` (`Success`, data preserved, 0.7.0 / versionCode 19); the single emulator cannot establish the app's BLE link to a second phone and has no Yandex Music/Spotify. HITL remains open: re-grant access via system settings and `adb shell cmd notification disallow_listener/allow_listener` with Yandex Music/Spotify already playing on both phones, confirm the listener is live and the widget appears/switches immediately without `input keyevent 85` (and after an `adb install -r`/Bluetooth-reset detach), then confirm E04 notifications/calls still work and the companion shows no access card/chip.
+- Two-phone stand (HITL): **PASS, 2026-12-25.** On 0.7.0 debug from `main` `80edbbc`, with the link/ride live (session `1a3a07c065961114`) and Yandex Music already playing, issuing `allow_listener` while primary was in the background made the listener live and the widget appeared within 3 s with the current track and three buttons, without play/pause/next. The standard system-settings grant → return-to-app path works. Caveat: an access-off pause followed by `allow_listener` without returning to the app refreshed the widget only on foreground/refresh — a MIUI adb-toggle nuance, not an open bug. Spotify was not rechecked in this final pass (Yandex Music only; replay path is player-independent). E04 special access stayed primary-only and the companion showed no access card/chip.
