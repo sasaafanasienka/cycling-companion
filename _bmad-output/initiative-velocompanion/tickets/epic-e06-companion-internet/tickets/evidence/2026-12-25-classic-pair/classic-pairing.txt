@@ -1,0 +1,54 @@
+E06 classic Bluetooth pairing run — 2026-12-25 (~13:58–14:02 +03)
+
+Starting point: the LE-first pairing made through the app's onboarding left
+the app pair live but PANU failing (BNEP 0x3 / primary `SECURITY_COMPLETE_NEG`,
+see `evidence/2026-12-25-stand-run/`). The app pair records existed on both
+phones (`velocompanion.pairing.xml`, 409 bytes each); they were backed up
+outside the repository before this run.
+
+Steps:
+1. Removed only the OS Bluetooth bonds between the phones:
+   - companion: Settings > Bluetooth > Xiaomi 12 Lite > «Разлучыць»; no
+     Xiaomi 12 Lite entry remained in the companion's bonded devices.
+   - primary: Settings > Bluetooth > Redmi Note 11 > «Отключить»; no
+     Redmi Note 11 entry remained in the primary's bonded devices.
+   The app pairing records were left in place.
+2. Made the primary discoverable:
+   `am start -a android.bluetooth.adapter.action.REQUEST_DISCOVERABLE
+   --ei android.bluetooth.adapter.extra.DISCOVERABLE_DURATION 180` on the
+   primary. The MIUI permission dialog for «Оболочка» was allowed;
+   `dumpsys bluetooth_manager` reported `ScanMode:
+   SCAN_MODE_CONNECTABLE_DISCOVERABLE`.
+3. On the companion: Settings > Bluetooth > search («Шукаць прылады»);
+   «Xiaomi 12 Lite» appeared in available devices. Tapping it opened the
+   system pairing flow:
+   - primary: system dialog «Добавить устройство "Redmi Note 11"?» with a
+     6-digit Bluetooth code and buttons «Заблокировать / Отмена / Добавить»;
+     the operator tapped «Добавить»;
+   - companion: `BluetoothPairingDialog` was shown/processed by the system
+     while the settings screen showed «Идёт сопряжение…».
+4. Classic pairing completed. Immediately afterwards the bonds were:
+   - primary:   50:DA:..:27:E9 [BR/EDR] Redmi Note 11
+   - companion: E4:84:..:A6:35 [BR/EDR] Xiaomi 12 Lite
+   Only the classic BR/EDR addresses were present; there was no separate
+   LE-address bond.
+5. The app pairing records were kept. Both apps were force-stopped and
+   started again to reset their in-memory link state. They auto-connected
+   using the existing records and the classic bond; the companion reported
+   `bond: есть` and `подписка на кадры: есть`. No «Забыть пару» was needed
+   in this run.
+6. Primary Bluetooth tethering was turned on (`mTetherOn: true`) and the
+   companion's device details toggle «Доступ да інтэрнэту» was tapped. PANU
+   connected successfully: companion `PanService` state 2, primary
+   `mPanDevices` contained the companion. With the companion Wi-Fi off the
+   OS default network became Bluetooth Tethering (validated); the app
+   switched to `up · bluetooth`.
+7. Final bonds after the app link was up are in `bonds.txt` (primary keeps
+   the BR/EDR entry; the companion entry type is shown as DUAL). No app
+   pairing record was cleared in this run.
+
+The app's standard pairing flow pairs over LE and also left a BR/EDR bond
+(consistent with cross-transport key derivation); that BR/EDR bond
+consistently failed PANU. Classic pairing first gives a working BR/EDR bond
+for PANU. This was the purpose of the experiment and the result the product
+needs to decide on (see `summary.md`).
