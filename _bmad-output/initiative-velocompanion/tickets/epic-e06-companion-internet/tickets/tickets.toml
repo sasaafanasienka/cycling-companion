@@ -1,0 +1,33 @@
+# E06 — Companion internet, stories in build order (ids 1..2). One kind of table only: [[entry]].
+# Status never lives here: it goes to the ticket's plan.
+# Covers are explicit: every E06-REQ-* id is listed, never a range or a block.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Companion detects tethering and guides the rider"
+description = "The companion detects the network the primary provides, prefers Bluetooth tethering over Wi-Fi, publishes explicit states Unknown/Off/Up/NoUpstream/Dropped and the tile-access verdict, and the primary shows an internet-for-the-handlebars card that opens the system tethering screen. No app raises a hotspot or calls a non-public tethering API, and the companion keeps the read-only tethering hint in its no-map state."
+verify = "both (jvm + emulator): JVM tests the network state machine and preference on fake NetworkCapabilities, the tile-access verdict, the diagnostics and additive network journal line, and both guidance actions; the emulator shows the companion diagnostics network line, the no-map tethering hint and the primary card opening the system tethering screen."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-03", "E06-REQ-04", "E06-REQ-05", "E06-REQ-06", "E06-REQ-07", "E06-REQ-08", "E06-REQ-09", "E06-REQ-10", "E06-REQ-11", "E06-REQ-12", "E06-REQ-13", "E06-REQ-14", "E06-REQ-15", "E06-REQ-16", "E06-REQ-17", "E06-REQ-18", "E06-REQ-19", "E06-REQ-20", "E06-REQ-21", "E06-REQ-22", "E06-REQ-23", "E06-REQ-24", "E06-REQ-25", "E06-REQ-26", "E06-REQ-27", "E06-REQ-28", "E06-REQ-29", "E06-REQ-30", "E06-REQ-31", "E06-REQ-32", "E06-REQ-33", "E06-REQ-34", "E06-REQ-35"]
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-5", "INV-6", "INV-7", "INV-9", "INV-16"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-011-api-floor-and-guarded-paths.md", "_bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md", "_bmad-output/arch-velocompanion/adr/ADR-013-map-tiles-over-own-http.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "protocol/SCHEMA-v2.md", "docs/journal-format-v1.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/DESIGN.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#map-band-and-tone", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#state-patterns", "AGENTS.md", "companion/src/main/AndroidManifest.xml", "companion/src/main/kotlin/com/velocompanion/companion/platform/PlatformContract.kt", "companion/src/main/kotlin/com/velocompanion/companion/platform/AndroidPlatform.kt", "companion/src/main/kotlin/com/velocompanion/companion/onboarding/CompanionOnboarding.kt", "companion/src/main/kotlin/com/velocompanion/companion/ui/CompanionActivity.kt", "companion/src/main/kotlin/com/velocompanion/companion/ride/MapBandRule.kt", "companion/src/main/kotlin/com/velocompanion/companion/ride/RideUiState.kt", "companion/src/main/kotlin/com/velocompanion/companion/journal/JournalFormat.kt", "companion/src/main/res/values/strings.xml", "primary/src/main/kotlin/com/velocompanion/primary/pairing/PrimaryPairingScreen.kt", "primary/src/main/kotlin/com/velocompanion/primary/ui/PrimaryActivity.kt", "primary/src/main/res/values/strings.xml"]
+after = ["epic-e01-link-and-session"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Evidence: G8, F-2 and the OKR-3 battery run"
+description = "A person runs the G8 network check and the G10 battery run on two real phones with Bluetooth tethering enabled, records the companion's Up/Off/Dropped states, the absence of SoftAp and non-public APIs, and compares the full discharge time with the OKR-3 floor of four hours. The stand also answers F-2 about PANU on API 26–29 vendor ROMs; G8, G10, OKR-3 and F-2 stay open until recorded."
+verify = "device (HITL): on two real phones the rider enables Bluetooth tethering on the primary and the companion diagnostics/journal shows Up with Bluetooth preferred; airplane mode shows Off or Dropped; dumpsys wifi shows no application SoftAp; grep finds no BluetoothPan/TetheringManager/BluetoothProfile.PAN/getDeclaredMethod; the card opens tethering settings and the companion hint is visible; G10 records the full discharge time against 4 hours with the network journal lines; F-2 is answered on API 26–29 vendor ROMs and all results are recorded with the plan."
+covers = ["E06-REQ-36", "E06-REQ-37", "E06-REQ-38", "E06-REQ-39", "E06-REQ-40", "E06-REQ-41", "E06-REQ-42", "E06-REQ-43", "E06-REQ-44", "E06-REQ-45", "E06-REQ-46", "E06-REQ-47", "E06-REQ-48"]
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-5", "INV-7", "INV-16"]
+context = ["_bmad-output/initiative-velocompanion/tickets/epic-e06-companion-internet/epic-e06-companion-internet.md", "_bmad-output/prd-velocompanion/prd-velocompanion.md", "_bmad-output/arch-velocompanion/arch-velocompanion.md", "_bmad-output/arch-velocompanion/adr/ADR-010-energy-and-foreground-services.md", "_bmad-output/arch-velocompanion/adr/ADR-012-tethering-is-os-owned.md", "_bmad-output/arch-velocompanion/adr/ADR-013-map-tiles-over-own-http.md", "_bmad-output/arch-velocompanion/adr/ADR-014-di-state-and-test-seams.md", "_bmad-output/arch-velocompanion/adr/ADR-015-ride-session-id-and-journal-key.md", "protocol/SCHEMA-v2.md", "docs/journal-format-v1.md", "_bmad-output/initiative-velocompanion/ux-system-companion-screen/EXPERIENCE.md#map-band-and-tone", "_bmad-output/initiative-velocompanion/stand-checks.md", "AGENTS.md", "companion/src/main/AndroidManifest.xml", "companion/src/main/kotlin/com/velocompanion/companion/platform/AndroidPlatform.kt", "companion/src/main/kotlin/com/velocompanion/companion/onboarding/CompanionOnboarding.kt", "primary/src/main/kotlin/com/velocompanion/primary/pairing/PrimaryPairingScreen.kt", "primary/src/main/kotlin/com/velocompanion/primary/ui/PrimaryActivity.kt"]
+after = [1]
+hitl = true
+risk = "high"
+refine = true
