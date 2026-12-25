@@ -3,7 +3,7 @@ title: 'Card collapses to the strip and yields the stage'
 type: feature
 ticket: '2'
 created: '2026-12-18'
-status: in-review
+status: done
 baseline_revision: '3d80f066e63f7c89f84c94209711719a22541542'
 route: full
 route_source: auto
