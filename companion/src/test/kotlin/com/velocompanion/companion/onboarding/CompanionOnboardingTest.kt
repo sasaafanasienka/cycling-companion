@@ -4,6 +4,10 @@ import com.velocompanion.companion.ble.LinkLossReason
 import com.velocompanion.companion.ble.LinkState
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
+import com.velocompanion.companion.network.NetworkObservation
+import com.velocompanion.companion.network.NetworkSnapshot
+import com.velocompanion.companion.network.NetworkState
+import com.velocompanion.companion.network.NetworkTransport
 import com.velocompanion.companion.pairing.CompanionPairingState
 import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingLimits
@@ -560,6 +564,33 @@ class CompanionOnboardingTest {
         )
     }
 
+    @Test
+    fun `the diagnostics row shows the network state and preferred transport`() {
+        val ready = ready(
+            network = NetworkSnapshot(
+                state = NetworkState.UP,
+                transport = NetworkTransport.BLUETOOTH,
+            ),
+        )
+
+        assertEquals(NetworkState.UP, ready.diagnostics.network.state)
+        assertEquals(NetworkTransport.BLUETOOTH, ready.diagnostics.network.transport)
+        assertEquals(
+            "состояние: up · транспорт: bluetooth",
+            networkDiagnosticsText(ready.diagnostics.network),
+        )
+
+        val unavailable = NetworkSnapshot(
+            state = NetworkState.UNKNOWN,
+            transport = NetworkTransport.NONE,
+            observation = NetworkObservation.Unavailable("система не дала наблюдать за сетью"),
+        )
+        assertEquals(
+            "состояние: unknown · транспорт: none · наблюдение недоступно: система не дала наблюдать за сетью",
+            networkDiagnosticsText(unavailable),
+        )
+    }
+
     private fun step(
         state: CompanionOnboardingState.Ready,
         step: CompanionStep,
@@ -580,6 +611,7 @@ class CompanionOnboardingTest {
         identitySeconds: Long? = null,
         identity: DiagnosticIdentity = DiagnosticIdentity(),
         events: List<String> = emptyList(),
+        network: NetworkSnapshot = NetworkSnapshot(),
     ): CompanionOnboardingState.Ready = assertIs(
         companionOnboarding(
             input(
@@ -597,6 +629,7 @@ class CompanionOnboardingTest {
                 identitySeconds = identitySeconds,
                 identity = identity,
                 events = events,
+                network = network,
             ),
         ),
     )
@@ -616,6 +649,7 @@ class CompanionOnboardingTest {
         identitySeconds: Long? = null,
         identity: DiagnosticIdentity = DiagnosticIdentity(),
         events: List<String> = emptyList(),
+        network: NetworkSnapshot = NetworkSnapshot(),
     ) = CompanionOnboardingInput(
         capabilities = capabilities,
         missingPermissions = missing,
@@ -631,6 +665,7 @@ class CompanionOnboardingTest {
         identitySeconds = identitySeconds,
         identity = identity,
         events = events,
+        network = network,
     )
 
     private fun refusal(cause: LinkStartFailure, code: Int? = null): LinkStartResult.Refused =

@@ -69,6 +69,7 @@ import com.velocompanion.companion.onboarding.SystemScreen
 import com.velocompanion.companion.onboarding.autoConnectDiagnosticsText
 import com.velocompanion.companion.onboarding.companionOnboarding
 import com.velocompanion.companion.onboarding.identityDiagnosticsText
+import com.velocompanion.companion.onboarding.networkDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
@@ -142,6 +143,7 @@ class CompanionActivity : ComponentActivity() {
                     val refusal by graph.linkRefusal.collectAsState()
                     val linkStage by graph.linkStage.collectAsState()
                     val autoConnect by graph.autoConnect.collectAsState()
+                    val network by graph.network.collectAsState()
                     // The seconds of the search and the 30 s timeout are values,
                     // so the clock ticks here rather than inside the model.
                     var nowMillis by remember { mutableLongStateOf(graph.nowMillis()) }
@@ -171,6 +173,7 @@ class CompanionActivity : ComponentActivity() {
                             identity = graph.identityDiagnostics(),
                             events = graph.linkEvents(),
                             autoConnect = autoConnect,
+                            network = network,
                         ),
                     )
                     OnboardingScreen(
@@ -289,6 +292,7 @@ class CompanionActivity : ComponentActivity() {
         identity = graph.identityDiagnostics(),
         events = graph.linkEvents(),
         autoConnect = graph.autoConnect.value,
+        network = graph.network.value,
     )
 
     private fun openSystemScreen(screen: SystemScreen) {
@@ -474,6 +478,10 @@ private fun DiagnosticsBlock(
             DiagnosticRow(stringResource(R.string.diag_bluetooth), bluetoothText(diagnostics.bluetooth))
             DiagnosticRow(stringResource(R.string.diag_permissions), permissionsText(diagnostics.permissions))
             DiagnosticRow(stringResource(R.string.diag_search), radioText(diagnostics.radio))
+            DiagnosticRow(
+                stringResource(R.string.diag_network),
+                networkDiagnosticsText(diagnostics.network),
+            )
             DiagnosticRow(stringResource(R.string.diag_identity), identityDiagnosticsText(diagnostics.identity))
             DiagnosticRow(
                 stringResource(R.string.diag_auto),

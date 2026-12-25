@@ -2,8 +2,10 @@ package com.velocompanion.companion.journal
 
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The byte-identical golden line of `docs/journal-format-v1.md` (E01-REQ-90/91/
@@ -236,6 +238,53 @@ class JournalGoldenLineTest {
             assertEquals(event.wire, parsed?.event)
             assertEquals(eventMetrics, parsed?.metrics)
         }
+    }
+
+    @Test
+    fun `network journal line is additive and carries state and transport only`() {
+        val session = 0x8f14e45fceea167aUL
+        val line = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = 820_000L,
+            device = JournalDevice.COMPANION,
+            session = session,
+            event = JournalEvent.NETWORK,
+            metrics = listOf(
+                JournalMetric("state", "up"),
+                JournalMetric("transport", "bluetooth"),
+            ),
+        )
+        assertEquals(
+            "wall=2026-12-10T09:14:02.418Z|mono=820000|device=companion|session=8f14e45fceea167a|" +
+                "event=network|state=up|transport=bluetooth",
+            line,
+        )
+        val parsed = assertNotNull(JournalFormat.parse(line))
+        assertEquals("network", parsed.event)
+        assertEquals(listOf("state", "transport"), parsed.metrics.map { it.key })
+        assertEquals(listOf("up", "bluetooth"), parsed.metrics.map { it.value })
+
+        val outsideRide = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = 821_000L,
+            device = JournalDevice.COMPANION,
+            session = null,
+            event = JournalEvent.NETWORK,
+            metrics = listOf(
+                JournalMetric("state", "dropped"),
+                JournalMetric("transport", "none"),
+            ),
+        )
+        assertEquals(
+            "wall=2026-12-10T09:14:02.418Z|mono=821000|device=companion|session=none|" +
+                "event=network|state=dropped|transport=none",
+            outsideRide,
+        )
+        assertEquals(JournalEvent.NETWORK.wire, "network")
+        assertTrue(NetworkJournalTokens.validPair("up", "bluetooth"))
+        assertTrue(NetworkJournalTokens.validPair("up", "wifi"))
+        assertFalse(NetworkJournalTokens.validPair("up", "none"))
+        assertFalse(NetworkJournalTokens.validPair("off", "wifi"))
     }
 
     @Test

@@ -7,6 +7,8 @@ import com.velocompanion.companion.link.AutoConnectPhase
 import com.velocompanion.companion.link.AutoConnectSnapshot
 import com.velocompanion.companion.link.LinkStartFailure
 import com.velocompanion.companion.link.LinkStartResult
+import com.velocompanion.companion.network.NetworkObservation
+import com.velocompanion.companion.network.NetworkSnapshot
 import com.velocompanion.companion.pairing.CompanionPairingState
 import com.velocompanion.companion.pairing.IdentityVerdict
 import com.velocompanion.companion.pairing.PairingLimits
@@ -97,6 +99,8 @@ data class PairingDiagnostics(
     val autoConnect: AutoConnectDiagnostics = AutoConnectDiagnostics(),
     /** Последние восемь событий линка с монотонными миллисекундами (INV-5). */
     val events: List<String> = emptyList(),
+    /** Сеть руля: состояние, предпочитаемый транспорт, доступность наблюдения (E06-REQ-14). */
+    val network: NetworkSnapshot = NetworkSnapshot(),
 )
 
 /** Auto-connect facts for the diagnostics row: next retry time and mode. */
@@ -179,6 +183,22 @@ private fun verdictWord(verdict: IdentityVerdict?): String = when (verdict) {
     IdentityVerdict.PeerMismatch -> "чужой телефон"
     IdentityVerdict.VersionMismatch -> "версии несовместимы"
     IdentityVerdict.Pending, null -> "нет ответа"
+}
+
+/**
+ * Строка «Сеть» в диагностике: состояние и предпочитаемый транспорт
+ * (E06-REQ-14, AD-12). Токены те же, что в журнале `network`, поэтому
+ * скриншот диагностики, экспорт журнала и G8 говорят на одном языке.
+ * Явный отказ платформы в наблюдении добавляет причину, а не прячется за
+ * `unknown` (E06-REQ-21).
+ */
+fun networkDiagnosticsText(network: NetworkSnapshot): String = buildString {
+    append("состояние: ").append(network.state.wire)
+    append(" · транспорт: ").append(network.transport.wire)
+    val unavailable = network.observation as? NetworkObservation.Unavailable
+    if (unavailable != null) {
+        append(" · наблюдение недоступно: ").append(unavailable.reason)
+    }
 }
 
 /** Разрешения для диагностики: выданы все или перечислены недостающие. */
@@ -399,6 +419,8 @@ data class CompanionOnboardingInput(
      * keeps the onboarding pairing flow exactly as s04/s06 left it.
      */
     val autoConnect: AutoConnectSnapshot = AutoConnectSnapshot(),
+    /** Сеть руля для строки диагностики (E06-REQ-14); значение, а не платформенный вызов. */
+    val network: NetworkSnapshot = NetworkSnapshot(),
 )
 
 /** What the screen draws: a floor stop or the working pairing flow. */
@@ -601,6 +623,7 @@ fun diagnosticsFor(input: CompanionOnboardingInput): PairingDiagnostics = Pairin
         scanWindowsUsed = input.autoConnect.scanWindowsUsed,
     ),
     events = input.events,
+    network = input.network,
 )
 
 /** Имя разрешения платформы — в слово, которое райдер поймёт в диагностике. */

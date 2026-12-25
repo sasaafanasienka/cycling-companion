@@ -210,6 +210,44 @@ data class PairingButton(
     val primary: Boolean = false,
 )
 
+/**
+ * Rider-facing copy and navigation of the «Интернет для руля» card
+ * (E06-REQ-29..32, ADR-012).
+ *
+ * The card explains what to enable on the primary and only offers one system
+ * screen: the tethering settings, or the wireless settings on a ROM that does
+ * not have the first one. It never enables tethering, toggles a radio or changes
+ * a network setting; the rider does that on the system screen.
+ */
+object TetheringGuidance {
+
+    const val TITLE: String = "Интернет для руля"
+
+    const val TEXT: String =
+        "Включите Bluetooth-тетеринг в системных настройках основного телефона — руль получит интернет для карты. Приложение только открывает настройки и само ничего не включает."
+
+    const val ACTION_LABEL: String = "Открыть настройки тетеринга"
+
+    /** Same value as `Settings.ACTION_TETHER_SETTINGS`. */
+    const val ACTION_TETHER_SETTINGS: String = "android.settings.TETHER_SETTINGS"
+
+    /** Same value as `Settings.ACTION_WIRELESS_SETTINGS`, the firmware fallback. */
+    const val ACTION_WIRELESS_SETTINGS: String = "android.settings.WIRELESS_SETTINGS"
+
+    /**
+     * The one action the card offers, or `null` when the ROM has neither screen.
+     *
+     * [launch] tries to open an action and reports whether the system accepted
+     * it; the pure function keeps the order (tethering, else wireless) testable
+     * on the JVM and never changes a setting itself.
+     */
+    fun openSettings(launch: (String) -> Boolean): String? {
+        if (launch(ACTION_TETHER_SETTINGS)) return ACTION_TETHER_SETTINGS
+        if (launch(ACTION_WIRELESS_SETTINGS)) return ACTION_WIRELESS_SETTINGS
+        return null
+    }
+}
+
 /** What the current step line says — one reason per state. */
 sealed interface PairingNotice {
     data object PermissionMissing : PairingNotice

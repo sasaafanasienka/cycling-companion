@@ -19,6 +19,7 @@ enum class JournalEvent(val wire: String) {
     RECONNECT("reconnect"),
     TAP("tap"),
     APPLIED("applied"),
+    NETWORK("network"),
     RIDE_END("ride_end"),
     TIME_SYNC("time_sync"),
     LINK_STATE("link_state"),
@@ -70,6 +71,35 @@ object MediaJournalTokens {
     const val CMD_ID_MAX: Int = 0xFF
 
     fun validCmdId(cmdId: Int): Boolean = cmdId in CMD_ID_MIN..CMD_ID_MAX
+}
+
+/**
+ * Fixed metadata tokens of the additive `network` event (E06-REQ-26..28).
+ *
+ * The line carries the state and the preferred transport only: no SSID, no
+ * address, no operator, no byte counts, no free text (INV-6, INV-7). The pair
+ * is validated, so `bluetooth`/`wifi` can only appear with `up` and every other
+ * state carries `none`.
+ */
+object NetworkJournalTokens {
+    const val UNKNOWN: String = "unknown"
+    const val OFF: String = "off"
+    const val UP: String = "up"
+    const val NO_UPSTREAM: String = "no_upstream"
+    const val DROPPED: String = "dropped"
+    const val BLUETOOTH: String = "bluetooth"
+    const val WIFI: String = "wifi"
+    const val NONE: String = "none"
+
+    val STATES: Set<String> = setOf(UNKNOWN, OFF, UP, NO_UPSTREAM, DROPPED)
+    val TRANSPORTS: Set<String> = setOf(BLUETOOTH, WIFI, NONE)
+
+    /** Whether this state/transport pair is one the probe can publish. */
+    fun validPair(state: String, transport: String): Boolean = when (state) {
+        UP -> transport == BLUETOOTH || transport == WIFI
+        UNKNOWN, OFF, NO_UPSTREAM, DROPPED -> transport == NONE
+        else -> false
+    }
 }
 
 /** Capture drop counters that have a journal line of their own. */

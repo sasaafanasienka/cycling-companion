@@ -1,0 +1,1 @@
+﻿topResumedActivity=ActivityRecord{256697195 u0 com.android.settings/.Settings$TetherSettingsActivity t739}

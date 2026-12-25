@@ -81,6 +81,7 @@
     <string name="diag_bluetooth">Bluetooth</string>
     <string name="diag_permissions">Разрешения</string>
     <string name="diag_search">Поиск</string>
+    <string name="diag_network">Сеть</string>
     <string name="diag_identity">Identity</string>
     <string name="diag_auto">Автоподключение</string>
     <string name="diag_events">Журнал событий</string>
