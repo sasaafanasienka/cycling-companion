@@ -1,0 +1,10 @@
+﻿Companion diagnostics and link after clean re-pair (2026-12-25 ~13:14 +03)
+
+Подключено: Xiaomi 12 Lite
+Версия Android:
+Android 13 (API 33)
+Разрешения:
+Поиск:
+состояние: up · транспорт: wifi
+Identity:
+сошлась · объявлений 4 · чтений 4 · bond: есть · подписка на кадры: есть

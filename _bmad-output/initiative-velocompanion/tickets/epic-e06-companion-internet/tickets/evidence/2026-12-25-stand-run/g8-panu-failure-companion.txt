@@ -1,0 +1,17 @@
+﻿Companion PANU attempt on the fresh bond (2026-12-25 13:13 +03) — adb logcat excerpt, MACs masked
+
+12-25 13:13:17.645 12674 12674 D BluetoothPanServiceJni: connectPanNative(L178): in
+12-25 13:13:17.646 12674 12782 I bt_stack: [INFO:bnep_api.cc(134)] BNEP_Connect BDA:e4:..:f2:a6:35
+12-25 13:13:17.648 12674 12736 D BluetoothPanServiceJni: connection_state_callback(L82): state:1, local_role:2, remote_role:1
+12-25 13:13:17.648 12674 12674 I PanService: state 1 Num of connected pan devices: 0
+12-25 13:13:17.649 12674 12674 D PanService: handlePanDeviceStateChange preState: 0 state: 1
+12-25 13:13:17.649 12674 12674 D PanService: handlePanDeviceStateChange LOCAL_PANU_ROLE:REMOTE_NAP_ROLE state = 1, prevState = 0
+12-25 13:13:17.649 12674 12674 D PanService: Pan Device state : device: E4:84:..:A6:35 State:0->1
+12-25 13:13:24.614 12674 12782 W bt_bnep : BNEP - Rcvd conn cnf with error: 0x3  CID 0x50
+12-25 13:13:24.615 12674 12736 D BluetoothPanServiceJni: connection_state_callback(L82): state:2, local_role:2, remote_role:1
+12-25 13:13:24.617 12674 12674 D PanService: handlePanDeviceStateChange preState: 1 state: 0
+12-25 13:13:24.617 12674 12674 D PanService: handlePanDeviceStateChange LOCAL_PANU_ROLE:REMOTE_NAP_ROLE state = 0, prevState = 1
+12-25 13:13:24.621 12674 12674 D PanService: Pan Device state : device: E4:84:..:A6:35 State:1->0
+12-25 13:13:24.627  2937  3340 I LocalBluetoothProfileManager: Failed to connect PAN device
+12-25 13:13:24.629 26720 26720 I LocalBluetoothProfileManager: Failed to connect PAN device
+12-25 13:13:24.631 11712 11712 I LocalBluetoothProfileManager: Failed to connect PAN device

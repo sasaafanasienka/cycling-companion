@@ -1,0 +1,12 @@
+﻿Final stand state after cleanup (2026-12-25 ~13:15 +03)
+
+List of devices attached
+39b58b73               device product:taoyao_global model:2203129G device:taoyao transport_id:12
+b9bd7568               device product:spes_global model:2201117TG device:spes transport_id:4
+
+
+primary mTetherOn: mTetherOn: false
+39b58b73 airplane_mode_on=0 bluetooth_on=1 wifi_on=1
+b9bd7568 airplane_mode_on=0 bluetooth_on=1 wifi_on=1
+primary pairing.xml: shared_prefs/velocompanion.pairing.xml
+companion pairing.xml: shared_prefs/velocompanion.pairing.xml

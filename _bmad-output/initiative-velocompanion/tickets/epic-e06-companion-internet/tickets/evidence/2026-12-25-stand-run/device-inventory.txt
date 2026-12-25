@@ -1,0 +1,19 @@
+﻿E06 stand run 2026-12-25 — device inventory
+
+adb devices -l
+List of devices attached
+39b58b73               device product:taoyao_global model:2203129G device:taoyao transport_id:12
+b9bd7568               device product:spes_global model:2201117TG device:spes transport_id:4
+
+
+=== primary (39b58b73) ===
+model: 2203129G
+Android: 14 (API 34)
+    versionCode=20 minSdk=29 targetSdk=36
+    versionName=0.7.1
+
+=== companion (b9bd7568) ===
+model: 2201117TG
+Android: 13 (API 33)
+    versionCode=20 minSdk=26 targetSdk=36
+    versionName=0.7.1

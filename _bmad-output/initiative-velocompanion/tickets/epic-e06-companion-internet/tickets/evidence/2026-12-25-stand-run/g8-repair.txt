@@ -1,0 +1,43 @@
+E06 G8 — stand reset and re-pair — 2026-12-25 (~12:58–13:07 +03)
+
+Why: after the first Bluetooth-tethering attempt the companion's PANU failed
+(BNEP 0x3; primary L2CAP SECURITY_COMPLETE_NEG) while the BLE app pair was
+healthy. With the rider's decision the pair was re-created to test whether a
+stale BR/EDR bond caused the failure. It did not help.
+
+Steps performed:
+1. OS Bluetooth bonds to the other phone were removed on both sides:
+   - companion: Settings > Bluetooth > Xiaomi 12 Lite > «Разлучыць»; the
+     paired entries for the primary disappeared.
+   - primary: Settings > Bluetooth > Redmi Note 11 > «Отключить»; the paired
+     entries for the companion disappeared.
+2. App pair records:
+   - companion: «Забыть пару» from the «Нужно сопряжение» state (UI action);
+     `pairing.xml` became an empty record.
+   - primary: the current state offered only Retry, not «Забыть пару»; the
+     app was force-stopped and `shared_prefs/velocompanion.pairing.xml` was
+     removed via `run-as` (stand reset, not a product path).
+   Pre-run pairing files were backed up outside the repository before any
+   change.
+3. Fresh pairing through the normal app flow:
+   - primary «Подключиться» waits; companion «Подключиться» scans; the primary
+     found 2201117TG and showed «Сопрячь».
+   - after «Сопрячь» MIUI delivered the system pairing request as a
+     notification on the companion («Запыт на спалучэнне» — «Краніце, каб
+     спалучыцца з прыладай Xiaomi 12 Lite») and a system dialog on the
+     primary (6-digit Bluetooth code, button «Добавить»).
+   - the stand operator opened the notification, tapped «Спалучыць» on the
+     companion and «Добавить» on the primary. Pairing succeeded; both apps
+     showed connected and the companion diagnostics reported «bond: есть».
+4. New system bonds (middle octets masked here):
+   primary:   50:DA:..:27:E9 [BR/EDR] Redmi Note 11
+              75:5B:..:B5:9D [LE] Redmi Note 11
+   companion: E4:84:..:A6:35 [BR/EDR] Xiaomi 12 Lite
+              46:29:..:D5:81 [LE] Xiaomi 12 Lite
+5. Retry on the fresh bond: primary tethering on; companion «Доступ да
+   інтэрнэту» tapped; PANU still failed (see g8-panu-failure-companion.txt
+   and g8-panu-failure-primary.txt, 13:08 and 13:13 +03).
+
+Not committed: pairing.xml/link.xml backups, the raw notification-shade dump
+(it contains other personal notifications), and raw connectivity/wifi dumps
+with SSIDs and IP addresses.

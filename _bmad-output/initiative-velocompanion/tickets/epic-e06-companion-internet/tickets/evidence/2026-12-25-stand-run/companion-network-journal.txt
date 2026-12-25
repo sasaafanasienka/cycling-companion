@@ -1,0 +1,6 @@
+﻿Companion network journal lines (journal-v1-000002.log) — extracted 2026-12-25
+
+wall=2026-12-25T09:37:09.001Z|mono=436563171|device=companion|session=none|event=network|state=up|transport=wifi
+wall=2026-12-25T09:45:41.251Z|mono=437075422|device=companion|session=7381b9aa6671f05e|event=network|state=dropped|transport=none
+wall=2026-12-25T09:46:24.510Z|mono=437118682|device=companion|session=7381b9aa6671f05e|event=network|state=no_upstream|transport=none
+wall=2026-12-25T09:46:24.799Z|mono=437118971|device=companion|session=7381b9aa6671f05e|event=network|state=up|transport=wifi

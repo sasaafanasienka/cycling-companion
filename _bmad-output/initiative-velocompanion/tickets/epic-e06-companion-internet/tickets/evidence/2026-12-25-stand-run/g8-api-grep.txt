@@ -1,0 +1,4 @@
+﻿Static API scan of production sources (2026-12-25)
+Command tokens: BluetoothPan | TetheringManager | BluetoothProfile.PAN | getDeclaredMethod
+Sources: companion/src/main, primary/src/main, protocol/src/main (*.kt, *.xml)
+Matches: 0
