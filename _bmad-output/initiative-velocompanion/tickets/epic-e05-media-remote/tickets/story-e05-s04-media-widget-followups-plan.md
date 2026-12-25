@@ -3,7 +3,7 @@ title: 'Media widget follow-ups: three strip controls, no notification echo, smo
 type: feature
 ticket: '4'
 created: '2026-12-18'
-status: in-review
+status: done
 baseline_revision: '8ae6493ef88dece3cada0f92672cf7fd9a82150d'
 route: full
 route_source: auto
@@ -154,3 +154,4 @@ Self-review pass (no reviewer subagents available at this delegation depth — `
 - New/updated JVM coverage: `PrimaryNotificationRoutingTest`, media/non-media pipeline tests, `PrimaryMediaSourceTest` media-flag audit, `PrimaryMediaBridgeTest` fake-timer replacement/grace/removal tests, `MediaMotionTest`, `MediaStripLayoutTest` band/stage/metrics progress rule, `MediaCollapseStripTest` in-place and four-command strip tests, `MediaCardGeometryTest` three-button/geometry/motion assertions, `MediaCardUiTest`, `MediaSourceAuditTest` three-button/pending/semantic-source assertions, `VeloTokensTest` new tokens.
 - Emulator (Pixel_9 AVD emulator-5564, API 37, 945×2185 px, density 420, debug companion, debug-only scenarios): evidence as in Implementation Notes and `tickets/screenshots/e05-s04-media-bounds.txt`; `e05-s04-motion.mp4` is a screenrecord of collapse + tap-expand + collapse; reduce-motion screenshots were taken with `animator_duration_scale=0`. No real phone was touched; the physical device attached during the run was not used.
 - Open / not claimed: real-phone acceptance on two phones with Yandex Music and Spotify (HITL in this story), G7 (three players × four commands), F-4, OKR-7 pilot, and real third-party player behavior through `PrimaryNotificationListener` were not run. The emulator is not a real phone. No ticket/tree edit, no main push, no PR merge.
+- Decision 2026-12-25 — владелец закрыл E05/s04: живая проверка на двух телефонах 2026-12-24/25 (debug из main): полоска 56dp/328dp с тремя кнопками 48dp, play/pause/next работают, pause/смена трека обновляют виджет на месте, лишняя E04-карточка медиа-уведомления не появляется (Яндекс Музыка; ранее Spotify); микроанимации подтверждены эмулятором (видео) и JVM, покадрово на телефоне не измерялись. G7/F-4/OKR-7 остаются открытыми HITL, приняты как зафиксированные (G7: проверены 2 из 3 плееров; OKR-7 отложен до весны 2027). Релиз 0.7.1 уже выпущен; этот PR только закрывает тикеты.

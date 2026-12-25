@@ -3,7 +3,7 @@ title: 'Media remote controls the active session'
 type: feature
 ticket: '1'
 created: '2026-12-18'
-status: in-review
+status: done
 baseline_revision: 'f43fbadaf1ac3f70a0048ce1c0a1d8254cc0c5be'
 route: full
 route_source: auto

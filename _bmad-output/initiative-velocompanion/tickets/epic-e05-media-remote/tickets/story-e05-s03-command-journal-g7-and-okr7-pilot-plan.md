@@ -3,7 +3,7 @@ title: 'Evidence: command journal, G7 and the OKR-7 pilot'
 type: feature
 ticket: '3'
 created: '2026-12-18'
-status: in-review
+status: done
 baseline_revision: '82c82e3db8f0d53d617c58016c74359b7dc14c24'
 route: full
 route_source: auto
@@ -166,3 +166,4 @@ Self-review pass (no reviewer subagents available at this delegation depth — `
 **Manual checks (open HITL, not claimed passed):**
 - G7 on two real phones: three players × four commands, journal p95 ≤500 ms, `dumpsys audio` no companion audio focus, `:companion:dependencies` without `androidx.media`. Still open after the 2026-12-18 check: two players functional only, third player and formal 3×4 run absent.
 - OKR-7: 5–8 riders × 4 weeks of local journals; owner decision 2026-12-18 postponed the pilot until at least spring 2027. It remains open, not closed and not passed.
+- Decision 2026-12-25 — владелец закрыл E05/s03 с принятием открытых HITL как зафиксированных: G7/F-4 формально не выполнен (функционально проверены 2 плеера; 12 пар OKR-5, p95 79 мс), пилот OKR-7 отложен минимум до весны 2027; код журнала/скрипты уже в релизе 0.7.1.
