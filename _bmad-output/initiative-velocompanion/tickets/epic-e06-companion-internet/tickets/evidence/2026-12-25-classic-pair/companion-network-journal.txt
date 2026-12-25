@@ -1,0 +1,13 @@
+wall=2026-12-25T09:37:09.001Z|mono=436563171|device=companion|session=none|event=network|state=up|transport=wifi
+wall=2026-12-25T09:45:41.251Z|mono=437075422|device=companion|session=7381b9aa6671f05e|event=network|state=dropped|transport=none
+wall=2026-12-25T09:46:24.510Z|mono=437118682|device=companion|session=7381b9aa6671f05e|event=network|state=no_upstream|transport=none
+wall=2026-12-25T09:46:24.799Z|mono=437118971|device=companion|session=7381b9aa6671f05e|event=network|state=up|transport=wifi
+wall=2026-12-25T11:03:39.151Z|mono=441753322|device=companion|session=614b2a175ce53334|event=network|state=dropped|transport=none
+wall=2026-12-25T11:03:40.487Z|mono=441754658|device=companion|session=614b2a175ce53334|event=network|state=no_upstream|transport=none
+wall=2026-12-25T11:03:42.068Z|mono=441756240|device=companion|session=614b2a175ce53334|event=network|state=up|transport=bluetooth
+wall=2026-12-25T11:06:01.922Z|mono=441896090|device=companion|session=none|event=network|state=up|transport=bluetooth
+wall=2026-12-25T11:08:58.386Z|mono=442072558|device=companion|session=4268920284973e1c|event=network|state=dropped|transport=none
+wall=2026-12-25T11:10:14.344Z|mono=442148516|device=companion|session=4268920284973e1c|event=network|state=no_upstream|transport=none
+wall=2026-12-25T11:10:14.892Z|mono=442149063|device=companion|session=4268920284973e1c|event=network|state=up|transport=bluetooth
+wall=2026-12-25T11:10:32.788Z|mono=442166958|device=companion|session=none|event=network|state=up|transport=bluetooth
+wall=2026-12-25T11:11:58.180Z|mono=442252351|device=companion|session=237ae42cbc318ae2|event=network|state=up|transport=wifi

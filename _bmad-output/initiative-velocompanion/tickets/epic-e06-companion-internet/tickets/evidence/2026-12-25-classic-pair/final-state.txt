@@ -1,0 +1,7 @@
+﻿Final state after cleanup (2026-12-25 ~14:16 +03)
+
+39b58b73 airplane_mode_on=0 bluetooth_on=1 wifi_on=1
+b9bd7568 airplane_mode_on=0 bluetooth_on=1 wifi_on=1
+primary mTetherOn: false
+primary services: * ServiceRecord{1bc3f1b u0 com.velocompanion.primary/.app.RideSessionService}
+companion services: * ServiceRecord{85f42ac u0 com.velocompanion.companion/.app.CompanionLinkService}

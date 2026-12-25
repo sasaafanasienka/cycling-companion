@@ -1,0 +1,6 @@
+﻿System bonds after the classic-pair run (addresses masked; final state)
+
+=== primary
+50:DA:..:27:E9 [BR/EDR] Redmi Note 11
+=== companion
+E4:84:..:A6:35 [ DUAL ] Xiaomi 12 Lite
