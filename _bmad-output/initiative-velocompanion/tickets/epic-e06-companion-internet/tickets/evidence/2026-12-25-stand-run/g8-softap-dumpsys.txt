@@ -1,0 +1,7 @@
+﻿Primary `adb shell dumpsys wifi` — SoftAp excerpt while Bluetooth tethering was on (2026-12-25 ~12:46 +03)
+
+Stopped SoftApManagers: 0 total
+mWifiLogProto.numSetupSoftApInterfaceFailureDueToHal=0
+mWifiLogProto.numSoftApUserBandPreferenceUnsatisfied=0
+mSoftApTetheredEvents:
+mSoftApLocalOnlyEvents:

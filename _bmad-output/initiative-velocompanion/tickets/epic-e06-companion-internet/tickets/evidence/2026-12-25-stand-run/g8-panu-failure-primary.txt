@@ -1,0 +1,8 @@
+﻿Primary L2CAP/security log during the fresh-bond PANU attempt (2026-12-25 13:13 +03) — adb logcat excerpt, MACs masked
+
+12-25 13:12:50.673 20330 20529 D PanService: setBluetoothTethering: true, pkgName: com.google.android.networkstack.tethering, mTetherOn: false
+12-25 13:12:50.676  3940  4563 D ModemController: EVENT_BT_PAN_CHANGE = 1
+12-25 13:13:17.677 20330 20420 W bt_l2cap: L2CAP - LCID: 0x005f  st: CLOSED  evt: PEER_CONNECT_REQ
+12-25 13:13:17.678 20330 20420 D bt_btm_sec: Security state is not idle indicating RNR or security is in progress
+12-25 13:13:22.659 20330 20420 D bt_btm_sec: transport=classic, btm_status=10
+12-25 13:13:22.659 20330 20420 W bt_l2cap: L2CAP - LCID: 0x005f  st: TERM_W4_SEC_COMP  evt: SECURITY_COMPLETE_NEG

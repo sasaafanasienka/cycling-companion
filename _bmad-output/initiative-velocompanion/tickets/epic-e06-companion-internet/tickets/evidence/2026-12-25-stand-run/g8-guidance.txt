@@ -1,0 +1,10 @@
+﻿E06 G8 guidance on real phones — 2026-12-25
+Primary card: «Интернет для руля» with the Bluetooth-tethering explanation and the action «Открыть настройки тетеринга».
+Tap the action:
+topResumedActivity=ActivityRecord{6d0c197 u0 com.android.settings/.Settings$TetherSettingsActivity t20483}
+
+Source excerpt from the companion ride screen (captured with uiautomator; see companion-ride-screen-no-map.png):
+Нет карты
+Тетеринг на основном телефоне
+
+The companion hint is a Text element; the ride-screen clickable nodes are the top controls only. No tethering-settings action exists in companion sources (NetworkSourceAuditTest).
