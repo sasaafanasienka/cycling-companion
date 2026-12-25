@@ -1,0 +1,5 @@
+﻿adb -s b9bd7568 shell dumpsys package com.velocompanion.companion filtered for version/install/debuggable:
+versionCode=19 minSdk=26 targetSdk=36
+versionName=0.7.0
+lastUpdateTime=2026-12-25 10:10:57
+firstInstallTime=2026-12-16 11:48:01

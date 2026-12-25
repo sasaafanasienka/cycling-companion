@@ -1,0 +1,3 @@
+﻿grep over companion/src/main, primary/src/main, protocol/src/main (.kt/.xml/.java/.kts):
+patterns=BluetoothPan|TetheringManager|BluetoothProfile.PAN|getDeclaredMethod
+match_count=0
