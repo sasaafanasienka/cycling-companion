@@ -1,0 +1,39 @@
+﻿Captured 2026-12-26 (Europe/Minsk). Read-only adb; no device state was changed.
+
+$ adb shell pm list packages | Select-String velocompanion
+package:com.velocompanion.companion
+
+$ adb shell pm list packages com.velocompanion.primary
+(no output: package not installed)
+
+$ adb shell dumpsys package com.velocompanion.companion | Select-String "versionName|versionCode|flags=|lastUpdateTime|firstInstallTime"
+versionCode=20 minSdk=26 targetSdk=36
+versionName=0.7.1
+flags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
+privateFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION ALLOW_AUDIO_PLAYBACK_CAPTURE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+lastUpdateTime=2026-12-25 12:36:49
+pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
+User 0: ceDataInode=1350531 installed=true hidden=false suspended=false distractionFlags=0 stopped=false notLaunched=false enabled=0 instant=false virtual=false
+firstInstallTime=2026-12-16 11:48:01
+
+$ adb shell "run-as com.velocompanion.companion wc -l files/journal/journal-v1-*.log"
+  14698 files/journal/journal-v1-000001.log
+  12492 files/journal/journal-v1-000002.log
+  27190 total
+
+Event vocabulary in both journal logs (read-only; one line per event name with count):
+ 22420 draw
+  1379 link_state
+   993 time_sync
+   918 stage
+   470 overlap
+   453 notification_shown
+   453 notification_hidden
+    33 first_frame
+    25 tap
+    23 first_draw
+    17 network
+     6 ride_end
+event=position_draw lines: 0
+first line: wall=2026-12-16T19:30:12.260Z|device=companion|session=none|event=link_state|state=connecting
+last line: wall=2026-12-26T11:11:32.270Z|device=companion|session=none|event=network|state=up|transport=wifi
