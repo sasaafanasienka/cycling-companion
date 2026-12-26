@@ -1,5 +1,6 @@
 package com.velocompanion.companion.ride
 
+import com.velocompanion.companion.onboarding.fallbackLocationPermissions
 import com.velocompanion.companion.platform.RuntimePermissions
 import kotlin.math.abs
 import org.junit.Test
@@ -63,7 +64,7 @@ class OwnFixTest {
                 RuntimePermissions.ACCESS_FINE_LOCATION,
                 RuntimePermissions.ACCESS_COARSE_LOCATION,
             ),
-            RuntimePermissions.forOwnLocation(),
+            fallbackLocationPermissions(),
         )
     }
 }

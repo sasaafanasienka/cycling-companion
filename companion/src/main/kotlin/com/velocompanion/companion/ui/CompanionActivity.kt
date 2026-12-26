@@ -68,12 +68,12 @@ import com.velocompanion.companion.onboarding.StepView
 import com.velocompanion.companion.onboarding.SystemScreen
 import com.velocompanion.companion.onboarding.autoConnectDiagnosticsText
 import com.velocompanion.companion.onboarding.companionOnboarding
+import com.velocompanion.companion.onboarding.fallbackLocationPermissions
 import com.velocompanion.companion.onboarding.identityDiagnosticsText
 import com.velocompanion.companion.onboarding.networkDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
-import com.velocompanion.companion.platform.RuntimePermissions
 import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.VeloDimens
@@ -286,7 +286,7 @@ class CompanionActivity : ComponentActivity() {
      */
     private fun requestOnboardingPermissions(permissions: List<String>) {
         permissionLauncher.launch(
-            (permissions + RuntimePermissions.forOwnLocation()).distinct().toTypedArray(),
+            (permissions + fallbackLocationPermissions()).distinct().toTypedArray(),
         )
     }
 

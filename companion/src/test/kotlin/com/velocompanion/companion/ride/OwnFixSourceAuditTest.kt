@@ -122,7 +122,13 @@ class OwnFixSourceAuditTest {
     @Test
     fun `location is requested only through onboarding and the fgs reads the guarded flag`() {
         val activity = source("companion/src/main/kotlin/com/velocompanion/companion/ui/CompanionActivity.kt")
-        assertTrue(activity.contains("RuntimePermissions.forOwnLocation()"))
+        assertTrue(activity.contains("fallbackLocationPermissions()"))
+        val onboarding = source(
+            "companion/src/main/kotlin/com/velocompanion/companion/onboarding/CompanionOnboarding.kt",
+        )
+        assertTrue(onboarding.contains("fun fallbackLocationPermissions()"))
+        assertTrue(onboarding.contains("RuntimePermissions.ACCESS_FINE_LOCATION"))
+        assertTrue(onboarding.contains("RuntimePermissions.ACCESS_COARSE_LOCATION"))
         val service = source("companion/src/main/kotlin/com/velocompanion/companion/app/CompanionLinkService.kt")
         assertTrue(service.contains("CompanionRideRuntime.fallbackLocationActive"))
         assertTrue(service.contains("companionForegroundServiceTypes"))

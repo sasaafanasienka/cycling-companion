@@ -55,8 +55,9 @@ the >300 m hardware evidence, AS-6, OKR-2, G10/OKR-3 or F-2.
 8. `e03-s03-journal-events.txt`: the on-device journal vocabulary is
    `draw`, `first_draw`, `first_frame`, `network`, `notification_hidden`,
    `notification_shown`, `overlap`, `position_draw`, `stage`, `time_sync`;
-   there are **0** `ownFix`/`own_fix` lines. The last `position_draw` lines
-   are accepted primary draws for session `f86499797869a945` with
+   there are **0** `ownFix`/`own_fix` lines and 412 `position_draw` lines in
+   the accumulated on-device journal. The last `position_draw` lines are
+   accepted primary draws for session `a7561fe1c09adb45` with
    `sampleAt`/`drawAt`/`latencyMs` only (no coordinates, no speed).
 
 ## Files in this evidence folder
