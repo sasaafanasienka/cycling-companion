@@ -83,6 +83,7 @@ class RideActivity : ComponentActivity() {
             demoFilter = intent.getBooleanExtra(EXTRA_DEMO_FILTER, false),
             demoNotification = intent.getStringExtra(EXTRA_DEMO_NOTIFICATION),
             demoMedia = intent.getStringExtra(EXTRA_DEMO_MEDIA),
+            demoPosition = intent.getBooleanExtra(EXTRA_DEMO_POSITION, false),
         )
         val frames = RideSourceProvider.create(options)
 
@@ -165,6 +166,8 @@ class RideActivity : ComponentActivity() {
                                 source = mapSource,
                                 moving = moving,
                                 networkUp = network.state == NetworkState.UP,
+                                position = state.mapPosition,
+                                tone = state.mapTone,
                                 tileAccessAvailable = {
                                     val snapshot = CompanionRideRuntime.network.snapshot.value
                                     snapshot.state == NetworkState.UP &&
@@ -300,6 +303,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: сценарий карточки плеера E05 s01. */
         const val EXTRA_DEMO_MEDIA: String = "demo_media"
+
+        /** Только debug вместе с `demo_stream`: движущийся ряд `position` для карты E03 s02. */
+        const val EXTRA_DEMO_POSITION: String = "demo_position"
 
         /** Только debug: держать нули до первого кадра дольше 1 с для скриншота (E02-REQ-135). */
         const val EXTRA_DEMO_ZEROS: String = "demo_zeros"

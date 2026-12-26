@@ -40,6 +40,14 @@ interface RideFrameSource {
 
     val telemetry: Flow<TelemetryFrame>
 
+    /**
+     * Accepted primary `position` frames for the map (E03-REQ-57..66). The
+     * live feed emits them only while the link is up and the ride is open;
+     * fakes without position default to an empty flow.
+     */
+    val positions: Flow<PositionFrame>
+        get() = emptyFlow()
+
     val link: StateFlow<LinkSnapshot>
 
     /**

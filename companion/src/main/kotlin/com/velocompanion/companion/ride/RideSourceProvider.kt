@@ -51,6 +51,12 @@ data class RideSourceOptions(
      * `:protocol` и `CompanionRideFeed`.
      */
     val demoMedia: String? = null,
+    /**
+     * Только debug вместе с [demoStream]: движущийся ряд `position` (puck и
+     * линия поездки) для проверки карты E03 s02 на эмуляторе. В продуктовой
+     * сборке флаг не читает никто.
+     */
+    val demoPosition: Boolean = false,
 )
 
 /**

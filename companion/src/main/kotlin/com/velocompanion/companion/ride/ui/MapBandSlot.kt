@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velocompanion.companion.ride.MapBand
 import com.velocompanion.companion.ride.MapBandState
+import com.velocompanion.companion.ride.MapPoint
+import com.velocompanion.companion.ride.MapPositionRule
 import com.velocompanion.companion.ride.MapStyle
 import com.velocompanion.companion.ride.MapStyles
 import com.velocompanion.companion.ride.MapTone
@@ -93,6 +96,7 @@ fun MapBandSlot(
     attribution: String = "",
     showMap: Boolean = false,
     mapContent: (@Composable () -> Unit)? = null,
+    puck: MapPoint? = null,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -105,7 +109,7 @@ fun MapBandSlot(
             .testTag(MAP_BAND_TAG),
     ) {
         val bandWidthDp = maxWidth.value
-        val puck = MapBand.puckZone(bandWidthDp, bandHeightDp)
+        val puckZone = MapBand.puckZone(bandWidthDp, bandHeightDp)
         val attributionZone = MapBand.attributionZone(bandWidthDp, bandHeightDp, navBarInset.value)
         val hasMap = mapContent != null
 
@@ -176,13 +180,36 @@ fun MapBandSlot(
                 ),
         )
 
-        // Зарезервированная зона точки положения: пустая, её заполнит E03 s02.
+        // Зарезервированная зона точки положения: 18dp с кольцом 3dp цвета
+        // подложки тона (E03-REQ-59, DESIGN `nav-band`). Точка остаётся в зоне
+        // и под заглушкой no-map: карта может пропасть, последний puck — нет
+        // (E03-REQ-62, 63).
         Box(
             modifier = Modifier
-                .offset(x = puck.leftDp.dp, y = puck.topDp.dp)
-                .size(width = puck.widthDp.dp, height = puck.heightDp.dp)
+                .offset(x = puckZone.leftDp.dp, y = puckZone.topDp.dp)
+                .size(width = puckZone.widthDp.dp, height = puckZone.heightDp.dp)
                 .testTag(MAP_PUCK_ZONE_TAG),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            if (puck != null) {
+                val style = MapStyles.forTone(tone)
+                val diameter = MapPositionRule.PUCK_DIAMETER_DP.dp
+                val ring = MapPositionRule.PUCK_RING_DP.dp
+                Canvas(
+                    modifier = Modifier
+                        .size(diameter)
+                        .testTag(MAP_PUCK_TAG),
+                ) {
+                    val radius = (size.minDimension - ring.toPx()) / 2f
+                    drawCircle(color = Color(style.puck), radius = radius)
+                    drawCircle(
+                        color = Color(style.background),
+                        radius = radius,
+                        style = Stroke(width = ring.toPx()),
+                    )
+                }
+            }
+        }
 
         // Зарезервированная зона атрибуции: правый нижний угол над жестовой
         // полосой, кегль `nav-attribution` 11sp/14dp. Текст приходит из
@@ -327,4 +354,5 @@ private fun Hatch(strokeDp: Float, stepDp: Float) {
 /** Теги зон полосы для дампа границ на эмуляторе (E02-REQ-64, 65). */
 internal const val MAP_BAND_TAG = "map-band"
 internal const val MAP_PUCK_ZONE_TAG = "map-puck-zone"
+internal const val MAP_PUCK_TAG = "map-puck"
 internal const val MAP_ATTRIBUTION_TAG = "map-attribution"

@@ -227,6 +227,125 @@ class JournalMeasureTest {
     }
 
     @Test
+    fun `okr2 includes position_draw latencies and reports the position-only view`() {
+        val session = 1uL
+        val positionLatencies = (1..20).map { it * 100L } // 100..2000; rank 19 is 1900
+        val drawLatencies = (1..10).map { it * 100L }
+        val companion = lineText(
+            buildList {
+                positionLatencies.forEach { latency ->
+                    add(
+                        companionLine(
+                            1_000,
+                            session,
+                            JournalEvent.POSITION_DRAW,
+                            listOf(
+                                JournalMetric("sampleAt", "1000"),
+                                JournalMetric("drawAt", (1_000 + latency).toString()),
+                                JournalMetric("latencyMs", latency.toString()),
+                            ),
+                        ),
+                    )
+                }
+                drawLatencies.forEach { latency ->
+                    add(
+                        companionLine(
+                            1_000,
+                            session,
+                            JournalEvent.DRAW,
+                            listOf(
+                                JournalMetric("sampleAt", "1000"),
+                                JournalMetric("drawAt", (1_000 + latency).toString()),
+                                JournalMetric("latencyMs", latency.toString()),
+                            ),
+                        ),
+                    )
+                }
+            },
+        )
+
+        val result = JournalMeasure.measure("", companion)
+        val all = (positionLatencies + drawLatencies).sorted()
+        // nearest-rank p95 for n=30 is rank ceil(0.95*30)=29 -> index 28.
+        assertEquals(28, (95 * all.size + 99) / 100 - 1)
+        assertEquals(all[28], result.okr2.p95Millis)
+        assertEquals(30, result.okr2.samples)
+        assertTrue(result.okr2.passable)
+
+        assertEquals(20, result.positionDraw.samples)
+        assertEquals(1_900L, result.positionDraw.p95Millis)
+        assertTrue(result.positionDraw.passable, "a p95 of 1900 ms is within the 2000 ms E03 REQ-77 limit")
+        assertEquals(2_000L, result.positionDraw.passableLimitMillis)
+
+        val over = JournalMeasure.measure(
+            "",
+            lineText(
+                listOf(
+                    companionLine(
+                        1_000,
+                        session,
+                        JournalEvent.POSITION_DRAW,
+                        listOf(
+                            JournalMetric("sampleAt", "1000"),
+                            JournalMetric("drawAt", "3001"),
+                            JournalMetric("latencyMs", "2001"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(2_001L, over.positionDraw.p95Millis)
+        assertEquals(2_001L, over.okr2.p95Millis)
+        assertFalse(over.positionDraw.passable)
+        assertFalse(over.okr2.passable)
+    }
+
+    @Test
+    fun `okr2 position p95 boundary is 2000 ms and a draw-only sample stays valid`() {
+        val session = 1uL
+        fun positionText(latency: Long): String = lineText(
+            listOf(
+                companionLine(
+                    1_000,
+                    session,
+                    JournalEvent.POSITION_DRAW,
+                    listOf(
+                        JournalMetric("sampleAt", "1000"),
+                        JournalMetric("drawAt", (1_000 + latency).toString()),
+                        JournalMetric("latencyMs", latency.toString()),
+                    ),
+                ),
+            ),
+        )
+        val atLimit = JournalMeasure.measure("", positionText(2_000L))
+        assertEquals(2_000L, atLimit.positionDraw.p95Millis)
+        assertTrue(atLimit.positionDraw.passable)
+        assertFalse(JournalMeasure.measure("", positionText(2_001L)).positionDraw.passable)
+        assertFalse(JournalMeasure.measure("", "").positionDraw.passable)
+
+        val drawOnly = JournalMeasure.measure(
+            "",
+            lineText(
+                listOf(
+                    companionLine(
+                        1_000,
+                        session,
+                        JournalEvent.DRAW,
+                        listOf(
+                            JournalMetric("sampleAt", "1000"),
+                            JournalMetric("drawAt", "2000"),
+                            JournalMetric("latencyMs", "1000"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(1, drawOnly.okr2.samples)
+        assertEquals(0, drawOnly.positionDraw.samples)
+        assertTrue(drawOnly.okr2.passable)
+    }
+
+    @Test
     fun `first draw budget passes at exactly 8000 ms and fails above`() {
         val session = 1uL
         fun text(sinceStart: Long): String = lineText(

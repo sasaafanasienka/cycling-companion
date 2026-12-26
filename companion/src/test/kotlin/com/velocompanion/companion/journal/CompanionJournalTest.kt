@@ -229,6 +229,7 @@ class CompanionJournalTest {
         )
         feed.onFrame(telemetry(seq = 7))
         journal.onDraw(sampledAtMillis = 60_000L, drawAtMillis = 61_000L)
+        journal.onPositionDraw(sampledAtMillis = 60_000L, drawAtMillis = 61_000L)
         journal.onStage("A", "B", "notification")
         journal.onSettings("brightness", "40")
         journal.onOverlap(609, 546, 234)

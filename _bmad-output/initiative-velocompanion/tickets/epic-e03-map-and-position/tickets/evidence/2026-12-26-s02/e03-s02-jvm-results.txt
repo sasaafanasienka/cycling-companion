@@ -1,0 +1,69 @@
+E03 s02 (story 3.2) JVM and build verification — 2026-12-26
+==========================================================
+
+Environment
+- Host: Windows, PowerShell; repo C:\DIY\cycling-companion
+- Branch: feat/e03-s02-position-from-primary-and-ride-line
+- Baseline main before changes: e5f09e7e04010243caf8d580baafc4ac01396c6d
+- Version untouched: 0.7.1 / versionCode 20; no release, no tag
+
+Full build
+- Command: .\gradlew.bat test assembleDebug lint check --console=plain
+- Result: BUILD SUCCESSFUL (exit 0)
+- XML test totals:
+  - :protocol test: 85 tests, 0 failures, 0 errors, 0 skipped
+  - :primary testDebugUnitTest: 322 tests, 0 failures, 0 errors, 0 skipped
+  - :companion testDebugUnitTest: 764 tests, 0 failures, 0 errors, 0 skipped
+  - total: 1171 tests
+- Companion new/updated test suites:
+  - RidePositionTest: 9 tests (pure in-memory tracker, no-backfill, gap, duplicate/out-of-order,
+    ownFix ignored, ride-end clear, plan colors/camera, reserved-zone geometry)
+  - PositionRideTest: 8 tests (fake RideFrameSource + RideSession, feed via loopbackPair,
+    puck/camera/line, gapBefore, last frame on link drop, ride end, screen off, no metrics)
+  - PositionJournalRideTest: 2 tests (feed/session journal position_draw, offset conversion,
+    timestamps only/no coordinates, ride-scoped/no session=none/end stop)
+  - PositionSourceAuditTest: 5 tests (memory-only, no metric fields, no position-to-metric path,
+    timestamp-only journal, render plan/geometry-dash source checks)
+  - MapPositionGeoJsonTest: 4 tests (solid/gap FeatureCollections, geo dash split, [lon,lat])
+  - JournalGoldenLineTest: +1 position_draw additive golden line (existing goldens unchanged)
+  - JournalMeasureTest: +2 OKR-2 combined draw+position_draw and position-only p95 tests
+  - CompanionRideFeedTest: +1 position feed link/end/flags test
+  - CompanionJournalTest: privacy test now also writes position_draw and passes allowed-key scan
+- Lint:
+  - companion: 0 issues
+  - primary: 1 pre-existing UseKtx warning (createBitmap), not introduced by this story
+- assembleDebug: BUILD SUCCESSFUL; default artifacts (arm64-v8a, armeabi-v7a, universal)
+  and companion-debug.apk produced by the existing copy task.
+
+Focused reruns during implementation (all green at final tree)
+- .\gradlew.bat :companion:testDebugUnitTest --tests "com.velocompanion.companion.map.*" ...
+- .\gradlew.bat :companion:testDebugUnitTest --tests "com.velocompanion.companion.ride.*"
+  --tests "com.velocompanion.companion.journal.*" (final full run above is authoritative)
+
+OKR-2 script check (synthetic fixture, NOT a stand sample)
+- Command: scripts/journal-okr.ps1 -PrimaryFile scripts/fixtures/journal-okr2-primary.txt
+  -CompanionFile scripts/fixtures/journal-okr2-companion.txt
+- Output: merged lines 44 (malformed 0), rides 1
+  OKR-2 measured latencies (draw + position_draw): 40
+  OKR-2 p95 (nearest rank, rank 38 of 40): 1800 ms (Passable <= 2000 ms): PASS
+  OKR-2 position_draw latencies: 20
+  OKR-2 position_draw p95 (nearest rank, rank 19 of 20): 1150 ms (Passable <= 2000 ms): PASS
+  (Full text: e03-s02-script-okr2-fixture-output.txt; fixture is synthetic.)
+
+Emulator (x86_64 debug build, Pixel_9 AVD, Android 17/API 37, 1080x2424, density 420)
+- Build: .\gradlew.bat :companion:assembleDebug "-Pvelo.mapAbi=x86_64"
+  -> companion-x86_64-debug.apk installed on emulator-5556.
+- Launched CompanionActivity, waited 6 s for E06 NetworkState up (journal network state=up,
+  transport=wifi), then launched RideActivity with
+  --ez demo_stream true --ez demo_position true --es demo_notification long.
+- Evidence:
+  - e03-s02-card-line-puck-attribution.png
+  - e03-s02-no-map-puck.png / .xml
+  - e03-s02-puck-bounds.xml
+  - e03-s02-journal-position-draw.txt
+- No-map check: cmd connectivity airplane-mode enable -> journal network dropped/none;
+  placeholder «Нет карты» + «Тетеринг на основном телефоне» with puck and attribution still
+  visible (map-puck bounds unchanged in XML).
+
+Not claimed here (open HITL): G8/G9 two-phone, AS-6, OKR-2 p95 on the air/stand, G10/OKR-3,
+F-2, F-1 and Q-5. JVM and emulator results do not close those items.

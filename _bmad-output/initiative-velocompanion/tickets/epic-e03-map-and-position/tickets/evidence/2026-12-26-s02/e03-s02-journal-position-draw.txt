@@ -1,0 +1,6 @@
+﻿wall=2026-12-26T10:29:35.418Z|mono=1797391|device=companion|session=e7a389b02a2d0617|event=time_sync|offset=0|rtt=0
+wall=2026-12-26T10:29:37.991Z|mono=1799964|device=companion|session=e7a389b02a2d0617|event=first_frame|sinceStart=2573|rtt=0
+wall=2026-12-26T10:29:38.096Z|mono=1800065|device=companion|session=e7a389b02a2d0617|event=position_draw|sampleAt=1799958|drawAt=1800065|latencyMs=107
+wall=2026-12-26T10:29:39.498Z|mono=1801470|device=companion|session=e7a389b02a2d0617|event=position_draw|sampleAt=1801334|drawAt=1801470|latencyMs=136
+wall=2026-12-26T10:29:40.419Z|mono=1802391|device=companion|session=e7a389b02a2d0617|event=position_draw|sampleAt=1802343|drawAt=1802391|latencyMs=48
+wall=2026-12-26T10:29:41.430Z|mono=1803401|device=companion|session=e7a389b02a2d0617|event=position_draw|sampleAt=1803371|drawAt=1803401|latencyMs=30

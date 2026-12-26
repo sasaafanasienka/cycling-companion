@@ -70,9 +70,19 @@ class DebugRideInitializer : ContentProvider() {
                 options.demoStream && options.demoNotification != null -> {
                     // Debug-only: the card/queue screenshots of E04 s02 go through
                     // the real protocol parser and `CompanionRideFeed`, like the
-                    // other emulator scenarios.
-                    DebugStationaryPrimary.start(DebugRideScenario.Stationary)
+                    // other emulator scenarios. `demo_position` adds the moving
+                    // E03 s02 position route (puck and ride line) under the card.
+                    DebugStationaryPrimary.start(
+                        if (options.demoPosition) DebugRideScenario.Position else DebugRideScenario.Stationary,
+                    )
                     DebugStationaryPrimary.emitNotificationScenario(options.demoNotification)
+                    CompanionRideRuntime.feed
+                }
+
+                options.demoStream && options.demoPosition -> {
+                    // Debug-only: E03 s02 emulator proof of the moving puck, ride
+                    // line and gap through the real feed and position frames.
+                    DebugStationaryPrimary.start(DebugRideScenario.Position)
                     CompanionRideRuntime.feed
                 }
 
@@ -133,6 +143,9 @@ private enum class DebugRideScenario {
 
     /** Несколько живых кадров, затем `ride_control(end)` и остановка. */
     End,
+
+    /** E03 s02: движущийся ряд `position` с разрывом `gapBefore` для карты. */
+    Position,
 }
 
 /**
@@ -176,6 +189,7 @@ private object DebugStationaryPrimary {
             ticks += 1
             when (scenario) {
                 DebugRideScenario.Stationary -> handler.postDelayed(this, TICK_MS)
+                DebugRideScenario.Position -> handler.postDelayed(this, TICK_MS)
                 DebugRideScenario.Stale -> when {
                     ticks < LIVE_FRAMES -> handler.postDelayed(this, TICK_MS)
                     ticks == LIVE_FRAMES -> handler.postDelayed(resume, STALE_PAUSE_MS)
@@ -632,8 +646,8 @@ private object DebugStationaryPrimary {
                     Frame(
                         seq = seq++,
                         payload = PositionPayload(
-                            latitudeE7 = 0,
-                            longitudeE7 = 0,
+                            latitudeE7 = DEMO_BASE_LATITUDE_E7,
+                            longitudeE7 = DEMO_BASE_LONGITUDE_E7,
                             speedCentimetersPerSecond = 0,
                             accuracyDecimeters = 50,
                             fixQuality = TelemetryPayload.GPS_FIX_3D,
@@ -644,6 +658,47 @@ private object DebugStationaryPrimary {
                     ),
                 )
                 elapsedSeconds += 1L
+            }
+
+            DebugRideScenario.Position -> {
+                val index = ticks.coerceAtMost(DEMO_ROUTE.lastIndex)
+                val sampledAt = SystemClock.elapsedRealtime() and 0xFFFF_FFFFL
+                feed.onFrame(
+                    Frame(
+                        seq = seq++,
+                        payload = TelemetryPayload(
+                            speedCentimetersPerSecond = DEMO_POSITION_SPEED_CMS,
+                            distanceMeters = 100L + ticks * 7L,
+                            elapsedSeconds = 30L + ticks,
+                            sampledAtMillis = sampledAt,
+                            batteryPercent = 84,
+                            gpsFix = TelemetryPayload.GPS_FIX_3D,
+                            gpsStale = false,
+                            rideRunning = true,
+                        ),
+                    ),
+                )
+                // The four route points (including the gap) are emitted once;
+                // later ticks keep the ride alive but freeze the map at the last
+                // accepted puck so the emulator can capture the stable frame.
+                if (ticks <= DEMO_ROUTE.lastIndex) {
+                    val point = DEMO_ROUTE[index]
+                    feed.onFrame(
+                        Frame(
+                            seq = seq++,
+                            payload = PositionPayload(
+                                latitudeE7 = point.first,
+                                longitudeE7 = point.second,
+                                speedCentimetersPerSecond = DEMO_POSITION_SPEED_CMS,
+                                accuracyDecimeters = 50,
+                                fixQuality = TelemetryPayload.GPS_FIX_3D,
+                                ownFix = false,
+                                gapBefore = index == DEMO_GAP_INDEX,
+                                sampledAtMillis = sampledAt,
+                            ),
+                        ),
+                    )
+                }
             }
 
             DebugRideScenario.Stale, DebugRideScenario.End -> {
@@ -667,8 +722,8 @@ private object DebugStationaryPrimary {
                     Frame(
                         seq = seq++,
                         payload = PositionPayload(
-                            latitudeE7 = 0,
-                            longitudeE7 = 0,
+                            latitudeE7 = DEMO_BASE_LATITUDE_E7,
+                            longitudeE7 = DEMO_BASE_LONGITUDE_E7,
                             speedCentimetersPerSecond = DEMO_SPEED_CMS,
                             accuracyDecimeters = 50,
                             fixQuality = TelemetryPayload.GPS_FIX_3D,
@@ -684,6 +739,23 @@ private object DebugStationaryPrimary {
 
     private const val TICK_MS = 1_000L
     private const val LIVE_FRAMES = 3
+    private const val DEMO_POSITION_SPEED_CMS = 700
+    private const val DEMO_GAP_INDEX = 3
+    private const val DEMO_BASE_LATITUDE_E7 = 539_006_000
+    private const val DEMO_BASE_LONGITUDE_E7 = 275_590_000
+
+    /**
+     * Deterministic E03 s02 debug route (Minsk, ~1e-7 degree units). P0..P2
+     * are short solid steps, P3 jumps ~20 m north-east with `gapBefore` so
+     * the map draws the dashed gap from the previous point; after P3 the
+     * position series holds so the emulator can capture the stable frame.
+     */
+    private val DEMO_ROUTE: List<Pair<Int, Int>> = listOf(
+        539_006_000 to 275_590_000,
+        539_006_500 to 275_591_200,
+        539_007_000 to 275_592_400,
+        539_008_260 to 275_594_550,
+    )
     private const val STALE_PAUSE_MS = 10_000L
     private const val END_DELAY_MS = 2_000L
     private const val NOTIFICATION_DEMO_DELAY_MS = 3_000L

@@ -1,0 +1,11 @@
+﻿Merged lines: 44 (malformed: 0, link-level session=none: 0)
+Rides (primary session_start): 1
+OKR-1 rides without manual reconnect: 1/1 = 100.0% (Passable >= 80% with >= 20 rides): FAIL
+OKR-4 measured cold starts: 1 (required >= 20)
+OKR-4 gaps ms (sorted): 1000
+OKR-4 p95 (nearest-rank, rank 1 of 1): 1000 ms (Good minimum <= 4000 ms): FAIL
+Offsets chosen (lowest rtt per session): 0123456789abcdef: offset=0 rtt=10
+OKR-2 measured latencies (draw + position_draw): 40
+OKR-2 p95 (nearest-rank, rank 38 of 40): 1800 ms (Passable <= 2000 ms): PASS
+OKR-2 position_draw latencies: 20
+OKR-2 position_draw p95 (nearest-rank, rank 19 of 20): 1150 ms (Passable <= 2000 ms): PASS
