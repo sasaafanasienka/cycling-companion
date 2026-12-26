@@ -262,6 +262,7 @@ fun RideScreen(
                 showMap = mapAvailable,
                 mapContent = mapContent,
                 puck = state.mapPosition.puck,
+                positionUpdated = state.mapPosition.positionUpdated,
             )
         }
         if (state.settingsVisible) {

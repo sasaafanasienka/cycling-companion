@@ -57,6 +57,12 @@ data class RideSourceOptions(
      * сборке флаг не читает никто.
      */
     val demoPosition: Boolean = false,
+    /**
+     * Только debug вместе с [demoStream]: ссылка потеряна, затем primary
+     * возвращается с позицией дальше 300 м от показанной (E03 s03). В
+     * продуктовой сборке флаг не читает никто.
+     */
+    val demoFallback: Boolean = false,
 )
 
 /**

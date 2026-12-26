@@ -22,15 +22,16 @@ class EnergyEnvelopeManifestTest {
     private val androidNamespace: String = "http://schemas.android.com/apk/res/android"
 
     @Test
-    fun `the manifest declares exactly one connected device foreground service`() {
+    fun `the manifest declares exactly one foreground service with its guarded location type`() {
         val services = document.getElementsByTagName("service")
         assertEquals(1, services.length, "companion runs exactly one foreground service (E01-REQ-83)")
         val service = services.item(0) as Element
         assertEquals(".app.CompanionLinkService", service.getAttributeNS(androidNamespace, "name"))
         assertEquals("false", service.getAttributeNS(androidNamespace, "exported"))
         assertEquals(
-            "connectedDevice",
+            "connectedDevice|location",
             service.getAttributeNS(androidNamespace, "foregroundServiceType"),
+            "E03-REQ-87: the own fallback adds the guarded location type to the one service",
         )
     }
 
@@ -61,6 +62,9 @@ class EnergyEnvelopeManifestTest {
         val permissions = permissionNames()
         assertTrue("android.permission.FOREGROUND_SERVICE" in permissions)
         assertTrue("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" in permissions)
+        assertTrue("android.permission.FOREGROUND_SERVICE_LOCATION" in permissions)
+        assertTrue("android.permission.ACCESS_FINE_LOCATION" in permissions)
+        assertTrue("android.permission.ACCESS_COARSE_LOCATION" in permissions)
         assertTrue("android.permission.POST_NOTIFICATIONS" in permissions)
         assertFalse(permissions.contains("android.permission.WAKE_LOCK"))
         assertFalse(permissions.contains("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))

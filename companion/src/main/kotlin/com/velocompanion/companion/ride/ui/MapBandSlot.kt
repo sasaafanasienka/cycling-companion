@@ -40,6 +40,7 @@ import com.velocompanion.companion.ride.MapBandState
 import com.velocompanion.companion.ride.MapPoint
 import com.velocompanion.companion.ride.MapPositionRule
 import com.velocompanion.companion.ride.MapStyle
+import com.velocompanion.companion.ride.RideCopy
 import com.velocompanion.companion.ride.MapStyles
 import com.velocompanion.companion.ride.MapTone
 import com.velocompanion.companion.ride.MapToneRule
@@ -97,6 +98,8 @@ fun MapBandSlot(
     showMap: Boolean = false,
     mapContent: (@Composable () -> Unit)? = null,
     puck: MapPoint? = null,
+    /** E03-REQ-93: the first primary after fallback was >300 m from the shown puck. */
+    positionUpdated: Boolean = false,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -179,6 +182,30 @@ fun MapBandSlot(
                     ),
                 ),
         )
+
+        // E03-REQ-93: local >300 m return state. A small caption in the map
+        // band; no new band, control or gesture, and no layout move.
+        if (positionUpdated) {
+            val style = MapStyles.forTone(tone)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = VeloDimens.SPACING_2_DP.dp)
+                    .background(Color(style.background))
+                    .padding(
+                        horizontal = VeloDimens.SPACING_2_DP.dp,
+                        vertical = VeloDimens.SPACING_1_DP.dp,
+                    )
+                    .testTag(MAP_POSITION_UPDATED_TAG),
+            ) {
+                Text(
+                    text = RideCopy.POSITION_UPDATED,
+                    style = type.chip,
+                    color = Color(style.label),
+                    maxLines = 1,
+                )
+            }
+        }
 
         // Зарезервированная зона точки положения: 18dp с кольцом 3dp цвета
         // подложки тона (E03-REQ-59, DESIGN `nav-band`). Точка остаётся в зоне
@@ -356,3 +383,4 @@ internal const val MAP_BAND_TAG = "map-band"
 internal const val MAP_PUCK_ZONE_TAG = "map-puck-zone"
 internal const val MAP_PUCK_TAG = "map-puck"
 internal const val MAP_ATTRIBUTION_TAG = "map-attribution"
+internal const val MAP_POSITION_UPDATED_TAG = "map-position-updated"

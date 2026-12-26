@@ -491,6 +491,19 @@ fun requiredPermissions(capabilities: PlatformCapabilities): List<String> =
     RuntimePermissions.forBle(setOf(BleAccess.SCAN, BleAccess.CONNECT), capabilities) +
         RuntimePermissions.forNotifications(capabilities)
 
+/**
+ * E03-REQ-78/88: own-GNSS fallback permission names (fine + coarse location).
+ *
+ * They ride along with the existing onboarding permission dialog but are not
+ * part of [requiredPermissions] or the pairing gate: a denied optional fallback
+ * permission must never block BLE pairing. The ride screen itself requests no
+ * permission (E02 audit); the shared platform contract stays untouched.
+ */
+fun fallbackLocationPermissions(): List<String> = listOf(
+    RuntimePermissions.ACCESS_FINE_LOCATION,
+    RuntimePermissions.ACCESS_COARSE_LOCATION,
+)
+
 /** Builds the screen state from values; the single source of truth (R39..R50). */
 fun companionOnboarding(input: CompanionOnboardingInput): CompanionOnboardingState {
     if (!input.capabilities.meetsApiFloor) return CompanionOnboardingState.Unsupported(COMPANION_MIN_API)

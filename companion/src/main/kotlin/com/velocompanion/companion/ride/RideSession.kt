@@ -58,6 +58,17 @@ class RideSession(
      * 26, 35). The graph wires the frame source; tests pass a recorder.
      */
     private val sendMediaCommand: (command: Int, commandId: Int) -> Boolean = { _, _ -> false },
+    /**
+     * Own GNSS behind the rider's `minimal-fallback` (E03-REQ-78..95). It is
+     * started only while the mode is active, the BLE link is down and location
+     * is granted; its frames never enter the primary tracker, metrics or journal.
+     */
+    private val ownFixSource: OwnFixSource = NoOwnFixSource,
+    /**
+     * Guarded FGS power seam (E03-REQ-86/87): `true` while the one connection
+     * service must include the `location` foreground-service type.
+     */
+    private val onOwnFixActiveChanged: (Boolean) -> Unit = {},
 ) {
 
     private val arbiter = CenterStageArbiter(clock, acceptedKinds)
@@ -204,6 +215,13 @@ class RideSession(
     private var fallbackOfferJob: Job? = null
     private var fallbackActive: Boolean = false
 
+    /** Own GNSS state: source running, latest own puck and the >300 m return marker. */
+    private var ownFixRunning: Boolean = false
+    private var ownFixPuck: MapPoint? = null
+    private var showOwnFix: Boolean = false
+    private var awaitingPrimaryReturn: Boolean = false
+    private var positionUpdated: Boolean = false
+
     /** Запуск: кадры, состояние связи, доступ и единственный 1 Гц тикер возраста. */
     fun start(scope: CoroutineScope) {
         if (started) return
@@ -214,6 +232,9 @@ class RideSession(
         }
         scope.launch {
             frames.positions.collect { frame -> onPositionFrame(frame) }
+        }
+        scope.launch {
+            ownFixSource.fixes.collect { frame -> onOwnFixFrame(frame) }
         }
         scope.launch {
             frames.link.collect { link -> onLinkChanged(link.hasLink) }
@@ -643,7 +664,19 @@ class RideSession(
     fun onPositionFrame(frame: PositionFrame) {
         if (ended) return
         if (!frames.link.value.hasLink) return
+        val shown = shownPoint()
         if (!positionTracker.accept(frame)) return
+        if (awaitingPrimaryReturn) {
+            positionUpdated = OwnFixRule.returnJumpIsLarge(
+                shown,
+                MapPoint(frame.latitudeE7, frame.longitudeE7),
+            )
+            awaitingPrimaryReturn = false
+        }
+        if (showOwnFix) {
+            showOwnFix = false
+            ownFixPuck = null
+        }
         positionSerial += 1L
         latestPositionSerial = positionSerial
         latestPositionFrame = frame
@@ -651,6 +684,51 @@ class RideSession(
             pendingPositionDraws.addLast(PendingPositionDraw(positionSerial, frame))
             publish()
         }
+    }
+
+    /**
+     * E03-REQ-78..92: an own GNSS sample while fallback is armed and the link
+     * is down. It only changes the own-fix puck; it never feeds the primary
+     * tracker, a ride metric, the ride line or the journal.
+     */
+    private fun onOwnFixFrame(frame: PositionFrame) {
+        if (!frame.ownFix) return
+        if (!OwnFixRule.shouldRun(fallbackActive, frames.link.value.hasLink, access.location)) return
+        ownFixPuck = MapPoint(frame.latitudeE7, frame.longitudeE7)
+        showOwnFix = true
+        positionUpdated = false
+        if (screenOn) publish()
+    }
+
+    /** What the map currently shows: the own-fix puck while it is active, else the primary puck. */
+    private fun shownPoint(): MapPoint? {
+        val own = ownFixPuck
+        if (fallbackActive && showOwnFix && own != null) return own
+        return positionTracker.state.puck
+    }
+
+    /**
+     * E03-REQ-78, 86, 88: start/stop the own source and the guarded FGS
+     * `location` type together. The mode flag itself is never touched here.
+     */
+    private fun syncOwnFixSource() {
+        val shouldRun = OwnFixRule.shouldRun(fallbackActive, frames.link.value.hasLink, access.location)
+        if (shouldRun == ownFixRunning) return
+        ownFixRunning = shouldRun
+        if (shouldRun) {
+            ownFixSource.start()
+        } else {
+            ownFixSource.stop()
+        }
+        onOwnFixActiveChanged(shouldRun)
+    }
+
+    /** Explicit owner stop (screen graph teardown): no fallback source may outlive the ride screen. */
+    fun stop() {
+        if (!ownFixRunning) return
+        ownFixRunning = false
+        ownFixSource.stop()
+        onOwnFixActiveChanged(false)
     }
 
     /**
@@ -1163,11 +1241,17 @@ class RideSession(
                 linkDownSinceMillis = clock.nowMillis()
                 scheduleFallbackOfferDeadline()
             }
+            // A fresh link loss starts a new fallback cycle; any earlier
+            // "position updated" state from the previous return is stale.
+            positionUpdated = false
         } else {
+            val wasDown = linkDownSinceMillis != null
+            if (wasDown && fallbackActive) awaitingPrimaryReturn = true
             linkDownSinceMillis = null
             fallbackOfferJob?.cancel()
             fallbackOfferJob = null
         }
+        syncOwnFixSource()
         publish()
     }
 
@@ -1197,6 +1281,7 @@ class RideSession(
      */
     fun refreshAccess() {
         access = accessSource.read()
+        syncOwnFixSource()
         publish()
     }
 
@@ -1209,13 +1294,44 @@ class RideSession(
     fun toggleFallback(): Boolean {
         if (fallbackActive) {
             fallbackActive = false
+            clearOwnFixState()
+            syncOwnFixSource()
             publish()
             return true
         }
         if (!fallbackOffered() || access.location !is RideAccess.Granted) return false
         fallbackActive = true
+        clearOwnFixState()
+        syncOwnFixSource()
         publish()
         return true
+    }
+
+    /** Drop every own-fix display/return marker while keeping the primary tracker untouched. */
+    private fun clearOwnFixState() {
+        ownFixPuck = null
+        showOwnFix = false
+        awaitingPrimaryReturn = false
+        positionUpdated = false
+    }
+
+    /**
+     * The map state: the primary tracker owns the ride line; an active own fix
+     * only replaces the puck and marks it `ownFix`. E03-REQ-92..95.
+     */
+    private fun mapPosition(): RideMapPosition {
+        val primary = positionTracker.state
+        val own = ownFixPuck
+        return if (fallbackActive && showOwnFix && own != null) {
+            RideMapPosition(
+                puck = own,
+                line = primary.line,
+                ownFix = true,
+                positionUpdated = positionUpdated,
+            )
+        } else {
+            primary.copy(ownFix = false, positionUpdated = positionUpdated)
+        }
     }
 
     /**
@@ -1254,6 +1370,8 @@ class RideSession(
         positionSerial = 0L
         // E03-REQ-67: the line is cleared, the map and its last puck stay.
         positionTracker.clearLine()
+        awaitingPrimaryReturn = false
+        positionUpdated = false
         awaitingData = false
         awaitingJob?.cancel()
         awaitingJob = null
@@ -1551,7 +1669,7 @@ class RideSession(
             // `E03` передаст сюда свой рендерер и последний кадр, и то же правило
             // отдаст `LastFrame` — экран при этом не меняется (E02-REQ-62, 67).
             map = MapBandRule.stateFor(),
-            mapPosition = positionTracker.state,
+            mapPosition = mapPosition(),
             stripRequested = stripRequested,
             stripVisible = stripVisible,
             highContrast = settings.highContrast,

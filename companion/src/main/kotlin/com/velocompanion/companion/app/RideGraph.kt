@@ -1,6 +1,9 @@
 package com.velocompanion.companion.app
 
 import com.velocompanion.companion.platform.SystemMonotonicClock
+import com.velocompanion.companion.ride.FallbackPowerPort
+import com.velocompanion.companion.ride.NoOwnFixSource
+import com.velocompanion.companion.ride.OwnFixSource
 import com.velocompanion.companion.ride.ResidentKind
 import com.velocompanion.companion.ride.ResidentRequest
 import com.velocompanion.companion.ride.ResidentSource
@@ -60,6 +63,10 @@ class RideGraph(
     accessSource: RideAccessSource = RideAccessSource { RideAccessSnapshot() },
     private val onOpenAppSettings: (() -> Unit)? = null,
     private val demoHoldZeros: Boolean = false,
+    /** E03 s03: own GNSS behind the rider's fallback toggle; none in previews/tests. */
+    ownFixSource: OwnFixSource = NoOwnFixSource,
+    /** E03-REQ-86/87: guarded FGS `location` type driven from the session's own-fix state. */
+    private val fallbackPower: FallbackPowerPort = FallbackPowerPort { },
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -77,6 +84,8 @@ class RideGraph(
         accessSource = accessSource,
         awaitingDataDelayMs = if (demoHoldZeros) Long.MAX_VALUE else VeloTimings.AWAITING_DATA_MS,
         sendMediaCommand = { command, commandId -> frames.sendMediaCommand(command, commandId) },
+        ownFixSource = ownFixSource,
+        onOwnFixActiveChanged = fallbackPower::setLocationFallback,
     )
 
     private var demoJob: Job? = null
@@ -155,6 +164,7 @@ class RideGraph(
     fun stop() {
         demoJob?.cancel()
         demoJob = null
+        session.stop()
         scope.cancel()
     }
 

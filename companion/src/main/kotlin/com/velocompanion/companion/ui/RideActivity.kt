@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.velocompanion.companion.BuildConfig
+import com.velocompanion.companion.app.CompanionLinkService
 import com.velocompanion.companion.app.RideGraph
 import com.velocompanion.companion.map.MapAvailability
 import com.velocompanion.companion.map.MapAvailabilityFacts
@@ -31,8 +32,10 @@ import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.AndroidRideAccessSource
+import com.velocompanion.companion.platform.AndroidOwnFixSource
 import com.velocompanion.companion.platform.AndroidRideWindow
 import com.velocompanion.companion.ride.CompanionRideRuntime
+import com.velocompanion.companion.ride.FallbackPowerPort
 import com.velocompanion.companion.ride.ResidentKind
 import com.velocompanion.companion.ride.RideSettings
 import com.velocompanion.companion.ride.RideSettingsRepository
@@ -84,6 +87,7 @@ class RideActivity : ComponentActivity() {
             demoNotification = intent.getStringExtra(EXTRA_DEMO_NOTIFICATION),
             demoMedia = intent.getStringExtra(EXTRA_DEMO_MEDIA),
             demoPosition = intent.getBooleanExtra(EXTRA_DEMO_POSITION, false),
+            demoFallback = intent.getBooleanExtra(EXTRA_DEMO_FALLBACK, false),
         )
         val frames = RideSourceProvider.create(options)
 
@@ -114,6 +118,12 @@ class RideActivity : ComponentActivity() {
             permissions = AndroidPermissionGateway(applicationContext, capabilities),
             bluetooth = AndroidBluetoothStatusSource(applicationContext),
         )
+        // E03 s03: own GNSS only behind the rider's fallback button; the
+        // callback drives the one connection service's guarded `location` type.
+        val fallbackPower = FallbackPowerPort { active ->
+            CompanionRideRuntime.fallbackLocationActive = active
+            CompanionLinkService.refresh(applicationContext)
+        }
         val ride = RideGraph(
             frames = frames,
             demoCard = options.demoCard,
@@ -123,6 +133,8 @@ class RideActivity : ComponentActivity() {
             accessSource = accessSource,
             onOpenAppSettings = ::openAppSettings,
             demoHoldZeros = intent.getBooleanExtra(EXTRA_DEMO_ZEROS, false),
+            ownFixSource = AndroidOwnFixSource(applicationContext),
+            fallbackPower = fallbackPower,
         )
         graph = ride
         ride.start()
@@ -306,6 +318,9 @@ class RideActivity : ComponentActivity() {
 
         /** Только debug вместе с `demo_stream`: движущийся ряд `position` для карты E03 s02. */
         const val EXTRA_DEMO_POSITION: String = "demo_position"
+
+        /** Только debug вместе с `demo_stream`: fallback, затем возврат primary >300 м (E03 s03). */
+        const val EXTRA_DEMO_FALLBACK: String = "demo_fallback"
 
         /** Только debug: держать нули до первого кадра дольше 1 с для скриншота (E02-REQ-135). */
         const val EXTRA_DEMO_ZEROS: String = "demo_zeros"

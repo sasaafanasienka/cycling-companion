@@ -68,6 +68,7 @@ import com.velocompanion.companion.onboarding.StepView
 import com.velocompanion.companion.onboarding.SystemScreen
 import com.velocompanion.companion.onboarding.autoConnectDiagnosticsText
 import com.velocompanion.companion.onboarding.companionOnboarding
+import com.velocompanion.companion.onboarding.fallbackLocationPermissions
 import com.velocompanion.companion.onboarding.identityDiagnosticsText
 import com.velocompanion.companion.onboarding.networkDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
@@ -226,7 +227,7 @@ class CompanionActivity : ComponentActivity() {
     private fun perform(action: CompanionAction) {
         when (action) {
             is CompanionAction.RequestPermissions ->
-                permissionLauncher.launch(action.permissions.toTypedArray())
+                requestOnboardingPermissions(action.permissions)
 
             is CompanionAction.OpenSystemScreen -> openSystemScreen(action.screen)
 
@@ -265,7 +266,7 @@ class CompanionActivity : ComponentActivity() {
     private fun startConnect() {
         refreshPlatform()
         when (val step = nextConnectStep(currentInput())) {
-            is ConnectStep.RequestPermissions -> permissionLauncher.launch(step.permissions.toTypedArray())
+            is ConnectStep.RequestPermissions -> requestOnboardingPermissions(step.permissions)
             ConnectStep.EnableBluetooth -> openSystemScreen(SystemScreen.EnableBluetooth)
             ConnectStep.OpenAppSettings -> openSystemScreen(SystemScreen.AppSettings)
             ConnectStep.StartSearch -> {
@@ -275,6 +276,18 @@ class CompanionActivity : ComponentActivity() {
 
             ConnectStep.Blocked -> Unit
         }
+    }
+
+    /**
+     * E01 onboarding still owns every runtime request (E02 audit). The own-GNSS
+     * fallback adds the two location names to the same dialog without making
+     * them part of the required/missing list, so pairing is never gated on an
+     * optional fallback permission (E03-REQ-88).
+     */
+    private fun requestOnboardingPermissions(permissions: List<String>) {
+        permissionLauncher.launch(
+            (permissions + fallbackLocationPermissions()).distinct().toTypedArray(),
+        )
     }
 
     private fun currentInput(): CompanionOnboardingInput = CompanionOnboardingInput(
