@@ -1,0 +1,19 @@
+E03 s01 final verification (2026-12-26, branch feat/e03-s01-map-band-renderer-and-network, baseline d77441f8cb39325b3468bd2ac7f9d1ac2ce812c9)
+
+.gradlew.bat test — BUILD SUCCESSFUL
+  protocol 85 tests, primary 322 tests, companion 732 tests; 1139 total; 0 failures, 0 errors, 0 skipped.
+  New companion map tests: MapStyleConfigTest 5, MapAvailabilityTest 8, MapFramePolicyTest 3, TileCacheTest 5, MapTileHttpTest 6, MapSourceAuditTest 6 (33).
+.gradlew.bat assembleDebug — BUILD SUCCESSFUL (companion default debug artifacts only arm64-v8a/armeabi-v7a; companion-debug.apk = universal copy)
+.gradlew.bat lint — BUILD SUCCESSFUL; companion 0 issues; primary 1 pre-existing UseKtx warning.
+.gradlew.bat check — BUILD SUCCESSFUL (checkAppCopyParity, checkPlatformGuard, checkProtocolPurity included).
+.gradlew.bat :companion:assembleRelease — BUILD SUCCESSFUL (release splits + universal, unsigned).
+tickets.py trace epic-e03-map-and-position — plan coverage for 3.1 with no missing ids/context.
+
+apkanalyzer (cmdline-tools latest, direct ApkAnalyzerCli):
+  release split arm64-v8a: 13,687,992 B vs baseline release 8,755,109 B -> +4,932,883 B (+4.70 MiB), <= 6 MiB
+  release split armeabi-v7a: 13,130,752 B -> +4,375,643 B (+4.17 MiB), <= 6 MiB
+  debug split arm64-v8a: 17,796,857 B vs baseline debug 12,253,179 B -> +5,543,678 B (+5.29 MiB)
+  debug split armeabi-v7a: 17,140,557 B -> +4,887,378 B (+4.66 MiB)
+  release universal: 16,994,530 B (+8.24 MiB total, both ABIs)
+  default/release APKs: libmaplibre.so only in lib/arm64-v8a and lib/armeabi-v7a; no x86/x86_64
+  compressed libmaplibre.so: release arm64 3,859,102 B; release v7a 3,302,174 B

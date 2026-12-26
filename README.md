@@ -74,6 +74,19 @@ adb install -r velocompanion-primary-<версия>-debug.apk     # основн
 
 Планирование и решения — в `_bmad-output/`: PRD, архитектурный хребет, ADR и тикеты.
 
+## Карта (dev и prod)
+
+`companion` рисует карту через MapLibre Native 13.8.0 (OpenGL ES-вариант `android-sdk-opengl`, зависимость только в `:companion`). Dev-сборка использует публичный демо-стиль MapLibre без ключа — это карта стран и границ, а не улиц: она годится для рендера и проверок, но не для городской навигации (провайдер F-1 ещё открыт).
+
+Prod-сборка берёт keyed style URL и атрибуцию только из `local.properties` (или переменных окружения):
+
+```properties
+velocompanion.mapStyleUrl=https://<provider>/style.json?key=<secret>
+velocompanion.mapAttribution=© <Provider>
+```
+
+Ключ и URL в git не коммитятся; пустой URL — валидное состояние `NoKey` (полоса показывает «Нет карты» и «Тетеринг на основном телефоне»). Тайлы, глифы и спрайты идут собственным HTTP приложения через файловый LRU-кэш до 200 МБ (`files/map-tiles`, ключи `z/x/y`), не более двух запросов одновременно, с уважением `Cache-Control`; офлайн отдаётся только кэш. `:primary` и `:protocol` тайлы не проксируют и карту не содержат.
+
 ## Лицензия
 
 TBD.

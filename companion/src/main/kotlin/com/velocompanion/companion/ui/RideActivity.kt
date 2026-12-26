@@ -10,16 +10,29 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.velocompanion.companion.BuildConfig
 import com.velocompanion.companion.app.RideGraph
+import com.velocompanion.companion.map.MapAvailability
+import com.velocompanion.companion.map.MapAvailabilityFacts
+import com.velocompanion.companion.map.MapAvailabilityRule
+import com.velocompanion.companion.map.MapScreen
+import com.velocompanion.companion.map.MapStyleConfig
+import com.velocompanion.companion.network.NetworkState
+import com.velocompanion.companion.network.TileAccess
 import com.velocompanion.companion.platform.AndroidBluetoothStatusSource
 import com.velocompanion.companion.platform.AndroidPermissionGateway
 import com.velocompanion.companion.platform.AndroidPlatformCapabilities
 import com.velocompanion.companion.platform.AndroidRideAccessSource
 import com.velocompanion.companion.platform.AndroidRideWindow
+import com.velocompanion.companion.ride.CompanionRideRuntime
 import com.velocompanion.companion.ride.ResidentKind
 import com.velocompanion.companion.ride.RideSettings
 import com.velocompanion.companion.ride.RideSettingsRepository
@@ -28,6 +41,7 @@ import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.companion.ride.RideWindowPort
 import com.velocompanion.companion.ride.RideWindowRule
 import com.velocompanion.companion.ride.SharedPreferencesRideSettingsStore
+import com.velocompanion.companion.ride.SpeedValue
 import com.velocompanion.companion.ride.ui.CallCard
 import com.velocompanion.companion.ride.ui.CenterCardStub
 import com.velocompanion.companion.ride.ui.MediaCard
@@ -120,6 +134,52 @@ class RideActivity : ComponentActivity() {
         setContent {
             VelocompanionTheme {
                 val state by ride.state.collectAsState()
+                // E03 reads E06's network snapshot: NetworkState and the TileAccess
+                // verdict are consumed, never recomputed here (E03-REQ-28..34).
+                val network by CompanionRideRuntime.network.snapshot.collectAsState()
+                val mapSource = remember {
+                    MapStyleConfig.forBuild(
+                        isDebug = BuildConfig.DEBUG,
+                        prodStyleUrl = BuildConfig.MAP_STYLE_URL,
+                        prodAttribution = BuildConfig.MAP_ATTRIBUTION,
+                    )
+                }
+                var rendererFailed by remember { mutableStateOf(false) }
+                var quotaExceeded by remember { mutableStateOf(false) }
+                var tileAvailable by remember { mutableStateOf(true) }
+                val availability = MapAvailabilityRule.evaluate(
+                    MapAvailabilityFacts(
+                        network = network,
+                        source = mapSource,
+                        rendererReady = !rendererFailed,
+                        quotaExceeded = quotaExceeded,
+                        tileAvailable = tileAvailable,
+                    ),
+                )
+                val showMap = availability == MapAvailability.Ready
+                val moving = (state.speed as? SpeedValue.Digits)?.kmh?.let { it > 0 } ?: false
+                val mapContent: (@Composable () -> Unit)? =
+                    if (!mapSource.missingKey && !rendererFailed) {
+                        {
+                            MapScreen(
+                                source = mapSource,
+                                moving = moving,
+                                networkUp = network.state == NetworkState.UP,
+                                tileAccessAvailable = {
+                                    val snapshot = CompanionRideRuntime.network.snapshot.value
+                                    snapshot.state == NetworkState.UP &&
+                                        snapshot.tileAccess == TileAccess.AVAILABLE
+                                },
+                                onRendererFailed = { rendererFailed = true },
+                                onQuotaExceeded = { quotaExceeded = true },
+                                onMapLoadFailed = { tileAvailable = false },
+                                onMapLoaded = { tileAvailable = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else {
+                        null
+                    }
                 LaunchedEffect(state.brightnessPercent) {
                     RideWindowRule.applyBrightness(windowPort, state.brightnessPercent)
                 }
@@ -132,6 +192,9 @@ class RideActivity : ComponentActivity() {
                         actions = ride.actions,
                         onDrawn = ride::onDrawn,
                         onOverlap = ride::onOverlap,
+                        mapAttribution = mapSource.attribution,
+                        mapAvailable = showMap,
+                        mapContent = mapContent,
                         cardContent = { resident ->
                             val notification = state.notification
                             val call = state.call

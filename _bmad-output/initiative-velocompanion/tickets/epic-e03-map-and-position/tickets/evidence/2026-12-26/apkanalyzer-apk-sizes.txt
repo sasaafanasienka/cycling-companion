@@ -1,0 +1,18 @@
+﻿[baseline-release] summary: com.velocompanion.companion	20	0.7.1
+[baseline-release] file-size bytes: 8755109
+[baseline-debug] summary: com.velocompanion.companion	20	0.7.1
+[baseline-debug] file-size bytes: 12253179
+[new-release-arm64-v8a] summary: com.velocompanion.companion	20	0.7.1
+[new-release-arm64-v8a] file-size bytes: 13687992
+[new-release-armeabi-v7a] summary: com.velocompanion.companion	20	0.7.1
+[new-release-armeabi-v7a] file-size bytes: 13130752
+[new-release-universal] summary: com.velocompanion.companion	20	0.7.1
+[new-release-universal] file-size bytes: 16994530
+[new-debug-arm64-v8a] summary: com.velocompanion.companion	20	0.7.1
+[new-debug-arm64-v8a] file-size bytes: 17796857
+[new-debug-armeabi-v7a] summary: com.velocompanion.companion	20	0.7.1
+[new-debug-armeabi-v7a] file-size bytes: 17140557
+[new-debug-universal] summary: com.velocompanion.companion	20	0.7.1
+[new-debug-universal] file-size bytes: 21304551
+[new-debug-compat-name] summary: com.velocompanion.companion	20	0.7.1
+[new-debug-compat-name] file-size bytes: 21304551

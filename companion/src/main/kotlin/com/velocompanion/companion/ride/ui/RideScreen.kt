@@ -71,6 +71,14 @@ fun RideScreen(
     cardContent: @Composable (Resident) -> Unit = { CenterCardStub(highContrast = state.highContrast) },
     onDrawn: () -> Unit = {},
     onOverlap: ((cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) -> Unit)? = null,
+    /**
+     * Рендерер карты E03 и её атрибуция. Слот полосы не меняет раскладку:
+     * карта заполняет уже отведённые 30%, пока доступность `Ready`; иначе
+     * остаётся заглушка E02. По умолчанию пусто — E02-предпросмотр без карты.
+     */
+    mapAttribution: String = "",
+    mapAvailable: Boolean = false,
+    mapContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalVeloColors.current
     val type = LocalVeloTypography.current
@@ -250,6 +258,9 @@ fun RideScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(mapHeight),
+                attribution = mapAttribution,
+                showMap = mapAvailable,
+                mapContent = mapContent,
             )
         }
         if (state.settingsVisible) {
