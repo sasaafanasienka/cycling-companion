@@ -106,23 +106,25 @@ class NetworkSourceAuditTest {
     }
 
     @Test
-    fun `companion declares only the install-time network state and map internet permissions`() {
+    fun `companion declares only the network state, map internet and guarded fallback location permissions`() {
         val permissions = permissionNames("companion/src/main/AndroidManifest.xml")
         assertEquals(
             setOf(
                 "android.permission.BLUETOOTH",
                 "android.permission.BLUETOOTH_ADMIN",
                 "android.permission.ACCESS_FINE_LOCATION",
+                "android.permission.ACCESS_COARSE_LOCATION",
                 "android.permission.BLUETOOTH_SCAN",
                 "android.permission.BLUETOOTH_CONNECT",
                 "android.permission.POST_NOTIFICATIONS",
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+                "android.permission.FOREGROUND_SERVICE_LOCATION",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.INTERNET",
             ),
             permissions.toSet(),
-            "E06 adds only ACCESS_NETWORK_STATE; E03 adds only INTERNET for its own map HTTP (E03-REQ-44)",
+            "E06 adds only ACCESS_NETWORK_STATE; E03 s01 adds INTERNET for map HTTP; s03 adds only own-GNSS location/foreground declarations (E03-REQ-44, 88)",
         )
         assertTrue(
             permissions.contains("android.permission.INTERNET"),

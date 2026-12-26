@@ -403,4 +403,14 @@ object CompanionRideRuntime {
      * the same process runtime as the ride screen.
      */
     val network: NetworkProbe = NetworkProbe()
+
+    /**
+     * E03-REQ-86/87: true only while the rider's `minimal-fallback` is active,
+     * the BLE link is down and location is granted. `RideActivity`/`RideGraph`
+     * drive it from the session; the one `CompanionLinkService` reads it to add
+     * the guarded `location` foreground-service type and returns to
+     * `connectedDevice` when the session clears the flag.
+     */
+    @Volatile
+    var fallbackLocationActive: Boolean = false
 }

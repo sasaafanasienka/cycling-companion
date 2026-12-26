@@ -73,6 +73,7 @@ import com.velocompanion.companion.onboarding.networkDiagnosticsText
 import com.velocompanion.companion.onboarding.nextConnectStep
 import com.velocompanion.companion.pairing.PairingPeer
 import com.velocompanion.companion.platform.BluetoothStatus
+import com.velocompanion.companion.platform.RuntimePermissions
 import com.velocompanion.companion.ride.RideSourceProvider
 import com.velocompanion.companion.ui.theme.LocalVeloColors
 import com.velocompanion.companion.ui.theme.VeloDimens
@@ -226,7 +227,7 @@ class CompanionActivity : ComponentActivity() {
     private fun perform(action: CompanionAction) {
         when (action) {
             is CompanionAction.RequestPermissions ->
-                permissionLauncher.launch(action.permissions.toTypedArray())
+                requestOnboardingPermissions(action.permissions)
 
             is CompanionAction.OpenSystemScreen -> openSystemScreen(action.screen)
 
@@ -265,7 +266,7 @@ class CompanionActivity : ComponentActivity() {
     private fun startConnect() {
         refreshPlatform()
         when (val step = nextConnectStep(currentInput())) {
-            is ConnectStep.RequestPermissions -> permissionLauncher.launch(step.permissions.toTypedArray())
+            is ConnectStep.RequestPermissions -> requestOnboardingPermissions(step.permissions)
             ConnectStep.EnableBluetooth -> openSystemScreen(SystemScreen.EnableBluetooth)
             ConnectStep.OpenAppSettings -> openSystemScreen(SystemScreen.AppSettings)
             ConnectStep.StartSearch -> {
@@ -275,6 +276,18 @@ class CompanionActivity : ComponentActivity() {
 
             ConnectStep.Blocked -> Unit
         }
+    }
+
+    /**
+     * E01 onboarding still owns every runtime request (E02 audit). The own-GNSS
+     * fallback adds the two location names to the same dialog without making
+     * them part of the required/missing list, so pairing is never gated on an
+     * optional fallback permission (E03-REQ-88).
+     */
+    private fun requestOnboardingPermissions(permissions: List<String>) {
+        permissionLauncher.launch(
+            (permissions + RuntimePermissions.forOwnLocation()).distinct().toTypedArray(),
+        )
     }
 
     private fun currentInput(): CompanionOnboardingInput = CompanionOnboardingInput(

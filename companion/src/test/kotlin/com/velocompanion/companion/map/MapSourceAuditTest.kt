@@ -89,23 +89,25 @@ class MapSourceAuditTest {
     }
 
     @Test
-    fun `INTERNET belongs to the companion and the permission set adds no runtime permission`() {
+    fun `INTERNET belongs to the companion and the manifest adds only the guarded fallback location`() {
         val companion = permissions("companion/src/main/AndroidManifest.xml")
         assertEquals(
             setOf(
                 "android.permission.BLUETOOTH",
                 "android.permission.BLUETOOTH_ADMIN",
                 "android.permission.ACCESS_FINE_LOCATION",
+                "android.permission.ACCESS_COARSE_LOCATION",
                 "android.permission.BLUETOOTH_SCAN",
                 "android.permission.BLUETOOTH_CONNECT",
                 "android.permission.POST_NOTIFICATIONS",
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+                "android.permission.FOREGROUND_SERVICE_LOCATION",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.INTERNET",
             ),
             companion.toSet(),
-            "E03 adds only install-time INTERNET for the companion's own map HTTP (E03-REQ-44, 45)",
+            "E03 s01 adds install-time INTERNET; s03 adds only the own-GNSS location/foreground declarations (E03-REQ-44, 45, 88)",
         )
         val file = projectFile("primary/src/main/AndroidManifest.xml")
         assertFalse(permissions("primary/src/main/AndroidManifest.xml").any { it.contains("INTERNET") }, "primary must not declare INTERNET")

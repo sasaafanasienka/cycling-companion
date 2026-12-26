@@ -38,6 +38,16 @@ data class RideLineSegment(val points: List<MapPoint>, val dashed: Boolean)
 data class RideMapPosition(
     val puck: MapPoint? = null,
     val line: List<RideLineSegment> = emptyList(),
+    /**
+     * E03-REQ-92: the shown puck came from the companion's own GNSS fallback
+     * (`ownFix = true`), not from a primary position frame.
+     */
+    val ownFix: Boolean = false,
+    /**
+     * E03-REQ-93: the first primary after fallback was >300 m from the shown
+     * puck; the map band shows «позиция обновлена».
+     */
+    val positionUpdated: Boolean = false,
 )
 
 /**

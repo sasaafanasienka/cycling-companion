@@ -21,15 +21,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Только debug: приблизительная локация объявляется без maxSdkVersion=30,
-      чтобы эмулятор (API 37) мог выдать её через `pm grant` и снять режим
-      `minimal-fallback` с включённой кнопкой; точная локация остаётся с
-      maxSdkVersion=30 из main-манифеста. В release манифест не меняется:
-      собственный GPS и его разрешение — граница E03/E01, а здесь проверяется
-      только рендер экрана по состоянию платформенного фасада.
+      Локация для собственного GNSS-резерва объявлена в main-манифесте
+      (E03-REQ-78..88); debug-манифест её больше не дублирует. Здесь остаются
+      только экспорт экранов и debug-сценарии.
     -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-
     <application>
         <activity
             android:name=".ui.CompanionActivity"

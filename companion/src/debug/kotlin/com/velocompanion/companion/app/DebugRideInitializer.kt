@@ -79,6 +79,13 @@ class DebugRideInitializer : ContentProvider() {
                     CompanionRideRuntime.feed
                 }
 
+                options.demoStream && options.demoFallback -> {
+                    // Debug-only: E03 s03 emulator proof of the fallback return:
+                    // link is down first, then a primary position >300 m away.
+                    DebugStationaryPrimary.start(DebugRideScenario.FallbackReturn)
+                    CompanionRideRuntime.feed
+                }
+
                 options.demoStream && options.demoPosition -> {
                     // Debug-only: E03 s02 emulator proof of the moving puck, ride
                     // line and gap through the real feed and position frames.
@@ -146,6 +153,9 @@ private enum class DebugRideScenario {
 
     /** E03 s02: движущийся ряд `position` с разрывом `gapBefore` для карты. */
     Position,
+
+    /** E03 s03: связь потеряна, затем primary возвращается дальше 300 м. */
+    FallbackReturn,
 }
 
 /**
@@ -190,6 +200,7 @@ private object DebugStationaryPrimary {
             when (scenario) {
                 DebugRideScenario.Stationary -> handler.postDelayed(this, TICK_MS)
                 DebugRideScenario.Position -> handler.postDelayed(this, TICK_MS)
+                DebugRideScenario.FallbackReturn -> handler.postDelayed(this, TICK_MS)
                 DebugRideScenario.Stale -> when {
                     ticks < LIVE_FRAMES -> handler.postDelayed(this, TICK_MS)
                     ticks == LIVE_FRAMES -> handler.postDelayed(resume, STALE_PAUSE_MS)
@@ -623,6 +634,10 @@ private object DebugStationaryPrimary {
 
     private fun emitFrames() {
         val feed = CompanionRideRuntime.feed
+        if (scenario == DebugRideScenario.FallbackReturn && ticks < FALLBACK_LINK_RETURN_TICKS) {
+            feed.onLinkDown()
+            return
+        }
         feed.onLinkUp()
         when (scenario) {
             DebugRideScenario.Stationary -> {
@@ -701,6 +716,43 @@ private object DebugStationaryPrimary {
                 }
             }
 
+            DebugRideScenario.FallbackReturn -> {
+                // E03 s03: after the fallback was armed by the rider's tap, the
+                // primary returns at a point >300 m north of the demo base fix.
+                val sampledAt = SystemClock.elapsedRealtime() and 0xFFFF_FFFFL
+                feed.onFrame(
+                    Frame(
+                        seq = seq++,
+                        payload = TelemetryPayload(
+                            speedCentimetersPerSecond = DEMO_POSITION_SPEED_CMS,
+                            distanceMeters = 100L + ticks * 7L,
+                            elapsedSeconds = 30L + ticks,
+                            sampledAtMillis = sampledAt,
+                            batteryPercent = 84,
+                            gpsFix = TelemetryPayload.GPS_FIX_3D,
+                            gpsStale = false,
+                            rideRunning = true,
+                        ),
+                    ),
+                )
+                feed.onFrame(
+                    Frame(
+                        seq = seq++,
+                        payload = PositionPayload(
+                            latitudeE7 = DEMO_BASE_LATITUDE_E7 + FALLBACK_RETURN_LAT_DELTA_E7,
+                            longitudeE7 = DEMO_BASE_LONGITUDE_E7,
+                            speedCentimetersPerSecond = DEMO_POSITION_SPEED_CMS,
+                            accuracyDecimeters = 50,
+                            fixQuality = TelemetryPayload.GPS_FIX_3D,
+                            ownFix = false,
+                            gapBefore = false,
+                            sampledAtMillis = sampledAt,
+                        ),
+                    ),
+                )
+                elapsedSeconds += 1L
+            }
+
             DebugRideScenario.Stale, DebugRideScenario.End -> {
                 val sampledAt = SystemClock.elapsedRealtime() and 0xFFFF_FFFFL
                 feed.onFrame(
@@ -739,6 +791,12 @@ private object DebugStationaryPrimary {
 
     private const val TICK_MS = 1_000L
     private const val LIVE_FRAMES = 3
+
+    /** E03 s03: link is down for this many 1 s ticks, then primary returns. */
+    private const val FALLBACK_LINK_RETURN_TICKS: Int = 14
+
+    /** ≈445 m north of the demo base fix, so the first primary is >300 m away. */
+    private const val FALLBACK_RETURN_LAT_DELTA_E7: Int = 40_000
     private const val DEMO_POSITION_SPEED_CMS = 700
     private const val DEMO_GAP_INDEX = 3
     private const val DEMO_BASE_LATITUDE_E7 = 539_006_000

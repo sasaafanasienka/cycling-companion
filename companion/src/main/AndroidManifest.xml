@@ -14,21 +14,24 @@
 
       BLE (s04): `companion` ищет сервис `primary` и подключается. На API 31+
       это runtime-разрешения SCAN/CONNECT; на 26–30 скан без локации не отдаёт
-      результатов, поэтому ACCESS_FINE_LOCATION объявлена до 30 включительно
-      (E01-REQ-70, ADR-011). Запрос показывается онбордингом s06.
+      результатов, поэтому ACCESS_FINE_LOCATION объявлена и до 31 (E01-REQ-70,
+      ADR-011). С API 31+ та же локация нужна только собственному GNSS-резерву
+      `minimal-fallback` (E03-REQ-78..88); онбординг запрашивает её тем же
+      системным диалогом, не блокируя сопряжение отказом в необязательном резерве.
 
       Один foreground-сервис связи (E01-REQ-83, ADR-010): тип `connectedDevice`,
-      без типа синхронизации, `location` и остальных типов. На API 34+ для него нужны
-      `FOREGROUND_SERVICE_CONNECTED_DEVICE` и runtime `BLUETOOTH_CONNECT`;
-      `POST_NOTIFICATIONS` (33+) только показывает ongoing-уведомление и не
-      останавливает сервис при отказе.
+      без типа синхронизации; `location` добавляется только guarded-веткой, пока
+      rider-owned `minimal-fallback` активен, связи нет и локация разрешена
+      (E03-REQ-86/87). На API 34+ для него нужны
+      `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION`
+      (ветка резерва) и runtime `BLUETOOTH_CONNECT`; `POST_NOTIFICATIONS` (33+)
+      только показывает ongoing-уведомление и не останавливает сервис при отказе.
 
       `neverForLocation` у BLUETOOTH_SCAN — не украшение: без него система на
       API 31+ считает, что скан выводит местоположение, и требует
-      ACCESS_FINE_LOCATION, которой на этих версиях нет (maxSdkVersion="30").
-      Скан тогда молча возвращает пусто — ровно та поломка, из-за которой два
-      реальных телефона не находили друг друга в 0.3.1. Приложение местоположение
-      из BLE не выводит, поэтому флаг честный, а не подавление проверки.
+      ACCESS_FINE_LOCATION. Приложение местоположение из BLE не выводит, а
+      локация для резерва приходит только из `LocationManager`; поэтому флаг
+      остаётся честным, а не подавлением проверки.
 
       Тема тёмная намеренно: `companion` висит на руле под солнцем, тёмный фон
       даёт меньше блика и меньше расхода OLED, а читаемость держится на
@@ -40,9 +43,9 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="30" />
+    <!-- Собственный GNSS minimal-fallback (E03-REQ-88); на 26–30 также нужна скану. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Скан не выводит местоположение: флаг снимает требование локации на 31+. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
@@ -52,6 +55,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!--
       Наблюдение за сетью (E06-REQ-20, ADR-012) и собственный HTTP тайлов
       (E03-REQ-44, R27): оба разрешения только установочные, runtime-диалога
@@ -92,14 +96,16 @@
             tools:ignore="LockedOrientationActivity,DiscouragedApi" />
 
         <!--
-          Один FGS связи (E01-REQ-83/88, ADR-010): тип `connectedDevice`,
-          ongoing-уведомление на канале `IMPORTANCE_LOW`, без типа синхронизации.
-          Сервис не exported: запускать его может только само приложение.
+          Один FGS связи (E01-REQ-83/88, ADR-010): тип `connectedDevice`, а в
+          guarded-ветке активного `minimal-fallback` при отсутствии связи —
+          `connectedDevice|location` (E03-REQ-86/87). ongoing-уведомление на
+          канале `IMPORTANCE_LOW`, без типа синхронизации. Сервис не exported:
+          запускать его может только само приложение.
         -->
         <service
             android:name=".app.CompanionLinkService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|location" />
 
         <!-- Manual journal export only (E01-REQ-92, INV-6): app-private cache, not exported. -->
         <provider

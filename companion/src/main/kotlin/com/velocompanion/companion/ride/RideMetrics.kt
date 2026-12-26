@@ -25,6 +25,9 @@ object RideCopy {
     const val MAP_NO_MAP = "Нет карты"
     const val MAP_TETHERING_HINT = "Тетеринг на основном телефоне"
 
+    /** E03-REQ-93: the local >300 m return state shown in the map band. */
+    const val POSITION_UPDATED = "позиция обновлена"
+
     const val VERSIONS_INCOMPATIBLE = "Версии несовместимы"
     const val FALLBACK_ACTION = "Минимальный + свой GPS"
 

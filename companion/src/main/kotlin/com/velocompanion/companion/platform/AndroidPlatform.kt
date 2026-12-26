@@ -7,8 +7,11 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Window
 import android.view.WindowManager
@@ -22,8 +25,13 @@ import com.velocompanion.companion.pairing.identityAddressFor
 import com.velocompanion.companion.ride.RideAccess
 import com.velocompanion.companion.ride.RideAccessSnapshot
 import com.velocompanion.companion.ride.RideAccessSource
+import com.velocompanion.companion.ride.OwnFixSource
+import com.velocompanion.companion.ride.PositionFrame
 import com.velocompanion.companion.ride.RideWindowPort
 import com.velocompanion.companion.ride.toRideAccess
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Android-реализации фасада ADR-011 для `companion`: единственные файлы
@@ -191,16 +199,115 @@ class AndroidRideWindow(
 }
 
 /**
- * The one place `companion` decides whether a foreground-service type is
- * available: API 29+ passes `connectedDevice`, API 26–28 passes 0 and
- * `ServiceCompat` falls back to the untyped `startForeground` (ADR-011).
+ * Foreground-service types of the single `companion` service (ADR-010,
+ * E03-REQ-86/87, ADR-011). API 29+ uses `connectedDevice`; while the rider's
+ * own-GNSS fallback is active the guarded `location` type is added, so the
+ * normal path stays exactly `connectedDevice`. API 26–28 returns 0 and
+ * `ServiceCompat` falls back to the untyped `startForeground`.
  */
-fun connectedDeviceForegroundServiceType(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-    } else {
-        0
+@SuppressLint("InlinedApi") // The constants are read only after the apiAtLeastQ guard.
+fun companionForegroundServiceTypes(
+    locationFallback: Boolean,
+    apiAtLeastQ: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+    connectedDeviceAvailable: Boolean = true,
+): Int {
+    if (!apiAtLeastQ) return 0
+    var types = 0
+    if (connectedDeviceAvailable) {
+        types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
     }
+    if (locationFallback) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    return types
+}
+
+/**
+ * Own GNSS source of the `companion` fallback (E03-REQ-78..92).
+ *
+ * It uses only the public `LocationManager` GPS provider, asks for fixes at
+ * 1 Hz and emits `PositionFrame(ownFix = true)` with the monotonic sample time.
+ * The class is permission-guarded: without fine/coarse location it simply does
+ * not start. The source is a position source only — no speed, distance, time or
+ * journal fact is produced here (INV-13/15).
+ */
+@SuppressLint("MissingPermission")
+class AndroidOwnFixSource(context: Context) : OwnFixSource {
+
+    private val appContext: Context = context.applicationContext
+    private val manager: LocationManager? =
+        appContext.getSystemService(LocationManager::class.java)
+    private val _fixes = MutableSharedFlow<PositionFrame>(extraBufferCapacity = 8)
+    override val fixes: Flow<PositionFrame> = _fixes
+
+    private var listening: Boolean = false
+    private var listener: LocationListener? = null
+
+    @Synchronized
+    override fun start() {
+        if (listening) return
+        val locationManager = manager ?: return
+        if (!hasLocationPermission()) return
+        val callback = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                _fixes.tryEmit(
+                    PositionFrame(
+                        latitudeE7 = (location.latitude * E7).roundToInt(),
+                        longitudeE7 = (location.longitude * E7).roundToInt(),
+                        sampledAtMillis = location.elapsedRealtimeNanos / 1_000_000L,
+                        gapBefore = false,
+                        ownFix = true,
+                    ),
+                )
+            }
+
+            @Deprecated("Deprecated in Android API 29; still abstract on API 26–28.")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) =
+                Unit
+
+            override fun onProviderEnabled(provider: String) = Unit
+
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+        try {
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                UPDATE_INTERVAL_MILLIS,
+                MIN_DISTANCE_METERS,
+                callback,
+                Looper.getMainLooper(),
+            )
+            listener = callback
+            listening = true
+        } catch (refused: SecurityException) {
+            // Permission was revoked between the check and the request: no fixes.
+        } catch (unavailable: IllegalArgumentException) {
+            // The ROM has no GPS provider: behave as an unavailable source.
+        }
+    }
+
+    @Synchronized
+    override fun stop() {
+        if (!listening) return
+        listening = false
+        val callback = listener
+        listener = null
+        val locationManager = manager ?: return
+        if (callback != null) {
+            runCatching { locationManager.removeUpdates(callback) }
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        appContext.checkSelfPermission(RuntimePermissions.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            appContext.checkSelfPermission(RuntimePermissions.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val E7: Double = 10_000_000.0
+        const val UPDATE_INTERVAL_MILLIS: Long = 1_000L
+        const val MIN_DISTANCE_METERS: Float = 0f
+    }
+}
 
 /** Монотонные часы: таймаут `ack` в 500 мс не зависит от перевода часов. */
 object SystemMonotonicClock : MonotonicClock {

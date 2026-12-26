@@ -1,0 +1,22 @@
+﻿# E03 s03 journal evidence (final build, emulator-5556)
+# event vocabulary in the on-device journal:
+draw=1792
+first_draw=16
+first_frame=16
+network=27
+notification_hidden=11
+notification_shown=11
+overlap=11
+position_draw=403
+stage=22
+time_sync=32
+# ownFix/own_fix lines: 0
+# last 8 position_draw lines (accepted primary frames only; timestamps only):
+wall=2026-12-26T11:22:10.518Z|mono=1400403|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1400387|drawAt=1400403|latencyMs=16
+wall=2026-12-26T11:22:11.519Z|mono=1401403|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1401390|drawAt=1401403|latencyMs=13
+wall=2026-12-26T11:22:12.536Z|mono=1402420|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1402394|drawAt=1402420|latencyMs=26
+wall=2026-12-26T11:22:13.536Z|mono=1403420|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1403401|drawAt=1403420|latencyMs=19
+wall=2026-12-26T11:22:14.539Z|mono=1404423|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1404404|drawAt=1404423|latencyMs=19
+wall=2026-12-26T11:22:15.541Z|mono=1405424|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1405407|drawAt=1405424|latencyMs=17
+wall=2026-12-26T11:22:16.556Z|mono=1406440|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1406411|drawAt=1406440|latencyMs=29
+wall=2026-12-26T11:22:17.553Z|mono=1407437|device=companion|session=f86499797869a945|event=position_draw|sampleAt=1407417|drawAt=1407437|latencyMs=20

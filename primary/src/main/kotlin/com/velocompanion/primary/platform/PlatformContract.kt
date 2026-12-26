@@ -134,6 +134,13 @@ object RuntimePermissions {
     /** Разрешения на уведомления; до 33 платформа их не требует. */
     fun forNotifications(capabilities: PlatformCapabilities): List<String> =
         if (capabilities.requiresNotificationPermission) listOf(POST_NOTIFICATIONS) else emptyList()
+
+    /**
+     * Разрешения собственного GNSS-резерва `companion` (E03-REQ-78, 88):
+     * точная и приблизительная локация. Запрашиваются через онбординг вместе
+     * с остальными разрешениями; сам экран поездки запросов не делает.
+     */
+    fun forOwnLocation(): List<String> = listOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
 }
 
 /**
