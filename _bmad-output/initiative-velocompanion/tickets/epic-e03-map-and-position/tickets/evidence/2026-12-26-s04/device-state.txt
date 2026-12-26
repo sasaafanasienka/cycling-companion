@@ -1,0 +1,18 @@
+﻿Captured 2026-12-26 (Europe/Minsk). Read-only adb; no device state was changed.
+
+adb shell settings get global bluetooth_on -> 1
+adb shell settings get global airplane_mode_on -> 0
+adb shell settings get global wifi_on -> 1
+
+$ adb shell dumpsys battery | grep ...
+AC powered: true
+USB powered: false
+Wireless powered: false
+status: 5
+level: 100
+scale: 100
+temperature: 271
+
+connectivity dump lines: 503; active default network line(s): 1
+connectivity lines mentioning TRANSPORT_BLUETOOTH or BluetoothTethering: 0
+Active default network is Wi-Fi (validated). SSID/BSSID/MAC are deliberately not copied.
