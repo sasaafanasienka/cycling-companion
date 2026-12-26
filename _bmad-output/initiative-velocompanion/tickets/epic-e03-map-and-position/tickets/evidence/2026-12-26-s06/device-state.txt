@@ -1,0 +1,31 @@
+﻿Captured 2026-12-26 14:57:52 +03:00 (Europe/Minsk). Read-only adb; no device state was changed.
+This is a baseline snapshot only; no tethering on/off run was performed for F-2.
+
+$ adb -s b9bd7568 shell settings get global bluetooth_on -> 1
+$ adb -s b9bd7568 shell settings get global airplane_mode_on -> 0
+$ adb -s b9bd7568 shell settings get global wifi_on -> 1
+
+$ adb -s b9bd7568 shell dumpsys battery (key fields)
+  AC powered: true
+  USB powered: false
+  Wireless powered: false
+  Max charging voltage: 0
+  status: 5
+  level: 100
+  scale: 100
+  voltage: 4389
+  temperature: 270
+
+$ adb -s b9bd7568 shell dumpsys bluetooth_manager | Select-String "mTetherOn"
+  mTetherOn: false
+
+$ adb -s b9bd7568 shell dumpsys connectivity (filtered summary; SSID/BSSID/MAC deliberately not copied)
+  total connectivity lines: 491
+  Active default network: 111
+  NetworkAgentInfo lines: 1
+  NetworkAgentInfo lines mentioning BLUETOOTH/TRANSPORT_BLUETOOTH/BluetoothTethering: 0
+  connectivity lines mentioning TRANSPORT_BLUETOOTH or BluetoothTethering (any context): 0
+
+$ adb -s b9bd7568 shell "ip -o link" (interface names only)
+  interfaces: lo, bond0, dummy0, ip_vti0, ip6_vti0, sit0, ip6tnl0, rmnet_ipa0, rmnet_data0, rmnet_data1, rmnet_data2, rmnet_data3, rmnet_data4, rmnet_data5, rmnet_data6, rmnet_data7, rmnet_data8, rmnet_data9, rmnet_data10, r_rmnet_data0, r_rmnet_data1, r_rmnet_data2, r_rmnet_data3, r_rmnet_data4, r_rmnet_data5, r_rmnet_data6, r_rmnet_data7, r_rmnet_data8, wlan0, p2p0, wifi-aware0
+  bt-pan/PAN interface present: 0

@@ -1,0 +1,31 @@
+﻿Captured 2026-12-26 14:57:52 +03:00 (Europe/Minsk). Read-only adb; no device state was changed.
+
+$ adb devices -l
+List of devices attached
+b9bd7568               device product:spes_global model:2201117TG device:spes transport_id:1
+
+
+$ adb version
+Android Debug Bridge version 1.0.41
+Version 37.0.0-14910828
+Installed as C:\Users\Sasa Afanasienka\AppData\Local\Android\Sdk\platform-tools\adb.exe
+Running on Windows 10.0.26200
+
+$ adb -s b9bd7568 shell getprop <key>
+ro.product.manufacturer=Xiaomi
+ro.product.model=2201117TG
+ro.product.device=spes
+ro.build.version.release=13
+ro.build.version.sdk=33
+ro.build.display.id=TKQ1.221114.001 test-keys
+ro.build.fingerprint=Redmi/spes_global/spes:13/TKQ1.221114.001/V816.0.8.0.TGCMIXM:user/release-keys
+ro.boot.hardware=qcom
+ro.product.cpu.abi=arm64-v8a
+
+$ adb -s 39b58b73 get-state
+error: device '39b58b73' not found
+
+$ adb devices -l (full output repeated for the record)
+List of devices attached
+b9bd7568               device product:spes_global model:2201117TG device:spes transport_id:1
+

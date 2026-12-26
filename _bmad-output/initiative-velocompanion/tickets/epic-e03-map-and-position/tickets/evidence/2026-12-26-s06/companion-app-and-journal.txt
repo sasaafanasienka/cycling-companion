@@ -1,0 +1,39 @@
+﻿Captured 2026-12-26 14:57:52 +03:00 (Europe/Minsk). Read-only adb; no device state was changed.
+
+$ adb -s b9bd7568 shell pm list packages | Select-String velocompanion
+package:com.velocompanion.companion
+
+$ adb -s b9bd7568 shell pm list packages com.velocompanion.primary
+(no output means the primary package is not installed)
+
+$ adb -s b9bd7568 shell dumpsys package com.velocompanion.companion | Select-String "versionName|versionCode|lastUpdateTime|firstInstallTime"
+    versionCode=20 minSdk=26 targetSdk=36
+    versionName=0.7.1
+    lastUpdateTime=2026-12-25 12:36:49
+      firstInstallTime=2026-12-16 11:48:01
+
+$ adb -s b9bd7568 shell "run-as com.velocompanion.companion wc -l files/journal/journal-v1-000001.log files/journal/journal-v1-000002.log"
+  14698 files/journal/journal-v1-000001.log
+  12492 files/journal/journal-v1-000002.log
+  27190 total
+
+(The shell wildcard is not expanded through adb; the two journal file names are named explicitly.)
+
+Event vocabulary in both journal logs (read-only; one line per event name with count):
+   22420 draw
+      23 first_draw
+      33 first_frame
+    1379 link_state
+      17 network
+     453 notification_hidden
+     453 notification_shown
+     470 overlap
+       6 ride_end
+     918 stage
+      25 tap
+     993 time_sync
+event=position_draw lines: 0
+event=network lines: 17
+last network line: wall=2026-12-26T11:11:32.270Z|mono=528626441|device=companion|session=none|event=network|state=up|transport=wifi
+first journal line: wall=2026-12-16T19:30:12.260Z|mono=45697566|device=companion|session=none|event=link_state|state=connecting
+last journal line: wall=2026-12-26T11:11:32.270Z|mono=528626441|device=companion|session=none|event=network|state=up|transport=wifi
