@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velocompanion.companion.ride.MapBand
@@ -45,12 +46,15 @@ import com.velocompanion.companion.ui.theme.VeloDimens
 import com.velocompanion.companion.ui.theme.VeloType
 
 /**
- * Слот полосы карты: её место в раскладке, раствор, зарезервированные зоны и —
- * пока рендерера нет — честная заглушка.
+ * Слот полосы карты: её место в раскладке, раствор, зарезервированные зоны и
+ * содержимое — карта [mapContent] или честная заглушка «Нет карты».
  *
  * Слот, а не «заглушка»: `E03` ставит сюда рендерер, и полоса не переезжает —
  * меняется только содержимое состояния (E02-REQ-62, `E02-AS-3`). Заглушка —
  * приватная ветвь этого файла, чтобы никто не принял её за отдельный экран.
+ * Карта рисуется только при доступности `Ready`; при любом недоступном
+ * состоянии поверх (или вместо) неё показывается та же заглушка, а
+ * `MapView` не пересоздаётся при смене тона (E03-REQ-34..37, 47).
  *
  * Раствор: верхние 48dp уходят в `colors.background` градиентом, в высоком
  * контрасте 24dp (E02-REQ-59, 60). Раствор рисуется в обоих состояниях и поверх
@@ -65,12 +69,14 @@ import com.velocompanion.companion.ui.theme.VeloType
  * оставляет `surface-sunken`, светлая берёт светлую подложку карты и тёмную
  * подпись. Смена тональности — `Crossfade` ровно на 240ms (0ms при reduce
  * motion); полоса, раствор, зоны и копия не меняются, карточка не
- * пересоздаётся. `E03` заменяет ветку заглушки рендерером, получая тот же шов.
+ * пересоздаётся. С установленным рендерером тот же `Crossfade` меняет только
+ * тональную вуаль поверх карты, не трогая `MapView` (E03-REQ-12..15).
  *
  * Зоны точки положения и атрибуции зарезервированы и посчитаны [MapBand]: текст
  * заглушки заканчивается выше круга радиусом 56dp, атрибуция отсчитывается от
- * верха навигационной полосы (E02-REQ-64, 65). Сами зоны пусты — точку и текст
- * атрибуции приносит `E03`.
+ * верха навигационной полосы (E02-REQ-64, 65). Текст атрибуции приходит из
+ * `MapStyleSource` и виден всегда, в обеих тональностях — на подложке тона
+ * карты, поэтому контраст не ниже 4.5:1 (E03-REQ-16, 17).
  *
  * Три зоны помечены тегами (`map-band`, `map-puck-zone`, `map-attribution`),
  * потому что `E02-REQ-64/65` проверяются дампом границ: пустой `Box` без
@@ -84,8 +90,12 @@ fun MapBandSlot(
     tone: MapTone,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    attribution: String = "",
+    showMap: Boolean = false,
+    mapContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalVeloColors.current
+    val type = LocalVeloTypography.current
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val geometry = MapBand.geometry(bandHeightDp, highContrast)
 
@@ -96,19 +106,42 @@ fun MapBandSlot(
     ) {
         val bandWidthDp = maxWidth.value
         val puck = MapBand.puckZone(bandWidthDp, bandHeightDp)
-        val attribution = MapBand.attributionZone(bandWidthDp, bandHeightDp, navBarInset.value)
+        val attributionZone = MapBand.attributionZone(bandWidthDp, bandHeightDp, navBarInset.value)
+        val hasMap = mapContent != null
 
-        // Подложка, штриховка и копия принадлежат заглушке и текущему стилю
-        // карты: `E03` принесёт рендерер в ту же ветку шва. Кроссфейд замечает
-        // только тональность внутри полосы; её высота, зоны и раствор не
-        // пересчитываются (E02-REQ-117, 118).
-        Crossfade(
-            targetState = tone,
-            animationSpec = tween(durationMillis = MapToneRule.crossfadeMillis(reduceMotion)),
-            label = "map-tone",
-            modifier = Modifier.matchParentSize(),
-        ) { currentTone ->
-            if (state.placeholder) {
+        // Рендерер заполняет слот; при unavailable он остаётся в памяти под
+        // заглушкой, чтобы последний кадр и кэш не терялись (E03-REQ-32).
+        if (mapContent != null) {
+            Box(modifier = Modifier.matchParentSize()) {
+                mapContent()
+            }
+            // Тональная вуаль поверх карты: смена тона — только кроссфейд
+            // 240ms, без пересоздания карты и без движения полос/карточек.
+            Crossfade(
+                targetState = tone,
+                animationSpec = tween(durationMillis = MapToneRule.crossfadeMillis(reduceMotion)),
+                label = "map-tone-tint",
+                modifier = Modifier.matchParentSize(),
+            ) { currentTone ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color(MapStyles.forTone(currentTone).background)
+                                .copy(alpha = MapToneOverlay.alpha(currentTone)),
+                        ),
+                )
+            }
+        }
+
+        // Заглушка: без рендерера или пока доступность не Ready.
+        if (!hasMap || !showMap) {
+            Crossfade(
+                targetState = tone,
+                animationSpec = tween(durationMillis = MapToneRule.crossfadeMillis(reduceMotion)),
+                label = "map-tone",
+                modifier = Modifier.matchParentSize(),
+            ) { currentTone ->
                 val style = MapStyles.forTone(currentTone)
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -143,7 +176,7 @@ fun MapBandSlot(
                 ),
         )
 
-        // Зарезервированная зона точки положения: пустая, её заполнит E03.
+        // Зарезервированная зона точки положения: пустая, её заполнит E03 s02.
         Box(
             modifier = Modifier
                 .offset(x = puck.leftDp.dp, y = puck.topDp.dp)
@@ -152,14 +185,46 @@ fun MapBandSlot(
         )
 
         // Зарезервированная зона атрибуции: правый нижний угол над жестовой
-        // полосой, кегль `nav-attribution` 11sp/14dp. Текст приходит вместе с
-        // картой в E03, поэтому зона держит размер, но не текст (E02-REQ-64).
+        // полосой, кегль `nav-attribution` 11sp/14dp. Текст приходит из
+        // MapStyleSource и виден всегда; подложка цвета тона карты держит
+        // контраст ≥4.5:1 в обеих тональностях (E02-REQ-64, E03-REQ-16, 17).
         Box(
             modifier = Modifier
-                .offset(x = attribution.leftDp.dp, y = attribution.topDp.dp)
-                .size(width = attribution.widthDp.dp, height = attribution.heightDp.dp)
+                .offset(x = attributionZone.leftDp.dp, y = attributionZone.topDp.dp)
+                .size(width = attributionZone.widthDp.dp, height = attributionZone.heightDp.dp)
                 .testTag(MAP_ATTRIBUTION_TAG),
-        )
+        ) {
+            if (attribution.isNotEmpty()) {
+                val style = MapStyles.forTone(tone)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(style.background)),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Text(
+                        text = attribution,
+                        style = type.navAttribution,
+                        color = Color(style.label),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Тональная вуаль поверх рендерера: тёмная тональность затемняет стиль, светлая
+ * оставляет карту светлой. Числа — доля подложки тона; меняются только здесь,
+ * геометрия полосы и зон от них не зависит.
+ */
+private object MapToneOverlay {
+    fun alpha(tone: MapTone): Float = when (tone) {
+        MapTone.Dark -> 0.55f
+        MapTone.Light -> 0.10f
     }
 }
 

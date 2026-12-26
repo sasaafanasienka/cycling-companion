@@ -21,6 +21,9 @@ junit = "4.13.2"
 # без `StateFlow` и `Flow` не существует транспортный шов, а `:protocol` их
 # запрещает (ADR-003). Версия согласована хребтом: 1.11.0.
 kotlinxCoroutines = "1.11.0"
+# Рендерер карты `companion` (E03, ADR-013); версия проверена по Maven Central
+# 2026-12-25 (последний стабильный 13.x). Другим модулям зависимость не нужна.
+maplibre = "13.8.0"
 
 [libraries]
 # Плагины, которые нужны самой `build-logic` на её classpath.
@@ -45,6 +48,12 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 # в тестах очереди приоритетов (s03).
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+
+# MapLibre Native Android: рендерер карты только в `:companion` (E03-REQ-04, 20).
+# OpenGL ES-вариант того же 13.8.0: дефолтный `android-sdk` 13.x собран только
+# под Vulkan и не стартует на эталонных старых телефонах и эмуляторе без
+# рабочего Vulkan-драйвера; multiBackend почти вдвое тяжелее.
+maplibre-android = { module = "org.maplibre.gl:android-sdk-opengl", version.ref = "maplibre" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

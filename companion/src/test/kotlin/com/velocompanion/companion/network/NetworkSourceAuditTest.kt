@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 /**
  * Boundary checks of E06 s01 (E06-REQ-18..25, 33..35): the companion observes
  * only, the apps contain no tethering/radio/hotspot/reflection call, the
- * companion adds no runtime permission and no `INTERNET`, the primary has no
+ * companion adds no runtime permission (E03 adds only the install-time
+ * `INTERNET` for its own map HTTP), the primary has no
  * map/HTTP path, `:protocol` carries no network/tile vocabulary, and the
  * companion's no-map hint stays read-only text.
  */
@@ -105,7 +106,7 @@ class NetworkSourceAuditTest {
     }
 
     @Test
-    fun `companion declares only the install-time network state permission and no internet`() {
+    fun `companion declares only the install-time network state and map internet permissions`() {
         val permissions = permissionNames("companion/src/main/AndroidManifest.xml")
         assertEquals(
             setOf(
@@ -118,11 +119,15 @@ class NetworkSourceAuditTest {
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
                 "android.permission.ACCESS_NETWORK_STATE",
+                "android.permission.INTERNET",
             ),
             permissions.toSet(),
-            "E06 adds only ACCESS_NETWORK_STATE to companion",
+            "E06 adds only ACCESS_NETWORK_STATE; E03 adds only INTERNET for its own map HTTP (E03-REQ-44)",
         )
-        assertFalse(permissions.any { it.contains("INTERNET") }, "INTERNET belongs to E03 and is not declared here")
+        assertTrue(
+            permissions.contains("android.permission.INTERNET"),
+            "INTERNET belongs to the companion's own tile HTTP (E03-REQ-44)",
+        )
         assertFalse(permissions.any { it.contains("ACCESS_WIFI_STATE") })
 
         val runtime = listOf(

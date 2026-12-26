@@ -53,11 +53,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!--
-      Наблюдение за сетью (E06-REQ-20, ADR-012): только установочное разрешение.
-      Runtime-диалога нет, INTERNET не объявляется — он принадлежит E03, как и
-      тайлы, HTTP и ключ стиля. Сеть приложения не поднимают: её включает райдер.
+      Наблюдение за сетью (E06-REQ-20, ADR-012) и собственный HTTP тайлов
+      (E03-REQ-44, R27): оба разрешения только установочные, runtime-диалога
+      для них нет. INTERNET принадлежит карте `companion`: тайлы, глифы и
+      спрайты тянутся её собственным HTTP; `primary` их не проксирует
+      (INV-16). Сеть приложения не поднимают: её включает райдер.
     -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

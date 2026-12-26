@@ -1,4 +1,4 @@
-﻿package com.velocompanion.companion.journal
+package com.velocompanion.companion.journal
 
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -48,7 +48,7 @@ class JournalExportContractTest {
     }
 
     @Test
-    fun `manifest declares the local file provider and no internet permission`() {
+    fun `manifest declares the local file provider and only the map internet permission`() {
         val manifestFile = projectFile("companion/src/main/AndroidManifest.xml")
         val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
             .newDocumentBuilder().parse(manifestFile)
@@ -56,7 +56,16 @@ class JournalExportContractTest {
         val names = (0 until permissions.length).map {
             (permissions.item(it) as Element).getAttributeNS(androidNamespace, "name")
         }
-        assertFalse(names.any { it.contains("INTERNET") }, "no upload/network permission is added")
+        // E03-REQ-44: the companion owns INTERNET solely for its map tile/glyph/sprite HTTP;
+        // the journal export itself stays a local content URI with no upload path.
+        assertTrue(
+            names.contains("android.permission.INTERNET"),
+            "INTERNET is the companion's own map HTTP (E03-REQ-44), not an upload path",
+        )
+        assertTrue(
+            names.contains("android.permission.ACCESS_NETWORK_STATE"),
+            "network observation is install-time only (E06)",
+        )
 
         val providers = document.getElementsByTagName("provider")
         assertEquals(1, providers.length)
