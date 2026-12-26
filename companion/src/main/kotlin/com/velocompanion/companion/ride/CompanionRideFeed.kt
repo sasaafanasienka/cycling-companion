@@ -58,6 +58,10 @@ class CompanionRideFeed : RideFrameSource {
     private val _telemetry = MutableSharedFlow<TelemetryFrame>(extraBufferCapacity = 16)
     override val telemetry: Flow<TelemetryFrame> = _telemetry
 
+    /** Accepted primary `position` frames for the map (E03-REQ-57..66). */
+    private val _positions = MutableSharedFlow<PositionFrame>(extraBufferCapacity = 16)
+    override val positions: Flow<PositionFrame> = _positions
+
     private val _rideEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /**
@@ -157,6 +161,10 @@ class CompanionRideFeed : RideFrameSource {
             journal?.onDraw(frame.sampledAtMillis, drawAtMillis)
         }
 
+        override fun onPositionDraw(frame: PositionFrame, drawAtMillis: Long) {
+            journal?.onPositionDraw(frame.sampledAtMillis, drawAtMillis)
+        }
+
         override fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind) {
             journal?.onStage(from.name, to.name, resident.id)
         }
@@ -215,7 +223,7 @@ class CompanionRideFeed : RideFrameSource {
     fun onFrame(frame: Frame) {
         when (val payload = frame.payload) {
             is TelemetryPayload -> onTelemetry(payload)
-            is PositionPayload -> onPosition()
+            is PositionPayload -> onPosition(payload)
             is RideControlPayload -> onRideControl(payload)
             is RideSessionPayload -> onRideSession(payload)
             is NotificationPayload -> onNotification(payload)
@@ -263,9 +271,23 @@ class CompanionRideFeed : RideFrameSource {
         )
     }
 
-    private fun onPosition() {
-        // Позиция принадлежит карте E03; экранные значения и состояние связи
-        // меняются только по `telemetry` и состоянию линка.
+    /**
+     * E03-REQ-57..66: only the primary's `position` frame feeds the map, and
+     * only while the BLE link is up and the ride is open. The speed, accuracy
+     * and fix fields are deliberately not forwarded: position feeds the puck
+     * and line, never a ride metric (E03-REQ-71, INV-13, INV-15).
+     */
+    private fun onPosition(payload: PositionPayload) {
+        if (ended || !_link.value.hasLink) return
+        _positions.tryEmit(
+            PositionFrame(
+                latitudeE7 = payload.latitudeE7,
+                longitudeE7 = payload.longitudeE7,
+                sampledAtMillis = payload.sampledAtMillis,
+                gapBefore = payload.gapBefore,
+                ownFix = payload.ownFix,
+            ),
+        )
     }
 
     /**

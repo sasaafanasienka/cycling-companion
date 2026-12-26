@@ -94,6 +94,8 @@ data class JournalMeasurement(
     val okr1: Okr1Result,
     val okr4: Okr4Result,
     val okr2: Okr2Result = Okr2Result(0, null, false, JournalMeasure.OKR2_LIMIT_MILLIS),
+    /** E03 OKR-2 view: the same nearest-rank p95 over `position_draw` lines only. */
+    val positionDraw: Okr2Result = Okr2Result(0, null, false, JournalMeasure.OKR2_LIMIT_MILLIS),
     val firstDraw: FirstDrawBudgetResult = FirstDrawBudgetResult(0, emptyList(), false, JournalMeasure.FIRST_DRAW_LIMIT_MILLIS),
     val okr6: Okr6Result = Okr6Result(
         emptyList(),
@@ -134,7 +136,7 @@ data class JournalMeasurement(
     ),
 )
 
-/** OKR-2: p95 of companion `draw.latencyMs` values (sample to draw). */
+/** OKR-2: p95 of companion `draw`/`position_draw` `latencyMs` values (sample to draw). */
 data class Okr2Result(
     val samples: Int,
     val p95Millis: Long?,
@@ -184,6 +186,7 @@ object JournalMeasure {
             okr1 = okr1(merged),
             okr4 = okr4(merged),
             okr2 = okr2(merged),
+            positionDraw = positionDraw(merged),
             firstDraw = firstDrawBudget(merged),
             okr6 = okr6(merged),
             okr7 = okr7(merged),
@@ -306,15 +309,26 @@ object JournalMeasure {
     }
 
     /**
-     * OKR-2: nearest-rank p95 of `draw.latencyMs` on the companion clock.
+     * OKR-2: nearest-rank p95 of `draw.latencyMs` and `position_draw.latencyMs`
+     * on the companion clock (sample to draw, both telemetry and position).
      * Presented as 20 minutes of injected frames, not a stand sample.
      */
-    fun okr2(merged: MergedJournal): Okr2Result {
+    fun okr2(merged: MergedJournal): Okr2Result =
+        okr2From(merged, setOf(JournalEvent.DRAW.wire, JournalEvent.POSITION_DRAW.wire))
+
+    /**
+     * E03 OKR-2 view: nearest-rank p95 of `position_draw.latencyMs` only.
+     * The stand sample still belongs to S4; this is the local arithmetic.
+     */
+    fun positionDraw(merged: MergedJournal): Okr2Result =
+        okr2From(merged, setOf(JournalEvent.POSITION_DRAW.wire))
+
+    private fun okr2From(merged: MergedJournal, events: Set<String>): Okr2Result {
         val latencies = mutableListOf<Long>()
         merged.sessions.values.forEach { session ->
             session.events.forEach { event ->
                 if (event.device != JournalDevice.COMPANION.wire) return@forEach
-                if (event.event != JournalEvent.DRAW.wire) return@forEach
+                if (event.event !in events) return@forEach
                 event.metrics["latencyMs"]?.toLongOrNull()?.let { latencies += it }
             }
         }

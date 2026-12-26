@@ -179,6 +179,19 @@ class RideSession(
     private var lastPublishedStage: SpeedStage = SpeedStage.A
     private var lastOverlap: Triple<Int, Int, Int>? = null
 
+    /** In-memory map position of the current ride (E03-REQ-57..67); never persisted. */
+    private val positionTracker = RidePositionTracker()
+    private var positionSerial: Long = 0L
+    private var latestPositionSerial: Long = 0L
+    private var lastDrawnPositionSerial: Long = 0L
+    private var latestPositionFrame: PositionFrame? = null
+    private val pendingPositionDraws: ArrayDeque<PendingPositionDraw> = ArrayDeque()
+
+    private data class PendingPositionDraw(
+        val serial: Long,
+        val frame: PositionFrame,
+    )
+
     private data class PendingDraw(
         val serial: Long,
         val frame: TelemetryFrame,
@@ -198,6 +211,9 @@ class RideSession(
         this.scope = scope
         scope.launch {
             frames.telemetry.collect { frame -> onFrame(frame) }
+        }
+        scope.launch {
+            frames.positions.collect { frame -> onPositionFrame(frame) }
         }
         scope.launch {
             frames.link.collect { link -> onLinkChanged(link.hasLink) }
@@ -613,6 +629,26 @@ class RideSession(
         scheduleStaleDeadline()
         if (screenOn) {
             pendingDraws.addLast(PendingDraw(serial = frameSerial, frame = frame, appliedAtMillis = now))
+            publish()
+        }
+    }
+
+    /**
+     * An accepted primary `position` frame (E03-REQ-57..66). Only the map
+     * position/line state changes: speed, distance, elapsed and average stay
+     * telemetry-only (E03-REQ-71, INV-13, INV-15). A frame while the link is
+     * down or after the ride ended is ignored, so it cannot append a point or
+     * write a `position_draw` line (E03-REQ-67, 70).
+     */
+    fun onPositionFrame(frame: PositionFrame) {
+        if (ended) return
+        if (!frames.link.value.hasLink) return
+        if (!positionTracker.accept(frame)) return
+        positionSerial += 1L
+        latestPositionSerial = positionSerial
+        latestPositionFrame = frame
+        if (screenOn) {
+            pendingPositionDraws.addLast(PendingPositionDraw(positionSerial, frame))
             publish()
         }
     }
@@ -1041,12 +1077,17 @@ class RideSession(
      * the first such fact of a session also becomes `first_draw` in the journal.
      */
     fun onDrawn() {
-        if (!screenOn || pendingDraws.isEmpty()) return
+        if (!screenOn || (pendingDraws.isEmpty() && pendingPositionDraws.isEmpty())) return
         val now = clock.nowMillis()
         while (pendingDraws.isNotEmpty()) {
             val pending = pendingDraws.removeFirst()
             if (pending.serial > lastDrawnFrameSerial) lastDrawnFrameSerial = pending.serial
             events.onDraw(pending.frame, pending.appliedAtMillis, now)
+        }
+        while (pendingPositionDraws.isNotEmpty()) {
+            val pending = pendingPositionDraws.removeFirst()
+            if (pending.serial > lastDrawnPositionSerial) lastDrawnPositionSerial = pending.serial
+            events.onPositionDraw(pending.frame, now)
         }
     }
 
@@ -1060,6 +1101,7 @@ class RideSession(
         screenOn = on
         if (!on) {
             pendingDraws.clear()
+            pendingPositionDraws.clear()
             return
         }
         publish()
@@ -1072,6 +1114,10 @@ class RideSession(
                     appliedAtMillis = clock.nowMillis(),
                 ),
             )
+        }
+        val position = latestPositionFrame
+        if (position != null && latestPositionSerial > lastDrawnPositionSerial) {
+            pendingPositionDraws.addLast(PendingPositionDraw(latestPositionSerial, position))
         }
     }
 
@@ -1201,6 +1247,13 @@ class RideSession(
         ended = true
         latest = null
         pendingDraws.clear()
+        pendingPositionDraws.clear()
+        latestPositionFrame = null
+        latestPositionSerial = 0L
+        lastDrawnPositionSerial = 0L
+        positionSerial = 0L
+        // E03-REQ-67: the line is cleared, the map and its last puck stay.
+        positionTracker.clearLine()
         awaitingData = false
         awaitingJob?.cancel()
         awaitingJob = null
@@ -1498,6 +1551,7 @@ class RideSession(
             // `E03` передаст сюда свой рендерер и последний кадр, и то же правило
             // отдаст `LastFrame` — экран при этом не меняется (E02-REQ-62, 67).
             map = MapBandRule.stateFor(),
+            mapPosition = positionTracker.state,
             stripRequested = stripRequested,
             stripVisible = stripVisible,
             highContrast = settings.highContrast,

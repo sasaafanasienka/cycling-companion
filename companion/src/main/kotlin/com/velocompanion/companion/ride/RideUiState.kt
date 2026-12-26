@@ -65,6 +65,12 @@ data class RideUiState(
     val phase: StagePhase = StagePhase.Steady(Resident.Metrics),
     val map: MapBandState = MapBandState(),
     /**
+     * In-memory map position of the current ride (E03-REQ-57..67): the last
+     * primary puck and the ride line. It is never persisted and never carries
+     * a ride metric.
+     */
+    val mapPosition: RideMapPosition = RideMapPosition(),
+    /**
      * Намерение владельца полоски: `true`, пока медиасессия жива (ставит `E05`
      * через `RideSession.setStripVisible`). Намерение не затирается сценой.
      */

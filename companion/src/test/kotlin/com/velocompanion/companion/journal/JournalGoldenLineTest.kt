@@ -135,6 +135,33 @@ class JournalGoldenLineTest {
     }
 
     @Test
+    fun `position_draw extends v1 additively with timestamps only`() {
+        val session = 0x8f14e45fceea167aUL
+        val line = JournalFormat.render(
+            wallEpochMillis = 1_796_894_042_418L,
+            monoMillis = 815_000L,
+            device = JournalDevice.COMPANION,
+            session = session,
+            event = JournalEvent.POSITION_DRAW,
+            metrics = listOf(
+                JournalMetric("sampleAt", "813000"),
+                JournalMetric("drawAt", "815000"),
+                JournalMetric("latencyMs", "2000"),
+            ),
+        )
+        assertEquals(
+            "wall=2026-12-10T09:14:02.418Z|mono=815000|device=companion|session=8f14e45fceea167a|" +
+                "event=position_draw|sampleAt=813000|drawAt=815000|latencyMs=2000",
+            line,
+        )
+        val parsed = assertNotNull(JournalFormat.parse(line))
+        assertEquals(line, parsed.raw)
+        assertEquals("position_draw", parsed.event)
+        assertEquals(listOf("sampleAt", "drawAt", "latencyMs"), parsed.metrics.map { it.key })
+        assertEquals("8f14e45fceea167a", parsed.session)
+    }
+
+    @Test
     fun `media command journal events keep the v1 line layout`() {
         val session = 0x8f14e45fceea167aUL
         fun line(

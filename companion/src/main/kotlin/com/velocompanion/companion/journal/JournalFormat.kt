@@ -34,6 +34,7 @@ enum class JournalEvent(val wire: String) {
     UNKNOWN_EVENT("unknown_event"),
     FILTERED("filtered"),
     DRAW("draw"),
+    POSITION_DRAW("position_draw"),
     FIRST_DRAW("first_draw"),
     STAGE("stage"),
     SETTINGS("settings"),

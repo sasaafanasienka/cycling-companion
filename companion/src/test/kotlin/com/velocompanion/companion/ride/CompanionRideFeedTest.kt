@@ -7,6 +7,7 @@ import com.velocompanion.protocol.Frame
 import com.velocompanion.protocol.payload.IconPayload
 import com.velocompanion.protocol.payload.NotificationEvent
 import com.velocompanion.protocol.payload.NotificationPayload
+import com.velocompanion.protocol.payload.PositionPayload
 import com.velocompanion.protocol.payload.RideAction
 import com.velocompanion.protocol.payload.RideControlPayload
 import com.velocompanion.protocol.payload.TelemetryPayload
@@ -332,6 +333,69 @@ class CompanionRideFeedTest {
             iconId = 0,
             sender = "Отправитель",
             text = "Текст",
+        ),
+    )
+
+    @Test
+    fun `position frames reach the map seam only while the link is up and the ride is open`() = runTest {
+        val feed = CompanionRideFeed()
+        val received = mutableListOf<PositionFrame>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            feed.positions.collect { received += it }
+        }
+        runCurrent()
+
+        feed.onLinkUp()
+        feed.onFrame(position(seq = 1, lat = 539_006_000, lon = 275_590_000, sampledAt = 1_000, gapBefore = true))
+        runCurrent()
+        assertEquals(1, received.size)
+        val frame = received.single()
+        assertEquals(539_006_000, frame.latitudeE7)
+        assertEquals(275_590_000, frame.longitudeE7)
+        assertEquals(1_000L, frame.sampledAtMillis)
+        assertTrue(frame.gapBefore)
+        assertFalse(frame.ownFix)
+
+        feed.onLinkDown()
+        feed.onFrame(position(seq = 2, lat = 539_006_500, lon = 275_591_200, sampledAt = 2_000))
+        runCurrent()
+        assertEquals(1, received.size, "the link is down: no position reaches the map")
+
+        feed.onLinkUp()
+        feed.onFrame(position(seq = 3, lat = 539_007_000, lon = 275_592_400, sampledAt = 3_000, ownFix = true))
+        runCurrent()
+        assertEquals(2, received.size)
+        assertTrue(received.last().ownFix, "the ownFix flag is read and left to the position rule")
+
+        feed.onFrame(Frame(seq = 4, payload = RideControlPayload(RideAction.END)))
+        feed.onFrame(position(seq = 5, lat = 539_007_500, lon = 275_593_600, sampledAt = 4_000))
+        runCurrent()
+        assertEquals(2, received.size, "no position after ride_control(end)")
+
+        feed.onFrame(Frame(seq = 6, payload = RideControlPayload(RideAction.START)))
+        feed.onFrame(position(seq = 7, lat = 539_008_000, lon = 275_594_800, sampledAt = 5_000))
+        runCurrent()
+        assertEquals(3, received.size)
+    }
+
+    private fun position(
+        seq: Int,
+        lat: Int,
+        lon: Int,
+        sampledAt: Long,
+        gapBefore: Boolean = false,
+        ownFix: Boolean = false,
+    ): Frame = Frame(
+        seq = seq,
+        payload = PositionPayload(
+            latitudeE7 = lat,
+            longitudeE7 = lon,
+            speedCentimetersPerSecond = 1_200,
+            accuracyDecimeters = 25,
+            fixQuality = PositionPayload.FIX_3D,
+            ownFix = ownFix,
+            gapBefore = gapBefore,
+            sampledAtMillis = sampledAt,
         ),
     )
 

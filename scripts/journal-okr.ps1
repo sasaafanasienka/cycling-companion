@@ -3,9 +3,9 @@ param(
     [Parameter(Mandatory = $true)][string]$CompanionFile
 )
 
-# Merge two manual journal exports and print the OKR-1 / OKR-4 bands exactly as
-# docs/journal-format-v1.md defines them. This is a local tester tool; it does
-# not upload or alter the exported files.
+# Merge two manual journal exports and print the OKR-1 / OKR-4 / OKR-2 bands
+# exactly as docs/journal-format-v1.md defines them. This is a local tester
+# tool; it does not upload or alter the exported files.
 
 $ErrorActionPreference = 'Stop'
 $Invariant = [System.Globalization.CultureInfo]::InvariantCulture
@@ -126,6 +126,33 @@ if ($sortedGaps.Count -gt 0) {
 }
 $okr4Pass = ($sortedGaps.Count -ge 20) -and ($null -ne $p95) -and ($p95 -le 4000)
 
+# OKR-2: companion draw + position_draw sample-to-draw latency, nearest-rank p95.
+$okr2Latencies = [System.Collections.Generic.List[long]]::new()
+$positionLatencies = [System.Collections.Generic.List[long]]::new()
+foreach ($line in $companionParsed.Lines) {
+    if ($line.Session -eq 'none') { continue }
+    if ($line.Event -ne 'draw' -and $line.Event -ne 'position_draw') { continue }
+    if (-not $line.Metrics.ContainsKey('latencyMs')) { continue }
+    $latency = 0L
+    if (-not [long]::TryParse($line.Metrics['latencyMs'], [System.Globalization.NumberStyles]::AllowLeadingSign, $Invariant, [ref]$latency)) { continue }
+    $okr2Latencies.Add($latency)
+    if ($line.Event -eq 'position_draw') { $positionLatencies.Add($latency) }
+}
+$okr2Sorted = @($okr2Latencies | Sort-Object)
+$positionSorted = @($positionLatencies | Sort-Object)
+$okr2P95 = $null
+$positionP95 = $null
+if ($okr2Sorted.Count -gt 0) {
+    $okr2Rank = [int][math]::Floor((95 * $okr2Sorted.Count + 99) / 100)
+    $okr2P95 = [long]$okr2Sorted[$okr2Rank - 1]
+}
+if ($positionSorted.Count -gt 0) {
+    $positionRank = [int][math]::Floor((95 * $positionSorted.Count + 99) / 100)
+    $positionP95 = [long]$positionSorted[$positionRank - 1]
+}
+$okr2Pass = ($okr2Sorted.Count -gt 0) -and ($null -ne $okr2P95) -and ($okr2P95 -le 2000)
+$positionPass = ($positionSorted.Count -gt 0) -and ($null -ne $positionP95) -and ($positionP95 -le 2000)
+
 Write-Output ("Merged lines: {0} (malformed: {1}, link-level session=none: {2})" -f $all.Count, $malformed, $linkLines.Count)
 Write-Output ("Rides (primary session_start): {0}" -f $rideSessions.Count)
 Write-Output ("OKR-1 rides without manual reconnect: {0}/{1} = {2}% (Passable >= 80% with >= 20 rides): {3}" -f `
@@ -139,5 +166,19 @@ if ($null -eq $p95) {
         [int][math]::Floor((95 * $sortedGaps.Count + 99) / 100), $sortedGaps.Count, $p95, $(if ($okr4Pass) { 'PASS' } else { 'FAIL' }))
 }
 Write-Output ("Offsets chosen (lowest rtt per session): {0}" -f (($offsets.GetEnumerator() | Sort-Object Name | ForEach-Object { "{0}: offset={1} rtt={2}" -f $_.Name, $_.Value.Offset, $_.Value.Rtt }) -join '; '))
+Write-Output ("OKR-2 measured latencies (draw + position_draw): {0}" -f $okr2Sorted.Count)
+if ($null -eq $okr2P95) {
+    Write-Output ("OKR-2 p95 (nearest-rank): n/a (Passable <= 2000 ms): {0}" -f $(if ($okr2Pass) { 'PASS' } else { 'FAIL' }))
+} else {
+    Write-Output ("OKR-2 p95 (nearest-rank, rank {0} of {1}): {2} ms (Passable <= 2000 ms): {3}" -f `
+        [int][math]::Floor((95 * $okr2Sorted.Count + 99) / 100), $okr2Sorted.Count, $okr2P95, $(if ($okr2Pass) { 'PASS' } else { 'FAIL' }))
+}
+Write-Output ("OKR-2 position_draw latencies: {0}" -f $positionSorted.Count)
+if ($null -eq $positionP95) {
+    Write-Output ("OKR-2 position_draw p95 (nearest-rank): n/a (Passable <= 2000 ms): {0}" -f $(if ($positionPass) { 'PASS' } else { 'FAIL' }))
+} else {
+    Write-Output ("OKR-2 position_draw p95 (nearest-rank, rank {0} of {1}): {2} ms (Passable <= 2000 ms): {3}" -f `
+        [int][math]::Floor((95 * $positionSorted.Count + 99) / 100), $positionSorted.Count, $positionP95, $(if ($positionPass) { 'PASS' } else { 'FAIL' }))
+}
 if ($missingFirst.Count -gt 0) { Write-Output ("Missing first_frame for sessions: {0}" -f ($missingFirst -join ', ')) }
 if ($missingOffset.Count -gt 0) { Write-Output ("Missing time_sync offset for sessions: {0}" -f ($missingOffset -join ', ')) }

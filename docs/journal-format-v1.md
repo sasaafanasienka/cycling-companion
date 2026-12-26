@@ -78,6 +78,7 @@ wall=<UTC>|mono=<ms>|device=<primary|companion>|session=<16 hex|none>|event=<eve
 | `frame_gap`, `stale`, `bond_created`, `identity_mismatch`, `unknown_event` | reserved | as defined by the story that emits them | names reserved by the architecture spine; 1.9 emits no such lines |
 | `first_draw` | companion | `sinceStart`, `latencyMs` | first ride value drawn on the ride screen for the session; `sinceStart` = ms from adopting the id to that draw, `latencyMs` = that frame's sample-to-draw latency |
 | `draw` | companion | `sampleAt`, `drawAt`, `latencyMs` | one line per applied `telemetry` frame drawn; `sampleAt` = the primary `sampledAt` converted to the companion clock with the latest completed `time_sync` offset (`sampledAt - offset`; offset `0` before the first exchange), `drawAt` = the companion `mono` of the draw, `latencyMs = drawAt - sampleAt` (never negative) |
+| `position_draw` | companion | `sampleAt`, `drawAt`, `latencyMs` | one line per accepted `position` frame drawn on the map; `sampleAt` = the primary `sampledAt` converted to the companion clock with the latest completed `time_sync` offset (`sampledAt - offset`; offset `0` before the first exchange), `drawAt` = the companion `mono` of the draw, `latencyMs = drawAt - sampleAt` (never negative); no coordinates and no speed |
 | `stage` | companion | `from`, `to`, `resident` | one line per speed-stage change; `from`/`to` in `A`, `B`; `resident` is the kind id of the resident drawn at the change (`call`, `notification`, `missed_call`, `media`, `metrics`) |
 | `settings` | companion | `key`, `value` | one line per changed rider setting; `key` in `mapTone` (`dark`/`light`), `highContrast` (`on`/`off`), `brightness` (integer 20..100 percent) |
 | `overlap` | companion | `cardBottom`, `navTop`, `ratio` | card-overlap measurement at rest, dp from the content top: `navTop` is the map-band top, `cardBottom` the card bottom, `ratio = floor(overlap / bandHeight * 10000) / 10000` written as a four-decimal fixed token (`0.0000`..`1.0000`) |
@@ -111,6 +112,20 @@ session is open and never carry `session=none`; nothing is written after
 command to the notification-bound controller (the same branch that answers an
 OK `ack`). Existing v1 events, their order, field layout, golden lines, the file
 ring and the export stay byte-identical; the new lines are additive.
+
+The `position_draw` event is metadata only: its only tokens are the decimal
+`sampleAt`, `drawAt` and `latencyMs` above. Latitude, longitude, speed,
+accuracy, fix flags, the map style, tile keys or any free text can never enter
+the line (E03-REQ-74, INV-6). It is ride-scoped like `draw`: the writer needs
+an id adopted from `ride_session`, writes nothing without one and never
+carries `session=none`; nothing is written after `ride_end`. One line is
+written for each accepted `position` frame whose position is drawn on the
+map; a position frame received while the screen is off is not drawn or
+journaled, and on resume the latest accepted position is drawn and journaled
+once. `first_draw` stays a telemetry event; a `position_draw` neither writes
+nor replaces it. The line is additive: existing v1 events, their order, field
+layout, golden lines, the file ring and the export stay byte-identical
+(E03-REQ-72..76).
 
 The `network` event is metadata only: its only tokens are the fixed `state` and
 `transport` above. SSID, address, operator, traffic counters, free text or any
@@ -158,15 +173,18 @@ exists only after the two-phone stand run (E06 s02).
   - `ride_control(end)` writes `ride_end` with the same `session` and closes
     the session; later telemetry is ignored. `ride_control(start)` alone opens
     no journal session; the next new `ride_session` does.
-  - `draw`, `first_draw`, `stage`, `settings` and `overlap` are ride-scoped
-    companion events: they are written only while a session id adopted from
-    `ride_session` is open. Without an adopted id they are not written at all
-    and never carry `session=none`. `first_draw` is written once per session
-    per process, immediately before the first `draw` of that session; a
-    companion cold start mid-ride may write another `first_draw` for the same
-    id. `draw` is written once for each applied frame whose new values are
-    drawn; a frame received while the screen is off is not drawn or journaled,
-    and on resume the latest received frame is drawn and journaled once.
+  - `draw`, `position_draw`, `first_draw`, `stage`, `settings` and `overlap`
+    are ride-scoped companion events: they are written only while a session id
+    adopted from `ride_session` is open. Without an adopted id they are not
+    written at all and never carry `session=none`. `first_draw` is written once
+    per session per process, immediately before the first `draw` of that
+    session; a companion cold start mid-ride may write another `first_draw` for
+    the same id. `draw` is written once for each applied frame whose new values
+    are drawn; a frame received while the screen is off is not drawn or
+    journaled, and on resume the latest received frame is drawn and journaled
+    once. `position_draw` mirrors `draw` for the map position: one line per
+    accepted position frame drawn, same screen-off rule, never `session=none`
+    and never written after `ride_end`.
   - `notification_shown` and `notification_hidden` are ride-scoped companion
     events, written only while a session id adopted from `ride_session` is
     open; they never carry `session=none`. A card reaches full opacity when the
@@ -222,9 +240,13 @@ the companion's `time_sync` line for that session with the **smallest `rtt`**
   band as well. The earliest `first_frame` per session is used after a
   companion cold start.
 - **OKR-2 (sample-to-draw p95):** take `latencyMs` from every companion `draw`
-  line of the sample, sort ascending and use the same nearest-rank p95 as
+  or `position_draw` line of the sample (telemetry sample and position sample
+  to draw, PRD OKR-2), sort ascending and use the same nearest-rank p95 as
   above. Passable band: `p95 <= 2000 ms`. The value is already on the
   companion clock (`drawAt - sampleAt`); no merge offset is applied to it.
+  `position_draw` is the E03 position event, so OKR-2 is measured by position
+  as well as by telemetry; the script also prints the `position_draw`-only
+  subset for the E03 stand procedure.
 - **OKR-5 (bar command to apply):** for every `(session, cmdId)` that has at
   least one companion `tap` line and at least one primary `applied` line, take
   the earliest companion `tap.mono` and the earliest primary `applied.mono` (a
@@ -307,8 +329,10 @@ person runs it on two real phones.
    ```
 
    The script prints the merged session count, the OKR-1 share with its
-   arithmetic, the OKR-4 gaps, the chosen `time_sync` offsets and the nearest-
-   rank p95. File the two exported files per ride and both bands with the PR.
+   arithmetic, the OKR-4 gaps, the chosen `time_sync` offsets, the nearest-
+   rank p95, and the OKR-2 p95 over `draw` + `position_draw` together with the
+   `position_draw`-only subset. File the two exported files per ride and both
+   bands with the PR.
 4. For OKR-5 / G7 (E05 s03), during an open ride on the two-phone stand perform
    play, pause, next and previous from the companion for each tested player,
    export both journals as above, and run:

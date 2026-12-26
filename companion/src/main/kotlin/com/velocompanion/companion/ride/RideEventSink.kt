@@ -16,6 +16,13 @@ interface RideEventSink {
     /** New values of [frame] were drawn at [drawAtMillis] (companion monotonic clock). */
     fun onDraw(frame: TelemetryFrame, appliedAtMillis: Long, drawAtMillis: Long)
 
+    /**
+     * An accepted position frame was drawn on the map at [drawAtMillis]
+     * (companion monotonic clock; E03-REQ-72..76). Only timestamps are passed:
+     * no coordinate or position-derived value can enter a journal line.
+     */
+    fun onPositionDraw(frame: PositionFrame, drawAtMillis: Long) = Unit
+
     /** The speed stage changed; [resident] is the kind drawn at the change. */
     fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind)
 
@@ -49,6 +56,7 @@ interface RideEventSink {
         /** No measurement destination: used when a source has no journal attached. */
         val None: RideEventSink = object : RideEventSink {
             override fun onDraw(frame: TelemetryFrame, appliedAtMillis: Long, drawAtMillis: Long) = Unit
+            override fun onPositionDraw(frame: PositionFrame, drawAtMillis: Long) = Unit
             override fun onStage(from: SpeedStage, to: SpeedStage, resident: ResidentKind) = Unit
             override fun onSettings(key: String, value: String) = Unit
             override fun onOverlap(cardBottomDp: Int, navTopDp: Int, bandHeightDp: Int) = Unit

@@ -6,11 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
@@ -18,6 +20,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.velocompanion.companion.ride.MapPositionRule
+import com.velocompanion.companion.ride.MapTone
+import com.velocompanion.companion.ride.RideMapPosition
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -47,6 +52,8 @@ fun MapScreen(
     source: MapStyleSource,
     moving: Boolean,
     networkUp: Boolean,
+    position: RideMapPosition,
+    tone: MapTone,
     tileAccessAvailable: () -> Boolean,
     onRendererFailed: () -> Unit,
     onQuotaExceeded: () -> Unit,
@@ -91,6 +98,21 @@ fun MapScreen(
     }
 
     if (httpClient == null || mapView == null) return
+
+    val plan = remember(position, tone) { MapPositionRule.plan(position, tone) }
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleRef by remember { mutableStateOf<Style?>(null) }
+    var mapHeightPx by remember { mutableIntStateOf(0) }
+
+    // Ride line and camera: the accepted position plan is applied to the
+    // loaded style; style reloads (network return) re-create the layers.
+    LaunchedEffect(styleRef, plan, mapHeightPx) {
+        val map = mapRef ?: return@LaunchedEffect
+        val style = styleRef ?: return@LaunchedEffect
+        runCatching {
+            MapPositionLayers.apply(map, style, plan, mapHeightPx)
+        }.onFailure { failureCallback.value() }
+    }
 
     // Map view lifecycle follows the ride Activity's lifecycle owner.
     DisposableEffect(lifecycleOwner, mapView) {
@@ -161,9 +183,10 @@ fun MapScreen(
     LaunchedEffect(mapView, source.styleUrl) {
         val url = source.styleUrl ?: return@LaunchedEffect
         mapView.getMapAsync { map ->
+            mapRef = map
             runCatching {
                 configureForRide(map)
-                map.setStyle(Style.Builder().fromUri(url))
+                map.setStyle(Style.Builder().fromUri(url)) { style -> styleRef = style }
             }.onFailure { failureCallback.value() }
         }
     }
@@ -176,8 +199,10 @@ fun MapScreen(
             val url = source.styleUrl
             if (url != null) {
                 mapView.getMapAsync { map ->
-                    runCatching { map.setStyle(Style.Builder().fromUri(url)) }
-                        .onFailure { failureCallback.value() }
+                    mapRef = map
+                    runCatching {
+                        map.setStyle(Style.Builder().fromUri(url)) { style -> styleRef = style }
+                    }.onFailure { failureCallback.value() }
                 }
             }
         }
@@ -206,6 +231,7 @@ fun MapScreen(
     AndroidView(
         factory = { mapView },
         modifier = modifier
+            .onSizeChanged { mapHeightPx = it.height }
             .testTag(MAP_VIEW_TAG),
     )
 }

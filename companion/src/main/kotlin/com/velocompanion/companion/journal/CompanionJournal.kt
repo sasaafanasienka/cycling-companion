@@ -124,6 +124,33 @@ class CompanionJournal(
         )
     }
 
+    /**
+     * One accepted `position` frame was drawn on the map at [drawAtMillis]
+     * (companion monotonic clock); [sampledAtMillis] is the primary's
+     * `sampledAt`. The primary sample is converted to the companion clock with
+     * the latest completed `time_sync` offset (offset `0` before the first
+     * exchange), exactly like `draw`. One additive `position_draw` line is
+     * written per drawn frame; only the timestamps enter the line, never a
+     * coordinate or a metric derived from position (E03-REQ-72..76).
+     */
+    @Synchronized
+    fun onPositionDraw(sampledAtMillis: Long, drawAtMillis: Long) {
+        val id = currentSessionId ?: return
+        val offset = lastOffsetMillis ?: 0L
+        val sampleAt = (sampledAtMillis - offset).coerceAtLeast(0L)
+        val latency = (drawAtMillis - sampleAt).coerceAtLeast(0L)
+        journal.record(
+            session = id,
+            event = JournalEvent.POSITION_DRAW,
+            metrics = listOf(
+                JournalMetric("sampleAt", sampleAt.toString()),
+                JournalMetric("drawAt", drawAtMillis.toString()),
+                JournalMetric("latencyMs", latency.toString()),
+            ),
+            monoMillis = drawAtMillis,
+        )
+    }
+
     /** One speed-stage change; [resident] is the kind id drawn at the change. */
     @Synchronized
     fun onStage(
