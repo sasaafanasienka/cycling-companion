@@ -1,0 +1,20 @@
+﻿OpenFreeMap Liberty style inspection — 2026-12-27 13:14:31 +03:00
+Style URL: https://tiles.openfreemap.org/styles/liberty
+HTTP status: 200
+Style version: 8
+Sources: ne2_shaded, openmaptiles
+  openmaptiles: type=vector, TileJSON=https://tiles.openfreemap.org/planet
+  ne2_shaded: type=raster, tiles=https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png
+Glyphs: https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf
+Sprite: https://tiles.openfreemap.org/sprites/ofm_f384/ofm
+Layers: 111
+Street-name layers at ride zoom: highway-name-path, highway-name-minor, highway-name-major
+Label layers present: 25 symbol layers
+TileJSON URL: https://tiles.openfreemap.org/planet
+TileJSON attribution: <a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>
+TileJSON tiles: https://tiles.openfreemap.org/planet/20261220_080001_pt/{z}/{x}/{y}.pbf
+TileJSON vector layers: aerodrome_label, aeroway, boundary, building, housenumber, landcover, landuse, mountain_peak, park, place, poi, transportation, transportation_name, water, water_name, waterway
+Key/registration: none in URL, no key parameter, no auth header required.
+
+OpenFreeMap attribution requirement (https://openfreemap.org/): OpenMapTiles and OpenStreetMap are required; OpenFreeMap is optional. Chosen in-map text: © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors.
+Owner decision 2026-12-27: dev uses OpenFreeMap Liberty keyless; prod stays on the keyed style URL from local.properties/BuildConfig; F-1 (prod provider/licence/key/limits) remains open.

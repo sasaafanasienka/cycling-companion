@@ -133,7 +133,18 @@ class MapSourceAuditTest {
         val styleSource = projectFile(
             "companion/src/main/kotlin/com/velocompanion/companion/map/MapStyleSource.kt",
         ).readText(Charsets.UTF_8)
-        assertTrue(styleSource.contains("https://demotiles.maplibre.org/style.json"), "dev uses the public demo style")
+        assertTrue(
+            styleSource.contains("https://tiles.openfreemap.org/styles/liberty"),
+            "dev uses the keyless OpenFreeMap Liberty street style (owner decision 2026-12-27)",
+        )
+        assertFalse(
+            styleSource.contains("demotiles.maplibre.org"),
+            "the land-only MapLibre demo style is no longer the dev source",
+        )
+        assertTrue(
+            styleSource.contains("OpenStreetMap contributors"),
+            "the dev attribution credits the Liberty data",
+        )
         val mapSources = projectFile("companion/src/main/kotlin/com/velocompanion/companion/map")
             .listFiles().orEmpty().filter { it.extension == "kt" }
         val httpLiterals = mapSources.filter { it.name != "MapStyleSource.kt" }

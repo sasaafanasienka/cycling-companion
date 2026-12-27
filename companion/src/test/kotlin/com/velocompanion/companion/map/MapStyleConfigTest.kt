@@ -10,20 +10,24 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Шов стиля (E03-REQ-05..11, 38, 52, 53, ADR-013): dev без ключа, prod из
+ * Шов стиля (E03-REQ-05..11, 38, 52, 53, ADR-013): dev без ключа на публичном
+ * street-стиле OpenFreeMap Liberty (решение владельца 2026-12-27), prod из
  * конфигурации, пустой prod-URL — валидный `NoKey`, растровый URL идёт тем же
  * источником с тем же лимитом кэша.
  */
 class MapStyleConfigTest {
 
     @Test
-    fun `dev uses the public MapLibre demo style without a key`() {
+    fun `dev uses the public OpenFreeMap Liberty street style without a key`() {
         val source = MapStyleConfig.dev()
-        assertEquals("https://demotiles.maplibre.org/style.json", source.styleUrl)
-        assertEquals(MapStyleConfig.DEMO_STYLE_URL, source.styleUrl)
+        assertEquals("https://tiles.openfreemap.org/styles/liberty", source.styleUrl)
+        assertEquals(MapStyleConfig.DEV_STYLE_URL, source.styleUrl)
         assertFalse(source.requiresKey)
         assertFalse(source.missingKey)
-        assertTrue(source.attribution.isNotBlank())
+        assertEquals(MapStyleConfig.DEV_ATTRIBUTION, source.attribution)
+        assertTrue(source.attribution.contains("OpenFreeMap"))
+        assertTrue(source.attribution.contains("OpenMapTiles"))
+        assertTrue(source.attribution.contains("OpenStreetMap contributors"))
         assertEquals(200L, source.cacheLimitMb)
         assertEquals(200L * 1024L * 1024L, source.cacheLimitBytes)
     }
@@ -59,9 +63,19 @@ class MapStyleConfigTest {
     }
 
     @Test
+    fun `prod without an attribution keeps the neutral renderer fallback`() {
+        val source = MapStyleConfig.prod("https://tiles.example.test/style.json?key=test")
+        assertEquals(MapStyleConfig.PROD_FALLBACK_ATTRIBUTION, source.attribution)
+        assertEquals("© MapLibre", source.attribution)
+        assertTrue(source.attribution != MapStyleConfig.DEV_ATTRIBUTION)
+        assertFalse(source.missingKey)
+    }
+
+    @Test
     fun `the build type selects dev or prod and dev ignores the prod config`() {
         val debug = MapStyleConfig.forBuild(isDebug = true, prodStyleUrl = "https://prod.example/style", prodAttribution = "© Prod")
-        assertEquals(MapStyleConfig.DEMO_STYLE_URL, debug.styleUrl)
+        assertEquals(MapStyleConfig.DEV_STYLE_URL, debug.styleUrl)
+        assertEquals(MapStyleConfig.DEV_ATTRIBUTION, debug.attribution)
         assertFalse(debug.requiresKey)
 
         val release = MapStyleConfig.forBuild(isDebug = false, prodStyleUrl = "https://prod.example/style", prodAttribution = "© Prod")

@@ -1,0 +1,93 @@
+﻿tile 14 9446 5268 local 0.241 0.289
+layers ['boundary', 'building', 'housenumber', 'landcover', 'landuse', 'park', 'place', 'poi', 'transportation', 'transportation_name', 'water', 'water_name', 'waterway']
+--- transportation_name 63
+path | Чырвонаармейская вуліца | Чырвонаармейская вуліца | LineString
+service | вуліца Энгельса | вуліца Энгельса | LineString
+service | Рэвалюцыйная вуліца | Рэвалюцыйная вуліца | LineString
+minor | Круглы завулак | Круглы завулак | LineString
+service | Камсамольская вуліца | Камсамольская вуліца | LineString
+service | Чырвонаармейская вуліца | Чырвонаармейская вуліца | LineString
+service | вуліца Кірава | вуліца Кірава | LineString
+path | вуліца Кірылы і Мяфодзія | вуліца Кірылы і Мяфодзія | LineString
+path | Камсамольская вуліца | Камсамольская вуліца | LineString
+minor | Кастрычніцкая вуліца | Кастрычніцкая вуліца | MultiLineString
+minor | Казарменны завулак | Казарменны завулак | LineString
+minor | Ульянаўская вуліца | Ульянаўская вуліца | LineString
+minor | вуліца Кірылы і Мяфодзія | вуліца Кірылы і Мяфодзія | LineString
+minor | вуліца Карла Маркса | вуліца Карла Маркса | LineString
+minor | Музычны завулак | Музычны завулак | LineString
+secondary | Прывакзальная плошча | Прывакзальная плошча | LineString
+primary | Бабруйская вуліца | Бабруйская вуліца | LineString
+minor | Беларуская вуліца | Беларуская вуліца | LineString
+minor | вуліца Энгельса | вуліца Энгельса | LineString
+minor | вуліца Кірава | вуліца Кірава | LineString
+minor | Чырвонаармейская вуліца | Чырвонаармейская вуліца | MultiLineString
+minor | вуліца Герцэна | вуліца Герцэна | LineString
+minor | Кастрычніцкая вуліца | Кастрычніцкая вуліца | LineString
+minor | Чырвонаармейская вуліца | Чырвонаармейская вуліца | LineString
+primary | Беларуская вуліца | Беларуская вуліца | LineString
+minor | Беларуская вуліца | Беларуская вуліца | LineString
+tertiary | вуліца Фрунзэ | вуліца Фрунзэ | LineString
+tertiary | вуліца Карла Маркса | вуліца Карла Маркса | LineString
+tertiary | вуліца Энгельса | вуліца Энгельса | MultiLineString
+tertiary | вуліца Кірава | вуліца Кірава | LineString
+tertiary | вуліца Кірава | вуліца Кірава | MultiLineString
+tertiary | вуліца Пуліхава | вуліца Пуліхава | LineString
+tertiary | Прывакзальная плошча | Прывакзальная плошча | LineString
+tertiary | вуліца Карла Маркса | вуліца Карла Маркса | LineString
+secondary | None | None | LineString
+secondary | Камсамольская вуліца | Камсамольская вуліца | MultiLineString
+secondary | вуліца Карла Маркса | вуліца Карла Маркса | LineString
+secondary | вуліца Валадарскага | вуліца Валадарскага | LineString
+secondary | вуліца Энгельса | вуліца Энгельса | LineString
+secondary | Інтэрнацыянальная вуліца | Інтэрнацыянальная вуліца | LineString
+secondary | вуліца Леніна | вуліца Леніна | MultiLineString
+secondary | вуліца Янкі Купалы | вуліца Янкі Купалы | LineString
+secondary | вуліца Кірава | вуліца Кірава | LineString
+secondary | вуліца Янкі Купалы | вуліца Янкі Купалы | MultiLineString
+secondary | вуліца Кірава | вуліца Кірава | LineString
+secondary | вуліца Леніна | вуліца Леніна | LineString
+secondary | вуліца Леніна | вуліца Леніна | MultiLineString
+secondary | вуліца Кірава | вуліца Кірава | LineString
+secondary | вуліца Леніна | вуліца Леніна | LineString
+secondary | вуліца Янкі Купалы | вуліца Янкі Купалы | LineString
+primary | Ульянаўская вуліца | Ульянаўская вуліца | MultiLineString
+primary | плошча Свабоды | плошча Свабоды | LineString
+primary | праспект Незалежнасці | праспект Незалежнасці | MultiLineString
+primary | вуліца Гарадскі Вал | вуліца Гарадскі Вал | LineString
+primary | праспект Незалежнасці | праспект Незалежнасці | MultiLineString
+primary | плошча Свабоды | плошча Свабоды | MultiLineString
+primary | вуліца Леніна | вуліца Леніна | LineString
+primary | Ульянаўская вуліца | Ульянаўская вуліца | MultiLineString
+primary | вуліца Гарадскі Вал | вуліца Гарадскі Вал | MultiLineString
+primary | Першамайская вуліца | Першамайская вуліца | MultiLineString
+primary | вуліца Свярдлова | вуліца Свярдлова | MultiLineString
+primary | вуліца Свярдлова | вуліца Свярдлова | MultiLineString
+primary | вуліца Леніна | вуліца Леніна | MultiLineString
+--- place 26
+city | Minsk | Мінск | Point
+suburb | Čkalaŭski | Чкалаўскі | Point
+suburb | Zalataja Horka | Залатая Горка | Point
+suburb | Захарава-Пуліхава | Захарава-Пуліхава | Point
+suburb | Пасёлак Велазавода | Пасёлак Велазавода | Point
+quarter | Асмалоўка | Асмалоўка | Point
+neighbourhood | Лавы | Лавы | Point
+neighbourhood | Arany | Араны | Point
+neighbourhood | Уборкі | Уборкі | Point
+neighbourhood | Кашары | Кашары | Point
+neighbourhood | Liachaŭka | Ляхаўка | Point
+neighbourhood | Замчышча | Замчышча | Point
+neighbourhood | Людамонт | Людамонт | Point
+neighbourhood | Старажоўка | Старажоўка | Point
+neighbourhood | Нізкі Рынак | Нізкі Рынак | Point
+neighbourhood | Верхні Горад | Верхні Горад | Point
+neighbourhood | Ciomnyja Kramy | Цёмныя Крамы | Point
+neighbourhood | Стромкі Бераг | Стромкі Бераг | Point
+neighbourhood | Valoki Polackija | Валокі Полацкія | Point
+neighbourhood | Татарская Слабада | Татарская Слабада | Point
+neighbourhood | Liachaŭskaja Slabada | Ляхаўская Слабада | Point
+neighbourhood | Trajeckaje pradmiescie | Траецкае прадмесце | Point
+neighbourhood | Rakaŭskaje pradmiescie | Ракаўскае прадмесце | Point
+neighbourhood | Раманаўская Слабада | Раманаўская Слабада | Point
+neighbourhood | Archirejskaja Slabodka | Архірэйская Слабодка | Point
+neighbourhood | Старосцінская Слабада | Старосцінская Слабада | Point

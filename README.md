@@ -76,7 +76,7 @@ adb install -r velocompanion-primary-<версия>-debug.apk     # основн
 
 ## Карта (dev и prod)
 
-`companion` рисует карту через MapLibre Native 13.8.0 (OpenGL ES-вариант `android-sdk-opengl`, зависимость только в `:companion`). Dev-сборка использует публичный демо-стиль MapLibre без ключа — это карта стран и границ, а не улиц: она годится для рендера и проверок, но не для городской навигации (провайдер F-1 ещё открыт).
+`companion` рисует карту через MapLibre Native 13.8.0 (OpenGL ES-вариант `android-sdk-opengl`, зависимость только в `:companion`). Dev-сборка использует публичный keyless street-стиль OpenFreeMap Liberty (`https://tiles.openfreemap.org/styles/liberty`): векторные тайлы и подписи улиц, без ключа и регистрации (решение владельца 2026-12-27). Атрибуция стиля и данных — `© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors`; она показывается в зарезервированном углу карты (в фиксированной зоне 96×14dp длинная строка обрезается многоточием). Источники стиля: OpenMapTiles/OpenStreetMap через OpenFreeMap. Провайдер, лицензия, ключ и лимиты для prod (F-1) остаются открытыми; ключ для dev не нужен.
 
 Prod-сборка берёт keyed style URL и атрибуцию только из `local.properties` (или переменных окружения):
 

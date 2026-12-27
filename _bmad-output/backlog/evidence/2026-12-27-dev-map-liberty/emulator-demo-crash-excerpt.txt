@@ -1,0 +1,7 @@
+﻿12-27 10:23:11.372 E/AndroidRuntime( 8911): FATAL EXCEPTION: main
+12-27 10:23:11.372 E/AndroidRuntime( 8911): Process: com.velocompanion.companion, PID: 8911
+12-27 10:23:11.372 E/AndroidRuntime( 8911): java.lang.IllegalArgumentException: seq is outside a byte: 256
+12-27 10:23:11.372 E/AndroidRuntime( 8911): 	at com.velocompanion.companion.app.DebugStationaryPrimary.emitFrames(DebugRideInitializer.kt:682)
+12-27 10:23:11.372 E/AndroidRuntime( 8911): 	at com.velocompanion.companion.app.DebugStationaryPrimary.access$emitFrames(DebugRideInitializer.kt:172)
+12-27 10:23:11.372 E/AndroidRuntime( 8911): 	at com.velocompanion.companion.app.DebugStationaryPrimary$tick$1.run(DebugRideInitializer.kt:198)
+12-27 10:23:11.384 W/ActivityTaskManager(  676):   Force finishing activity com.velocompanion.companion/.ui.RideActivity
