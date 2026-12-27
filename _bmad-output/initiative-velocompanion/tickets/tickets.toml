@@ -61,3 +61,12 @@ after = [
   { epic = 2, needs = "полоса карты 30% и настройка тональности на экране поездки" },
   { epic = 6, needs = "интернет на `companion` и явное состояние «нет карты»" },
 ]
+
+# 2026-12-27: E07 — separate pairing/reconnect epic requested by the owner; unrefined, no stories yet.
+[[epic]]
+id = 7
+slug = "epic-e07-effortless-pairing"
+title = "Effortless pairing and reconnect"
+description = "Two phones go from unpaired to a live link in one obvious gesture in at most ten seconds on the first try, and a paired companion reconnects by itself whenever it is opened. No repeated system Bluetooth settings, re-pairing or manual retries; transport and onboarding UI (QR, nearby radar, Wi-Fi, BLE) are open."
+covers = []
+okrs = ["OKR-1", "OKR-4"]
