@@ -34,7 +34,8 @@ data class MapStyleSource(
 
 /**
  * Выбор источника стиля по сборке (E03-REQ-06..09, ADR-013): dev — публичный
- * демо-стиль MapLibre без ключа, prod — keyed style URL из `BuildConfig`.
+ * keyless street-стиль OpenFreeMap Liberty (решение владельца 2026-12-27),
+ * prod — keyed style URL из `BuildConfig`.
  *
  * `BuildConfig.MAP_STYLE_URL`/`MAP_ATTRIBUTION` заполняются из
  * `local.properties` или переменных окружения на машине сборки; значения по
@@ -43,19 +44,29 @@ data class MapStyleSource(
  */
 object MapStyleConfig {
 
-    /** Публичный демо-стиль MapLibre: без ключа и регистрации (F-1, dev). */
-    const val DEMO_STYLE_URL: String = "https://demotiles.maplibre.org/style.json"
+    /**
+     * Публичный keyless street-стиль OpenFreeMap Liberty: без ключа и
+     * регистрации (F-1, dev; решение владельца 2026-12-27).
+     */
+    const val DEV_STYLE_URL: String = "https://tiles.openfreemap.org/styles/liberty"
 
-    /** Атрибуция демо-стиля: лицензия демо-тайлов MapLibre. */
-    const val DEMO_ATTRIBUTION: String = "© MapLibre"
+    /**
+     * Атрибуция Liberty по данным стиля и OpenFreeMap: OpenMapTiles и
+     * OpenStreetMap обязательны, OpenFreeMap назван как источник стиля.
+     */
+    const val DEV_ATTRIBUTION: String =
+        "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
+
+    /** Нейтральная подпись, пока prod-провайдер F-1 не назван. */
+    const val PROD_FALLBACK_ATTRIBUTION: String = "© MapLibre"
 
     /** Лимит дискового кэша тайлов и глифов, МБ (E03-REQ-38). */
     const val CACHE_LIMIT_MB: Long = 200L
 
-    /** Dev-сборка: публичный демо-стиль, ключ не требуется. */
+    /** Dev-сборка: публичный street-стиль OpenFreeMap Liberty, ключ не требуется. */
     fun dev(): MapStyleSource = MapStyleSource(
-        styleUrl = DEMO_STYLE_URL,
-        attribution = DEMO_ATTRIBUTION,
+        styleUrl = DEV_STYLE_URL,
+        attribution = DEV_ATTRIBUTION,
         requiresKey = false,
         cacheLimitMb = CACHE_LIMIT_MB,
     )
@@ -68,7 +79,7 @@ object MapStyleConfig {
      */
     fun prod(styleUrl: String?, attribution: String? = null): MapStyleSource = MapStyleSource(
         styleUrl = styleUrl?.trim()?.takeIf { it.isNotEmpty() },
-        attribution = attribution?.trim()?.takeIf { it.isNotEmpty() } ?: DEMO_ATTRIBUTION,
+        attribution = attribution?.trim()?.takeIf { it.isNotEmpty() } ?: PROD_FALLBACK_ATTRIBUTION,
         requiresKey = true,
         cacheLimitMb = CACHE_LIMIT_MB,
     )
